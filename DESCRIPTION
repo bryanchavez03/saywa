@@ -10,3 +10,5 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports: 
     sf
+URL: https://github.com/bryanchavez03/saywa
+BugReports: https://github.com/bryanchavez03/saywa/issues
