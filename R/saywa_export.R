@@ -13,6 +13,9 @@
 #'   (default = `"plots"`).
 #' @param info Character scalar. Column used as the plot description, for
 #'   example the treatment. When `NULL` no description is added.
+#' @param fill Character scalar. Column used to color the plots in the KML
+#'   file, for example the treatment. Colors follow the TARPUY palette. When
+#'   `NULL` the plots are drawn with a red border only.
 #'
 #' @return The output file path, invisibly.
 #'
@@ -24,7 +27,8 @@
 #' plots  <- saywa_plots(fieldbook_demo, ancho = 3, largo = 4, calle = 1)
 #' georef <- saywa_georef(plots, lon = -77.8712, lat = -6.2318, angulo = 20)
 #'
-#' saywa_export(georef, "ensayo", format = "kml", info = "tratamiento")
+#' saywa_export(georef, "ensayo", format = "kml", info = "tratamiento",
+#'              fill = "tratamiento")
 #' saywa_export(georef, "ensayo", format = "gpx", info = "tratamiento")
 #'
 #' }
@@ -33,7 +37,8 @@ saywa_export <- function(georef,
                          file,
                          format = c("kml", "gpx", "shp", "geojson"),
                          label = "plots",
-                         info = NULL) {
+                         info = NULL,
+                         fill = info) {
 
   # param -------------------------------------------------------------------
 
@@ -48,7 +53,7 @@ saywa_export <- function(georef,
     stop("'file' must be a single file path.", call. = FALSE)
   }
 
-  for(column in c(label, info)) {
+  for(column in c(label, info, fill)) {
     if(!column %in% names(georef)) {
       stop("Column '", column, "' not found in 'georef'.", call. = FALSE)
     }
@@ -83,13 +88,13 @@ saywa_export <- function(georef,
 
   if(format == "kml") {
 
-    out <- sf::st_sf(
-      Name = name,
-      Description = description,
-      geometry = sf::st_geometry(georef)
+    write_kml(
+      georef = georef,
+      file = file,
+      name = name,
+      description = description,
+      fill = if(is.null(fill)) NULL else georef[[fill]]
     )
-
-    sf::st_write(out, file, driver = "KML", quiet = TRUE)
 
   } else if(format == "gpx") {
 
@@ -121,4 +126,68 @@ saywa_export <- function(georef,
   }
 
   invisible(file)
+}
+
+# kml writer ------------------------------------------------------------------
+
+write_kml <- function(georef, file, name, description, fill = NULL) {
+
+  escape <- function(x) {
+    x <- gsub("&", "&amp;", x, fixed = TRUE)
+    x <- gsub("<", "&lt;", x, fixed = TRUE)
+    gsub(">", "&gt;", x, fixed = TRUE)
+  }
+
+  # kml colors are written as aabbggrr --------------------------------------
+
+  to_kml_color <- function(hex, alpha = "cc") {
+    hex <- sub("^#", "", toupper(hex))
+    paste0(alpha, substr(hex, 5, 6), substr(hex, 3, 4), substr(hex, 1, 2))
+  }
+
+  if(is.null(fill)) {
+    fill_color <- rep("00FFFFFF", length(name))
+    line_color <- "ff0000ff"
+  } else {
+    levels <- sort(unique(as.character(fill)))
+    palette <- grDevices::colorRampPalette(
+      c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD", "#FE6673")
+    )(length(levels))
+    fill_color <- to_kml_color(palette[match(as.character(fill), levels)])
+    line_color <- "ff404040"
+  }
+
+  coords <- lapply(sf::st_geometry(georef), function(polygon) {
+    xy <- sf::st_coordinates(polygon)
+    paste(sprintf("%.8f,%.8f,0", xy[, "X"], xy[, "Y"]), collapse = " ")
+  })
+
+  placemarks <- vapply(seq_along(name), function(i) {
+    paste0(
+      "  <Placemark>\n",
+      "    <name>", escape(name[i]), "</name>\n",
+      "    <description>", escape(description[i]), "</description>\n",
+      "    <Style>",
+      "<LineStyle><color>", line_color, "</color><width>2</width></LineStyle>",
+      "<PolyStyle><color>", fill_color[i], "</color></PolyStyle>",
+      "</Style>\n",
+      "    <Polygon><outerBoundaryIs><LinearRing><coordinates>",
+      coords[[i]],
+      "</coordinates></LinearRing></outerBoundaryIs></Polygon>\n",
+      "  </Placemark>"
+    )
+  }, character(1))
+
+  kml <- c(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<kml xmlns="http://www.opengis.net/kml/2.2">',
+    "<Document>",
+    paste0("  <name>", escape(tools::file_path_sans_ext(basename(file))),
+           "</name>"),
+    placemarks,
+    "</Document>",
+    "</kml>"
+  )
+
+  writeLines(kml, file, useBytes = TRUE)
 }
