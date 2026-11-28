@@ -1,21 +1,62 @@
 Package: saywa
-Title: What the Package Does (One Line, Title Case)
-Version: 0.0.0.9000
+Title: From the Experimental Design to the Field
+Version: 0.1.0
 Authors@R: 
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
-Description: What the package does (one paragraph).
+    person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
+           role = c("aut", "cre"))
+Description: Places the fieldbook of an agricultural experiment, as designed
+    with 'tarpuy' and 'inti', on the real field. It builds the plots in metres,
+    georeferences and rotates them, exports KML, GPX, GeoJSON and Shapefile
+    files, makes a stake-out table to lay out the plots with a measuring tape
+    and an A3 location map sheet for theses. For laboratory, greenhouse and
+    nursery trials it draws sketches of pots, Petri dishes and germination
+    trays. Includes a 'shiny' application that works with the same fieldbook
+    used by 'huito' for labels.
 License: GPL (>= 3)
-Config/roxygen2/version: 8.1.1
-Encoding: UTF-8
-Roxygen: list(markdown = TRUE)
-Imports: 
-    sf
 URL: https://github.com/bryanchavez03/saywa
 BugReports: https://github.com/bryanchavez03/saywa/issues
 Depends: 
-    R (>= 3.5)
-LazyData: true
+    R (>= 4.1.0)
+Imports: 
+    cowplot,
+    ggplot2,
+    grDevices,
+    grid,
+    rlang,
+    sf,
+    stats,
+    tools,
+    utils
 Suggests: 
+    bslib (>= 0.5.0),
+    colourpicker,
+    curl,
+    DT,
+    elevatr,
+    geoperu,
+    googlesheets4,
+    htmltools,
+    inti,
+    jsonlite,
+    leaflet,
+    lidR,
     maptiles,
+    nasapower,
     osmdata,
-    terra
+    png,
+    qrcode,
+    RCSF,
+    readxl,
+    rgl,
+    shiny,
+    shinydashboard,
+    systemfonts,
+    terra,
+    testthat (>= 3.0.0),
+    writexl,
+    xml2
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
+Encoding: UTF-8
+LazyData: true
+Roxygen: list(markdown = TRUE)

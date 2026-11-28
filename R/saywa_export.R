@@ -16,6 +16,8 @@
 #' @param fill Character scalar. Column used to color the plots in the KML
 #'   file, for example the treatment. Colors follow the TARPUY palette. When
 #'   `NULL` the plots are drawn with a red border only.
+#' @param palette Character vector. Colors of the `fill` levels (default =
+#'   TARPUY palette), the same used by [saywa_style()].
 #'
 #' @return The output file path, invisibly.
 #'
@@ -38,7 +40,9 @@ saywa_export <- function(georef,
                          format = c("kml", "gpx", "shp", "geojson"),
                          label = "plots",
                          info = NULL,
-                         fill = info) {
+                         fill = info,
+                         palette = c("#86CD80", "#F4CB8C", "#F3BB00",
+                                     "#0198CD", "#FE6673")) {
 
   # param -------------------------------------------------------------------
 
@@ -77,6 +81,7 @@ saywa_export <- function(georef,
   # name and description -----------------------------------------------------
 
   name <- as.character(georef[[label]])
+  name[is.na(name)] <- ""
 
   description <- if(is.null(info)) {
     rep("", nrow(georef))
@@ -93,7 +98,8 @@ saywa_export <- function(georef,
       file = file,
       name = name,
       description = description,
-      fill = if(is.null(fill)) NULL else georef[[fill]]
+      fill = if(is.null(fill)) NULL else georef[[fill]],
+      palette = palette
     )
 
   } else if(format == "gpx") {
@@ -130,7 +136,9 @@ saywa_export <- function(georef,
 
 # kml writer ------------------------------------------------------------------
 
-write_kml <- function(georef, file, name, description, fill = NULL) {
+write_kml <- function(georef, file, name, description, fill = NULL,
+                      palette = c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD",
+                                  "#FE6673")) {
 
   escape <- function(x) {
     x <- gsub("&", "&amp;", x, fixed = TRUE)
@@ -150,10 +158,10 @@ write_kml <- function(georef, file, name, description, fill = NULL) {
     line_color <- "ff0000ff"
   } else {
     levels <- sort(unique(as.character(fill)))
-    palette <- grDevices::colorRampPalette(
-      c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD", "#FE6673")
-    )(length(levels))
+    palette <- grDevices::colorRampPalette(palette)(length(levels))
+    palette <- grDevices::rgb(t(grDevices::col2rgb(palette)), maxColorValue = 255)
     fill_color <- to_kml_color(palette[match(as.character(fill), levels)])
+    fill_color[is.na(fill)] <- "cc9a9a9a"   # empty cells in grey
     line_color <- "ff404040"
   }
 

@@ -1,0 +1,519 @@
+/* -------------------------------------------------------------------------
+ * SAYWA application styles
+ * Base: TARPUY (bootswatch sandstone). Interaction details follow the
+ * design-engineering approach of Emil Kowalski: short ease-out motion that
+ * answers the user's action, press feedback, consistent radii, no motion
+ * for people who ask for reduced motion.
+ * ---------------------------------------------------------------------- */
+
+:root {
+  --saywa-red: #C0392B;
+  --saywa-ink: #262626;
+  --saywa-primary: #325d88;
+  --saywa-surface: var(--bs-body-bg, #ffffff);
+  --saywa-page: #f7f7f5;
+  --saywa-border: rgba(38, 38, 38, 0.10);
+  --saywa-border-strong: rgba(38, 38, 38, 0.18);
+  --saywa-muted: var(--bs-secondary-color, #6c757d);
+
+  /* radii: outer containers > inner controls */
+  --saywa-radius-lg: 12px;
+  --saywa-radius-md: 8px;
+  --saywa-radius-sm: 6px;
+
+  /* layered, quiet shadows */
+  --saywa-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --saywa-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.07);
+
+  /* motion: fast start, soft landing */
+  --saywa-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --saywa-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --saywa-fast: 140ms;
+  --saywa-base: 200ms;
+}
+
+html { overflow-y: scroll; scrollbar-gutter: stable; }
+
+body {
+  padding-top: 70px;
+  background: var(--saywa-page);
+  color: var(--saywa-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+p { text-align: justify; }
+
+.saywa-red { color: var(--saywa-red); }
+
+/* numbers line up in inputs and tables */
+input[type="number"], .dataTable td, .irs-single, .irs-min, .irs-max {
+  font-variant-numeric: tabular-nums;
+}
+
+/* -------------------------------------------------------------------------
+ * Navbar
+ * ---------------------------------------------------------------------- */
+
+.navbar-brand a {
+  color: var(--saywa-ink) !important;
+  text-decoration: none !important;
+  letter-spacing: 0.02em;
+}
+
+.navbar-brand a .saywa-red { color: var(--saywa-red); }
+
+.navbar .nav-link {
+  position: relative;
+  transition: color var(--saywa-fast) var(--saywa-ease-out);
+}
+
+/* active tab indicator grows from the center */
+.navbar .nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.1rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--saywa-ink);
+  transform: scaleX(0);
+  transition: transform var(--saywa-base) var(--saywa-ease-out);
+}
+
+.navbar .nav-link.active::after { transform: scaleX(1); }
+
+/* content of the selected tab settles in (answers the tab click) */
+.tab-pane.active {
+  animation: saywa-settle var(--saywa-base) var(--saywa-ease-out);
+}
+
+@keyframes saywa-settle {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* -------------------------------------------------------------------------
+ * shinydashboard boxes inside bslib (as in TARPUY)
+ * ---------------------------------------------------------------------- */
+
+.box {
+  background: var(--saywa-surface);
+  border: 1px solid var(--saywa-border);
+  border-radius: var(--saywa-radius-lg);
+  box-shadow: var(--saywa-shadow);
+  margin-bottom: 0.875rem;
+  overflow: hidden;
+}
+
+.box-header { padding: 0.55rem 0.9rem; }
+
+.box.box-solid.box-primary > .box-header {
+  background: var(--saywa-primary);
+  color: #fff;
+}
+
+.box-header .box-title,
+.box-header h4,
+.box-header h5 {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.98rem;
+  line-height: 1.3;
+}
+
+.box-body { padding: 0.75rem 0.9rem; }
+
+.box .form-group { margin-bottom: 0; }
+
+.box h5 { font-size: 0.92rem; }
+
+/* -------------------------------------------------------------------------
+ * Cards (as tarpuy-card)
+ * ---------------------------------------------------------------------- */
+
+.saywa-card {
+  min-width: 0;
+  padding: 0.9rem;
+  margin-bottom: 0.75rem;
+  background: var(--saywa-surface);
+  border: 1px solid var(--saywa-border);
+  border-radius: var(--saywa-radius-lg);
+  box-shadow: var(--saywa-shadow);
+}
+
+.saywa-card--map { padding: 0; overflow: hidden; }
+
+.saywa-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.625rem;
+  font-size: 1.04rem;
+  font-weight: 700;
+}
+
+/* -------------------------------------------------------------------------
+ * Controls
+ * ---------------------------------------------------------------------- */
+
+.form-control,
+.selectize-input {
+  border-radius: var(--saywa-radius-md) !important;
+  border-color: var(--saywa-border-strong);
+  font-size: 0.9rem;
+  min-height: 2.25rem;
+  transition: border-color var(--saywa-fast) var(--saywa-ease-out),
+              box-shadow var(--saywa-fast) var(--saywa-ease-out);
+}
+
+.selectize-input > .item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* dropdowns open from where they were triggered */
+.selectize-dropdown {
+  border-radius: var(--saywa-radius-md);
+  box-shadow: var(--saywa-shadow-hover);
+  transform-origin: top center;
+  animation: saywa-pop var(--saywa-fast) var(--saywa-ease-out);
+}
+
+@keyframes saywa-pop {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* buttons: immediate press feedback */
+.btn {
+  border-radius: var(--saywa-radius-md);
+  transition: transform var(--saywa-fast) var(--saywa-ease-out),
+              background-color var(--saywa-fast) var(--saywa-ease-out),
+              box-shadow var(--saywa-fast) var(--saywa-ease-out);
+}
+
+.btn:active { transform: scale(0.97); }
+
+/* sandstone writes buttons in capitals; Saywa uses sentence case */
+.btn {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+/* main action of each step: Ubicar, Generar lamina, Consultar sitio */
+.saywa-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1.15rem;
+  background: var(--saywa-primary);
+  border-color: var(--saywa-primary);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 10px rgba(50, 93, 136, 0.18);
+}
+
+.saywa-cta:hover,
+.saywa-cta:focus-visible {
+  background: #22415f;
+  border-color: #22415f;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px rgba(50, 93, 136, 0.26);
+}
+
+.saywa-cta.btn-sm { padding: 0.35rem 0.85rem; }
+
+/* download buttons: full width, outlined, icon first */
+.saywa-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  margin-bottom: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  text-align: left;
+  background: var(--saywa-surface);
+}
+
+.saywa-btn:hover { background: var(--saywa-primary); color: #fff; }
+
+/* links in blue, not the green of sandstone */
+a { color: var(--saywa-primary); }
+a:hover { color: #22415f; }
+
+/* keyboard focus stays visible */
+:where(a, button, input, select, textarea, .btn, .selectize-input,
+       [tabindex]):focus-visible {
+  outline: 2px solid var(--saywa-primary);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------------------
+ * Saywa logo: three stacked stones
+ * ---------------------------------------------------------------------- */
+
+.saywa-logo { text-align: center; margin-top: 0.5rem; }
+
+.saywa-logo-stones {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.saywa-logo-stones span {
+  display: block;
+  height: 12px;
+  background: var(--saywa-ink);
+  border-radius: 2px;
+}
+
+.saywa-logo-stones span:nth-child(1) { width: 14px; background: var(--saywa-red); }
+.saywa-logo-stones span:nth-child(2) { width: 22px; }
+.saywa-logo-stones span:nth-child(3) { width: 32px; }
+
+.saywa-logo-text {
+  font-weight: 800;
+  font-size: 1.1rem;
+  margin-top: 4px;
+  color: var(--saywa-ink);
+}
+
+.saywa-logo-text span { color: var(--saywa-red); }
+
+/* -------------------------------------------------------------------------
+ * Map
+ * ---------------------------------------------------------------------- */
+
+.saywa-plot-label {
+  color: #111;
+  font-weight: 700;
+  font-size: 11px;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+
+.leaflet-container { border-radius: var(--saywa-radius-lg); }
+
+.leaflet-bar a {
+  transition: background-color var(--saywa-fast) var(--saywa-ease-out);
+}
+
+/* -------------------------------------------------------------------------
+ * Responsive and reduced motion
+ * ---------------------------------------------------------------------- */
+
+@media (max-width: 992px) {
+  body { padding-top: 64px; }
+  .box, .saywa-card { margin-bottom: 0.6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+  .btn:active { transform: none; }
+}
+
+/* -------------------------------------------------------------------------
+ * Fixes
+ * ---------------------------------------------------------------------- */
+
+/* dropdowns must not be clipped by the box */
+.box { overflow: visible; }
+
+.box > .box-header {
+  border-radius: var(--saywa-radius-lg) var(--saywa-radius-lg) 0 0;
+}
+
+/* single selects: value and caret always on one line */
+.selectize-control.single .selectize-input {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  padding-right: 2rem !important;
+}
+
+.selectize-control.single .selectize-input > .item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.selectize-control.single .selectize-input > input {
+  flex: 0 0 auto;
+  width: 2px !important;
+  min-width: 0;
+}
+
+.selectize-dropdown { z-index: 1050; }
+
+/* left-aligned text reads better in narrow columns */
+p { text-align: left; }
+
+/* search and paste rows: input + icon button on one line */
+.saywa-inline { display: flex; gap: 0.4rem; align-items: flex-start; margin-bottom: 0.5rem; }
+.saywa-inline .form-group { flex: 1 1 auto; margin-bottom: 0; }
+.saywa-inline .btn { flex: 0 0 auto; height: 2.25rem; }
+
+/* -------------------------------------------------------------------------
+ * Language: ES / EN (one is shown, the other hidden)
+ * ---------------------------------------------------------------------- */
+
+html:not([data-lang="en"]) .lang-en,
+html[data-lang="en"] .lang-es { display: none !important; }
+
+.saywa-lang {
+  display: inline-flex;
+  border: 1px solid var(--saywa-border-strong);
+  border-radius: 999px;
+  padding: 2px;
+  margin: 0.35rem 0.5rem;
+  background: var(--saywa-surface);
+}
+
+.saywa-lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--saywa-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color var(--saywa-fast) var(--saywa-ease-out),
+              color var(--saywa-fast) var(--saywa-ease-out),
+              transform var(--saywa-fast) var(--saywa-ease-out);
+}
+
+.saywa-lang-btn:active { transform: scale(0.97); }
+.saywa-lang-btn.active { background: var(--saywa-ink); color: #fff; }
+.saywa-lang-btn:focus-visible { outline: 2px solid var(--saywa-red); outline-offset: 2px; }
+
+/* -------------------------------------------------------------------------
+ * Intro cards (in the spirit of TOCAPU)
+ * ---------------------------------------------------------------------- */
+
+.saywa-info {
+  background: var(--saywa-surface);
+  border: 1px solid var(--saywa-border);
+  border-radius: var(--saywa-radius-lg);
+  box-shadow: var(--saywa-shadow);
+  padding: 1.5rem 1.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.saywa-info-title {
+  color: var(--saywa-red);
+  font-weight: 700;
+  font-size: 1.6rem;
+  line-height: 1.2;
+  margin: 0 0 0.9rem;
+}
+
+.saywa-info p, .saywa-info li { line-height: 1.65; }
+.saywa-info ul { padding-left: 1.1rem; margin-bottom: 0; }
+
+.saywa-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: center;
+}
+
+.saywa-hero .saywa-info-title { font-size: 2rem; }
+
+.saywa-hero-figure { margin: 0; }
+
+.saywa-hero-figure img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 460px;
+  margin: 0 auto;
+  border-radius: var(--saywa-radius-md);
+  border: 1px solid var(--saywa-border-strong);
+  box-shadow: var(--saywa-shadow-hover);
+}
+
+.saywa-hero-figure figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--saywa-muted);
+  text-align: left;
+}
+
+@media (max-width: 991px) {
+  .saywa-hero { grid-template-columns: 1fr; }
+}
+
+/* fieldbook preview bar and trial site table */
+.saywa-preview-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.saywa-site-table { width: 100%; margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+.saywa-site-table th { font-weight: 600; padding: 0.2rem 0.5rem 0.2rem 0; color: var(--saywa-muted); }
+.saywa-site-table td { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* links of the navbar (inkaverse, version) stay light on the dark bar */
+.navbar .nav-item > a:not(.nav-link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  color: var(--bs-navbar-color, rgba(0, 0, 0, 0.65));
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: color var(--saywa-fast) var(--saywa-ease-out);
+}
+.navbar .nav-item > a:not(.nav-link):hover { color: var(--bs-navbar-hover-color, #000); }
+
+/* empty state of the fieldbook preview */
+.saywa-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2.25rem 1rem;
+  color: var(--saywa-muted);
+  text-align: center;
+  border: 1px dashed var(--saywa-border-strong);
+  border-radius: var(--saywa-radius-md);
+}
+.saywa-empty .fa, .saywa-empty svg { font-size: 1.6rem; opacity: 0.6; }
+.saywa-empty p { margin: 0; text-align: center; }
+
+/* intro: field / lab buttons side by side */
+.saywa-go { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+.saywa-go .btn { flex: 1 1 0; min-width: 7rem; }
+
+/* plots blended into the satellite image instead of pasted on top */
+.leaflet-overlay-pane path.saywa-plot-fill { mix-blend-mode: multiply; }
+.leaflet-overlay-pane path.saywa-plot-line {
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
+}
+.saywa-plot-label {
+  color: #fff !important;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.9), 0 0 4px rgba(0, 0, 0, 0.6) !important;
+}
+
+/* 2D / 3D switch over the field map */
+.saywa-view-bar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:18px; margin-bottom:8px; }
+.saywa-view-bar .form-group { margin-bottom:0; }
+.saywa-view-opts { display:flex; gap:16px; align-items:flex-end; }
+.saywa-view-opts .irs { margin-top:-6px; }
+.saywa-map3d { width:100%; height:calc(100vh - 225px); min-height:420px; border-radius:6px; overflow:hidden; }
+.saywa-map3d-note { color:#6c757d; }
+.saywa-3d-label { color:#fff; font:600 12px/1 system-ui, sans-serif; pointer-events:none;
+  text-shadow:0 0 2px rgba(0,0,0,.9), 0 0 5px rgba(0,0,0,.6); }

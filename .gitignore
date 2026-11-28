@@ -7,3 +7,12 @@
 *.kml
 *.png
 osm_cache.rds
+rosm.cache/
+
+# keep the package images (logo, app)
+!inst/saywa/www/*.png
+!man/figures/*.png
+!inst/saywa/www/*.jpg
+# scratch
+nuevos/
+Prueba_capas.R

@@ -1,0 +1,91 @@
+#' Guardar la lámina en PNG o PDF, en A3 o A4
+#'
+#' La lámina de `saywa_map()` está diseñada para A3 apaisado (42 x 29.7 cm).
+#' En A4 se entrega como una reducción de esa misma lámina, igual que una
+#' fotocopia reducida: todo queda en su lugar y el texto sale un 30 % más
+#' pequeño.
+#'
+#' En PDF se prueba primero el dispositivo cairo y, si no carga (en macOS
+#' necesita XQuartz), el dispositivo Quartz del sistema.
+#'
+#' @param plot Lámina devuelta por `saywa_map()`.
+#' @param file Ruta del archivo; la extensión (`.png` o `.pdf`) decide el formato.
+#' @param paper `"A3"` o `"A4"`.
+#' @param dpi Resolución del PNG.
+#'
+#' @return La ruta del archivo, de forma invisible.
+#' @export
+saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
+
+  paper <- match.arg(paper)
+  ext <- tolower(tools::file_ext(file))
+  if(!ext %in% c("png", "pdf")) stop("Usa un archivo .png o .pdf.", call. = FALSE)
+
+  a3 <- c(42, 29.7)
+  a4 <- c(29.7, 21)
+
+  if(ext == "png") {
+    # A4 at `dpi` has the same pixels as A3 at dpi * 29.7 / 42
+    ggplot2::ggsave(file, plot, width = a3[1], height = a3[2], units = "cm",
+                    dpi = if(paper == "A3") dpi else round(dpi * a4[1] / a3[1]),
+                    device = "png", bg = "white")
+    return(invisible(file))
+  }
+
+  if(paper == "A3") {
+    saywa_pdf_device(file, a3, function() print(plot))
+    return(invisible(file))
+  }
+
+  # A4 pdf: the A3 sheet rendered at high resolution and placed on the page
+  if(!requireNamespace("png", quietly = TRUE)) {
+    stop("Instala 'png' para el PDF en A4.", call. = FALSE)
+  }
+  tmp <- tempfile(fileext = ".png")
+  on.exit(unlink(tmp), add = TRUE)
+  ggplot2::ggsave(tmp, plot, width = a3[1], height = a3[2], units = "cm",
+                  dpi = 300, device = "png", bg = "white")
+  img <- png::readPNG(tmp)
+  saywa_pdf_device(file, a4, function() grid::grid.raster(img, interpolate = TRUE))
+  invisible(file)
+}
+
+# open a pdf device that works on this machine, draw, close
+saywa_pdf_device <- function(file, size_cm, draw) {
+
+  w <- size_cm[1] / 2.54
+  h <- size_cm[2] / 2.54
+
+  try_device <- function(open) {
+    before <- grDevices::dev.cur()
+    ok <- tryCatch({
+      suppressWarnings(open())
+      # a device that failed to load (cairo without XQuartz) opens nothing
+      if(grDevices::dev.cur() == before) stop("device not opened")
+      draw()
+      grDevices::dev.off()
+      TRUE
+    }, error = function(e) {
+      if(grDevices::dev.cur() != before) try(grDevices::dev.off(), silent = TRUE)
+      FALSE
+    })
+    ok && file.exists(file) && file.info(file)$size > 0
+  }
+
+  if(capabilities("cairo") &&
+     try_device(function() grDevices::cairo_pdf(file, width = w, height = h))) {
+    return(invisible(file))
+  }
+
+  if(Sys.info()[["sysname"]] == "Darwin" &&
+     try_device(function() grDevices::quartz(type = "pdf", file = file,
+                                             width = w, height = h))) {
+    return(invisible(file))
+  }
+
+  if(try_device(function() grDevices::pdf(file, width = w, height = h))) {
+    return(invisible(file))
+  }
+
+  stop("No se pudo crear el PDF en esta computadora.", call. = FALSE)
+}

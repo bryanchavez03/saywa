@@ -48,6 +48,10 @@ saywa_plots <- function(data, ancho, largo, calle = 0) {
 
   data <- as.data.frame(data)
 
+  pos <- check_positions(data$rows, data$cols)
+  data$rows <- pos$rows
+  data$cols <- pos$cols
+
   # origin of each plot -------------------------------------------------------
 
   x0 <- (data$cols - 1) * (ancho + calle)
@@ -66,3 +70,27 @@ saywa_plots <- function(data, ancho, largo, calle = 0) {
   sf::st_sf(data, geometry = sf::st_sfc(polygons))
 }
 
+# rows and cols must be whole numbers >= 1; a repeated position means two
+# plots on top of each other, which is almost always a wrong column choice
+check_positions <- function(rows, cols) {
+
+  to_int <- function(x, name) {
+    v <- suppressWarnings(as.numeric(as.character(x)))
+    if(anyNA(v) || any(v < 1) || any(v != round(v))) {
+      stop("'", name, "' must contain whole numbers from 1 (no empty cells).",
+           call. = FALSE)
+    }
+    as.integer(v)
+  }
+
+  rows <- to_int(rows, "rows")
+  cols <- to_int(cols, "cols")
+
+  dup <- duplicated(paste(rows, cols))
+  if(any(dup)) {
+    warning(sum(dup), " plot(s) share a row/column position and will overlap. ",
+            "Check the 'rows' and 'cols' columns.", call. = FALSE)
+  }
+
+  list(rows = rows, cols = cols)
+}

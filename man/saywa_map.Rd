@@ -8,7 +8,8 @@ saywa_map(
   georef,
   limits = NULL,
   fill = "tratamiento",
-  title = "Mapa de ubicación del área de estudio",
+  label = "plots",
+  title = NULL,
   project = NULL,
   author = NULL,
   advisor = NULL,
@@ -18,8 +19,9 @@ saywa_map(
   fondo = c("topografico", "relieve", "satelital", "ninguno"),
   detalle = TRUE,
   capas = TRUE,
+  qr = "maps",
   width = 42,
-  font_family = "Arial"
+  style = saywa_style()
 )
 }
 \arguments{
@@ -32,7 +34,11 @@ INEI boundaries included in the \code{geoperu} package are used.}
 \item{fill}{Character scalar. Column used to color the plots in the
 experimental layout panel (default = \code{"tratamiento"} when available).}
 
-\item{title}{Character scalar. Map title.}
+\item{label}{Character scalar. Column with the plot number shown in the
+experimental layout panel (default = \code{"plots"}). \code{NULL} hides it.}
+
+\item{title}{Character scalar. Map title. When \code{NULL}, "Mapa de ubicacion
+del area de estudio" (with accents) is used.}
 
 \item{project}{Character scalar. Thesis or project title (optional).}
 
@@ -58,11 +64,18 @@ the district from OpenStreetMap. Downloads are cached, so the next maps
 are faster. When a server does not answer, the map is made without the
 layer and a warning is shown.}
 
+\item{qr}{Character scalar. Content of the QR code printed on the sheet.
+By default, a Google Maps link to the study area, so the location opens
+on the phone when it is scanned. Use any URL (thesis, repository) or
+\code{NULL} to omit it. Requires the \code{qrcode} package, the same one used by
+\code{huito}.}
+
 \item{width}{Numeric scalar. Printed width of the sheet in cm, used to
 calculate the numeric scale of each map (default = 42, A3 landscape).}
 
-\item{font_family}{Character scalar. Font family (default = \code{"Arial"}, the
-font used by ArcGIS).
+\item{style}{List of colors and font created by \code{\link[=saywa_style]{saywa_style()}}. Everything
+that is not geographic (colors, font) can be changed here; maps, limits,
+scales and coordinates are calculated automatically.
 Falls back to \code{"sans"} when the font is not installed.}
 }
 \value{

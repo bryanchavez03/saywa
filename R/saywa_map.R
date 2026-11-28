@@ -11,7 +11,10 @@
 #'   INEI boundaries included in the `geoperu` package are used.
 #' @param fill Character scalar. Column used to color the plots in the
 #'   experimental layout panel (default = `"tratamiento"` when available).
-#' @param title Character scalar. Map title.
+#' @param label Character scalar. Column with the plot number shown in the
+#'   experimental layout panel (default = `"plots"`). `NULL` hides it.
+#' @param title Character scalar. Map title. When `NULL`, "Mapa de ubicacion
+#'   del area de estudio" (with accents) is used.
 #' @param project Character scalar. Thesis or project title (optional).
 #' @param author Character scalar. Author or thesis student (optional).
 #' @param advisor Character scalar. Advisor (optional).
@@ -34,8 +37,9 @@
 #'   `huito`.
 #' @param width Numeric scalar. Printed width of the sheet in cm, used to
 #'   calculate the numeric scale of each map (default = 42, A3 landscape).
-#' @param font_family Character scalar. Font family (default = `"Arial"`, the
-#'   font used by ArcGIS).
+#' @param style List of colors and font created by [saywa_style()]. Everything
+#'   that is not geographic (colors, font) can be changed here; maps, limits,
+#'   scales and coordinates are calculated automatically.
 #'   Falls back to `"sans"` when the font is not installed.
 #'
 #' @return A `ggplot` object. Save it with the same width used in `width`,
@@ -59,7 +63,8 @@
 saywa_map <- function(georef,
                       limits = NULL,
                       fill = "tratamiento",
-                      title = "Mapa de ubicaci\u00f3n del \u00e1rea de estudio",
+                      label = "plots",
+                      title = NULL,
                       project = NULL,
                       author = NULL,
                       advisor = NULL,
@@ -71,9 +76,9 @@ saywa_map <- function(georef,
                       capas = TRUE,
                       qr = "maps",
                       width = 42,
-                      font_family = "Arial") {
+                      style = saywa_style()) {
 
-  # param
+  # param -------------------------------------------------------------------
 
   if(!inherits(georef, "sf") || is.na(sf::st_crs(georef))) {
     stop("'georef' must be an sf object created by saywa_georef().",
@@ -97,8 +102,12 @@ saywa_map <- function(georef,
 
   if(is.null(fill) || !fill %in% names(georef)) fill <- NULL
 
-  font_family <- saywa_font(font_family)
+  font_family <- saywa_font(style$font)
   fondo <- match.arg(fondo)
+
+  if(is.null(title) || !nzchar(title)) {
+    title <- "Mapa de ubicaci\u00f3n del \u00e1rea de estudio"
+  }
 
   # cowplot measures text with a null device; the default pdf device fails with
   # system fonts such as Arial ("failed to find or load PDF CID font")
@@ -106,7 +115,7 @@ saywa_map <- function(georef,
   old_null_device <- cowplot::set_null_device("png")
   on.exit(cowplot::set_null_device(old_null_device), add = TRUE)
 
-  # planar operations: official boundaries can have small topology issues
+  # planar operations: official boundaries can have small topology issues ----
 
   s2_status <- sf::sf_use_s2()
   suppressMessages(sf::sf_use_s2(FALSE))
@@ -115,7 +124,7 @@ saywa_map <- function(georef,
   limits <- sf::st_transform(limits, 4326)
   georef <- sf::st_transform(georef, 4326)
 
-  # study area and administrative units
+  # study area and administrative units ---------------------------------------
 
   bbox <- sf::st_bbox(georef)
   lon <- mean(bbox[c("xmin", "xmax")])
@@ -153,6 +162,15 @@ saywa_map <- function(georef,
   if(isTRUE(detalle)) {
     detail <- saywa_detail_limits(place$departamento)
     if(!is.null(detail)) {
+      # the simplified boundaries can put a point near a border in the
+      # neighbouring district; the detailed ones decide the real district
+      hit2 <- suppressMessages(sf::st_intersects(site, detail)[[1]])
+      if(length(hit2) > 0L) {
+        place <- sf::st_drop_geometry(detail)[hit2[1], needed]
+        in_prov <- in_dep & limits$provincia == place$provincia
+        province <- limits[in_prov, ]
+        district <- limits[in_prov & limits$distrito == place$distrito, ]
+      }
       d_prov <- detail[detail$provincia == place$provincia, ]
       d_dist <- d_prov[d_prov$distrito == place$distrito, ]
       if(nrow(d_dist) > 0) {
@@ -164,12 +182,12 @@ saywa_map <- function(georef,
 
   nice <- function(x) tools::toTitleCase(tolower(x))
 
-  # utm zone for maps in meters
+  # utm zone for maps in meters -------------------------------------------------
 
   zone <- floor((lon + 180) / 6) + 1
   epsg_utm <- if(lat < 0) 32700 + zone else 32600 + zone
 
-  # sheet layout (fractions of the sheet)
+  # sheet layout (fractions of the sheet) ---------------------------------------
 
   height <- width * 29.7 / 42
 
@@ -190,15 +208,15 @@ saywa_map <- function(georef,
     saywa_round_scale(max(ground / paper))
   }
 
-  # colors
+  # colors ----------------------------------------------------------------------
 
   col_line <- "grey35"
   col_base <- "grey94"
-  col_focus <- "#F3BB00"
-  col_site <- "#FE6673"
-  col_arrow <- "#325d88"
+  col_focus <- style$focus
+  col_site <- style$site
+  col_arrow <- style$arrow
 
-  # small maps
+  # small maps ------------------------------------------------------------------
 
   panel <- function(base, focus, label, frame) {
 
@@ -231,7 +249,7 @@ saywa_map <- function(georef,
                       paste("Provincia de", nice(place$provincia)),
                       frames$province)
 
-  # experimental layout
+  # experimental layout -------------------------------------------------------
 
   layout_utm <- sf::st_transform(georef, epsg_utm)
 
@@ -241,13 +259,32 @@ saywa_map <- function(georef,
     list(
       ggplot2::geom_sf(ggplot2::aes(fill = .data[[fill]]),
                        color = col_line, linewidth = 0.3),
-      ggplot2::scale_fill_manual(values = saywa_palette(layout_utm[[fill]]),
+      ggplot2::scale_fill_manual(values = saywa_palette(layout_utm[[fill]],
+                                                        style$palette),
                                  name = NULL)
     )
   }
 
+  label_col <- if(!is.null(label) && label %in% names(layout_utm)) label else NULL
+
+  layout_labels <- if(is.null(label_col)) NULL else {
+    centers <- suppressWarnings(sf::st_centroid(sf::st_geometry(layout_utm)))
+    xy <- sf::st_coordinates(centers)
+    # white text on dark plots, dark text on light plots
+    fills <- if(is.null(fill)) rep(col_base, nrow(layout_utm)) else {
+      saywa_palette(layout_utm[[fill]], style$palette)[as.character(layout_utm[[fill]])]
+    }
+    rgb <- grDevices::col2rgb(fills) / 255
+    light <- 0.299 * rgb[1, ] + 0.587 * rgb[2, ] + 0.114 * rgb[3, ]
+    ggplot2::annotate("text", x = xy[, 1], y = xy[, 2],
+                      label = as.character(layout_utm[[label_col]]),
+                      family = font_family, size = 1.9,
+                      color = ifelse(light < 0.5, "white", "grey10"))
+  }
+
   p_layout <- ggplot2::ggplot(layout_utm) +
     layout_fill +
+    layout_labels +
     saywa_scalebar(layout_utm, font_family) +
     ggplot2::coord_sf(crs = epsg_utm, datum = NA) +
     ggplot2::labs(
@@ -262,7 +299,7 @@ saywa_map <- function(georef,
       legend.text = ggplot2::element_text(family = font_family, size = 6.5)
     )
 
-  # main map: district
+  # main map: district ----------------------------------------------------------
 
   district_utm <- sf::st_transform(district, epsg_utm)
   site_xy <- sf::st_coordinates(sf::st_transform(site, epsg_utm))[1, ]
@@ -276,7 +313,7 @@ saywa_map <- function(georef,
   mask <- suppressWarnings(sf::st_difference(extent,
                                              sf::st_union(district_utm)))
 
-  # optional online layers
+  # optional online layers ----------------------------------------------------
 
   tiles <- if(fondo != "ninguno") saywa_tiles(extent, fondo) else NULL
   if(!is.null(tiles)) sources <- c(sources, "Esri")
@@ -306,13 +343,13 @@ saywa_map <- function(georef,
         ggplot2::geom_sf(data = district, fill = col_base, color = NA)
       }
     } +
-    layer(layers$rios, color = "#3B8BD0", linewidth = 0.45) +
-    layer(road("vecinal"), color = "grey35", linewidth = 0.35,
+    layer(layers$rios, color = style$river, linewidth = 0.45) +
+    layer(road("vecinal"), color = style$roads[["vecinal"]], linewidth = 0.35,
           linetype = "22") +
     layer(road("departamental"), color = "grey25", linewidth = 1.3) +
-    layer(road("departamental"), color = "#F2C14E", linewidth = 0.8) +
+    layer(road("departamental"), color = style$roads[["departamental"]], linewidth = 0.8) +
     layer(road("nacional"), color = "grey20", linewidth = 1.7) +
-    layer(road("nacional"), color = "#E4572E", linewidth = 1.1) +
+    layer(road("nacional"), color = style$roads[["nacional"]], linewidth = 1.1) +
     ggplot2::geom_sf(data = district, fill = NA, color = "white",
                      linewidth = 2.2) +
     ggplot2::geom_sf(data = district, fill = NA, color = "grey10",
@@ -354,7 +391,7 @@ saywa_map <- function(georef,
       axis.ticks.length = ggplot2::unit(-0.12, "cm")
     )
 
-  # legend
+  # legend ----------------------------------------------------------------------
 
   qr_text <- if(identical(qr, "maps")) {
     sprintf("https://www.google.com/maps?q=%.6f,%.6f", lat, lon)
@@ -364,6 +401,7 @@ saywa_map <- function(georef,
 
   p_legend <- saywa_legend(
     font_family = font_family,
+    style = style,
     col_site = col_site,
     info = stats::setNames(
       c("WGS 84",
@@ -386,10 +424,12 @@ saywa_map <- function(georef,
     rivers = !is.null(layers$rios)
   )
 
-  # title block (cajetin)
+  # title block (cajetin) -------------------------------------------------------
 
   p_cajetin <- saywa_cajetin(
     font_family = font_family,
+    accent = style$accent,
+    aspect = (frames$cajetin[["w"]] * width) / (frames$cajetin[["h"]] * height),
     institution = institution,
     title = title,
     project = project,
@@ -404,7 +444,7 @@ saywa_map <- function(georef,
     qr = saywa_qr_matrix(qr_text)
   )
 
-  # sheet
+  # sheet -------------------------------------------------------------------------
 
   draw <- function(plot, frame) {
     cowplot::draw_plot(plot, x = frame[["x"]], y = frame[["y"]],
@@ -438,7 +478,7 @@ saywa_map <- function(georef,
                                                            color = NA))
 }
 
-# helpers
+# helpers -----------------------------------------------------------------------
 
 saywa_font <- function(value) {
 
@@ -451,13 +491,13 @@ saywa_font <- function(value) {
   if(any(tolower(fonts) == tolower(value))) value else "sans"
 }
 
-saywa_palette <- function(values) {
+saywa_palette <- function(values,
+                          palette = c("#86CD80", "#F4CB8C", "#F3BB00",
+                                      "#0198CD", "#FE6673")) {
 
   levels <- sort(unique(as.character(values)))
 
-  colors <- grDevices::colorRampPalette(
-    c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD", "#FE6673")
-  )(max(length(levels), 1L))
+  colors <- grDevices::colorRampPalette(palette)(max(length(levels), 1L))
 
   stats::setNames(colors[seq_along(levels)], levels)
 }
@@ -540,7 +580,7 @@ saywa_format_scale <- function(x) {
   formatC(x, format = "d", big.mark = " ")
 }
 
-saywa_legend <- function(font_family, col_site, info, sources, qr = NULL,
+saywa_legend <- function(font_family, style, col_site, info, sources, qr = NULL,
                          roads = FALSE, rivers = FALSE) {
 
   txt <- 2.6             # ~7.5 pt
@@ -553,7 +593,7 @@ saywa_legend <- function(font_family, col_site, info, sources, qr = NULL,
                         yend = 0.86, color = "black", linewidth = 0.6),
       ggplot2::annotate("text", x = (xmin + xmax) / 2, y = 0.93, label = label,
                         family = font_family, fontface = "bold", size = 3.4,
-                        color = "#C0392B")
+                        color = style$accent)
     )
   }
 
@@ -595,23 +635,23 @@ saywa_legend <- function(font_family, col_site, info, sources, qr = NULL,
     p <- p +
       group(x2, "Red vial") +
       line(x2, 1, color = "grey20", linewidth = 1.7) +
-      line(x2, 1, color = "#E4572E", linewidth = 1.1) +
+      line(x2, 1, color = style$roads[["nacional"]], linewidth = 1.1) +
       item(x2, 1, "Nacional") +
       line(x2, 2, color = "grey25", linewidth = 1.3) +
-      line(x2, 2, color = "#F2C14E", linewidth = 0.8) +
+      line(x2, 2, color = style$roads[["departamental"]], linewidth = 0.8) +
       item(x2, 2, "Departamental") +
-      line(x2, 3, color = "grey35", linewidth = 0.35, linetype = "22") +
+      line(x2, 3, color = style$roads[["vecinal"]], linewidth = 0.35, linetype = "22") +
       item(x2, 3, "Vecinal")
   }
 
   if(rivers) {
     p <- p +
       group(x3, "Hidrograf\u00eda") +
-      line(x3, 1, color = "#3B8BD0", linewidth = 0.6) +
-      item(x3, 1, "R\u00edo / quebrada", fontface = "italic", color = "#1F5E99")
+      line(x3, 1, color = style$river, linewidth = 0.6) +
+      item(x3, 1, "R\u00edo / quebrada", fontface = "italic", color = style$river)
   }
 
-  # spatial reference
+  # spatial reference -------------------------------------------------------
 
   half <- ceiling(length(info) / 2)
   col_x <- c(split1 + 0.012, split1 + (split2 - split1) / 2 + 0.006)
@@ -636,7 +676,7 @@ saywa_legend <- function(font_family, col_site, info, sources, qr = NULL,
                       family = font_family, size = 2.1, hjust = 0,
                       color = "grey30")
 
-  # qr code
+  # qr code -----------------------------------------------------------------
 
   if(!is.null(qr)) {
 
@@ -680,11 +720,12 @@ saywa_qr_matrix <- function(text) {
   out
 }
 
-saywa_cajetin <- function(font_family, institution, title, project, author,
-                          advisor, place, scale, date, sheet, zone, qr = NULL) {
+saywa_cajetin <- function(font_family, accent, aspect, institution, title,
+                          project, author, advisor, place, scale, date, sheet,
+                          zone, qr = NULL) {
 
   value <- function(x) if(is.null(x) || !nzchar(x)) "\u2014" else x
-  red <- "#C0392B"
+  red <- accent
   ink <- "grey15"
   hl <- function(y, x0 = 0, x1 = 1) {
     ggplot2::annotate("segment", x = x0, xend = x1, y = y, yend = y,
@@ -720,12 +761,12 @@ saywa_cajetin <- function(font_family, institution, title, project, author,
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1,
                       fill = "white", color = "black", linewidth = 0.9) +
 
-    # brand
-  ggplot2::geom_polygon(data = stones,
-                        ggplot2::aes(x = .data$x, y = .data$y,
-                                     group = .data$id),
-                        fill = c(rep(ink, 8), rep(red, 4))[order(stones$id)],
-                        color = NA) +
+    # brand ------------------------------------------------------------------
+    ggplot2::geom_polygon(data = stones,
+                          ggplot2::aes(x = .data$x, y = .data$y,
+                                       group = .data$id),
+                          fill = c(rep(ink, 8), rep(red, 4))[order(stones$id)],
+                          color = NA) +
     ggplot2::annotate("text", x = 0.232, y = 0.895, label = "SAY",
                       family = font_family, fontface = "bold", size = 8.5,
                       hjust = 1, color = ink) +
@@ -738,10 +779,10 @@ saywa_cajetin <- function(font_family, institution, title, project, author,
                       color = "grey35") +
     hl(0.78, 0, text_w) +
 
-    # institution and title
-  ggplot2::annotate("text", x = text_w / 2, y = 0.725,
-                    label = toupper(value(institution)),
-                    family = font_family, size = 2.6, color = "grey25") +
+    # institution and title ----------------------------------------------------
+    ggplot2::annotate("text", x = text_w / 2, y = 0.725,
+                      label = toupper(value(institution)),
+                      family = font_family, size = 2.6, color = "grey25") +
     ggplot2::annotate("text", x = text_w / 2, y = 0.645, label = toupper(title),
                       family = font_family, fontface = "bold", size = 3.6,
                       color = ink) +
@@ -749,19 +790,19 @@ saywa_cajetin <- function(font_family, institution, title, project, author,
                       family = font_family, size = 2.6, color = "grey25") +
     hl(0.53, 0, text_w) +
 
-    # project
-  ggplot2::annotate("text", x = 0.02, y = 0.485, label = "PROYECTO",
-                    family = font_family, fontface = "bold", size = 2.4,
-                    hjust = 0, color = red) +
+    # project --------------------------------------------------------------------
+    ggplot2::annotate("text", x = 0.02, y = 0.485, label = "PROYECTO",
+                      family = font_family, fontface = "bold", size = 2.4,
+                      hjust = 0, color = red) +
     ggplot2::annotate("text", x = 0.02, y = 0.425, label = value(project),
                       family = font_family, size = 2.8, hjust = 0) +
     hl(0.37) +
 
-    # reference | scale | date | sheet
-  ggplot2::annotate("text", x = 0.02, y = c(0.32, 0.265, 0.21),
-                    label = c("S.C. UTM", "Datum WGS 84",
-                              paste("Zona", zone)),
-                    family = font_family, size = 2.4, hjust = 0) +
+    # reference | scale | date | sheet --------------------------------------------
+    ggplot2::annotate("text", x = 0.02, y = c(0.32, 0.265, 0.21),
+                      label = c("S.C. UTM", "Datum WGS 84",
+                                paste("Zona", zone)),
+                      family = font_family, size = 2.4, hjust = 0) +
     vl(0.27, 0.17, 0.37) +
     cell(0.29, 0.27, "Escala:", scale) +
     vl(0.52, 0.17, 0.37) +
@@ -772,25 +813,32 @@ saywa_cajetin <- function(font_family, institution, title, project, author,
                       color = ink) +
     hl(0.17) +
 
-    # people
-  ggplot2::annotate("text", x = c(0.02, 0.52), y = 0.085,
-                    label = c("Tesista:", "Asesor:"),
-                    family = font_family, size = 2.3, hjust = 0,
-                    color = "grey30") +
+    # people -------------------------------------------------------------------
+    ggplot2::annotate("text", x = c(0.02, 0.52), y = 0.085,
+                      label = c("Tesista:", "Asesor:"),
+                      family = font_family, size = 2.3, hjust = 0,
+                      color = "grey30") +
     ggplot2::annotate("text", x = c(0.11, 0.605), y = 0.085,
                       label = c(value(author), value(advisor)),
                       family = font_family, fontface = "bold", size = 2.6,
                       hjust = 0) +
     vl(0.50, 0, 0.17)
 
-  # qr code
+  # qr code ---------------------------------------------------------------------
 
   if(!is.null(qr)) {
     image <- ifelse(qr, "black", "white")
+
+    # keep the qr square on paper: aspect = width / height of the cajetin
+    qr_h <- 0.46
+    qr_w <- qr_h / aspect
+    qr_x <- (text_w + 1) / 2
+
     p <- p +
       vl(text_w, 0.37, 1) +
-      ggplot2::annotation_raster(image, xmin = 0.785, xmax = 0.955,
-                                 ymin = 0.475, ymax = 0.955,
+      ggplot2::annotation_raster(image, xmin = qr_x - qr_w / 2,
+                                 xmax = qr_x + qr_w / 2,
+                                 ymin = 0.49, ymax = 0.49 + qr_h,
                                  interpolate = FALSE) +
       ggplot2::annotate("text", x = 0.87, y = 0.42,
                         label = "Ubicaci\u00f3n en Google Maps",
@@ -802,7 +850,7 @@ saywa_cajetin <- function(font_family, institution, title, project, author,
     ggplot2::theme_void()
 }
 
-# online layers
+# online layers -------------------------------------------------------------------
 
 saywa_cache_dir <- function() {
   dir <- tools::R_user_dir("saywa", which = "cache")
@@ -822,7 +870,8 @@ saywa_detail_limits <- function(department) {
   file <- file.path(saywa_cache_dir(),
                     paste0("limites_", gsub("[^A-Z]", "", department), ".rds"))
 
-  if(file.exists(file)) return(readRDS(file))
+  cached <- saywa_cache_read(file)
+  if(!is.null(cached)) return(cached)
 
   if(!requireNamespace("geoperu", quietly = TRUE)) return(NULL)
 
@@ -859,22 +908,43 @@ saywa_osm <- function(district, epsg_utm) {
   key <- paste(round(bb, 4), collapse = "_")
   file <- file.path(saywa_cache_dir(), paste0("osm_", gsub("[.-]", "", key), ".rds"))
 
-  if(file.exists(file)) return(readRDS(file))
+  cached <- saywa_cache_read(file)
+  if(!is.null(cached)) return(cached)
 
-  servers <- c("https://overpass-api.de/api/interpreter",
-               "https://overpass.kumi.systems/api/interpreter")
+  # public Overpass servers; some are slow or blocked from some networks,
+  # so each one gets a hard time limit and the first that answers is kept
+  servers <- unique(c(getOption("saywa.overpass"),
+                      "https://overpass-api.de/api/interpreter",
+                      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+                      "https://overpass.private.coffee/api/interpreter",
+                      "https://overpass.kumi.systems/api/interpreter"))
 
-  query <- function(key, value, type) {
-    for(url in servers) {
-      res <- tryCatch({
-        osmdata::set_overpass_url(url)
-        q <- osmdata::opq(bbox = as.numeric(bb), timeout = 90)
-        q <- osmdata::add_osm_feature(q, key = key, value = value)
-        suppressMessages(osmdata::osmdata_sf(q))[[type]]
-      }, error = function(e) NULL)
-      if(!is.null(res)) return(res)
+  # one request for rivers and roads together
+  features <- c('"waterway"="river"', '"waterway"="stream"',
+                '"highway"="trunk"', '"highway"="primary"',
+                '"highway"="secondary"', '"highway"="tertiary"',
+                '"highway"="unclassified"')
+
+  q <- osmdata::opq(bbox = as.numeric(bb), timeout = 25)
+  q <- osmdata::add_osm_features(q, features = features)
+  body <- paste0("data=", utils::URLencode(osmdata::opq_string(q), reserved = TRUE))
+
+  # the request is made here with curl so each server has a real time limit;
+  # osmdata only parses the answer
+  lines <- NULL
+  for(url in servers) {
+    lines <- tryCatch({
+      h <- curl::new_handle(timeout = getOption("saywa.overpass_timeout", 30),
+                            connecttimeout = 10, postfields = body)
+      res <- curl::curl_fetch_memory(url, handle = h)
+      if(res$status_code != 200) stop("HTTP ", res$status_code)
+      doc <- xml2::read_xml(rawToChar(res$content))
+      suppressMessages(osmdata::osmdata_sf(q, doc = doc))$osm_lines
+    }, error = function(e) NULL)
+    if(!is.null(lines)) {
+      options(saywa.overpass = url)   # remember the server that answered
+      break
     }
-    NULL
   }
 
   clip <- function(x, cols) {
@@ -886,17 +956,23 @@ saywa_osm <- function(district, epsg_utm) {
     if(nrow(x) == 0) NULL else sf::st_transform(x, epsg_utm)
   }
 
-  rivers <- clip(query("waterway", c("river", "stream"), "osm_lines"),
-                 c("name", "waterway"))
-
-  roads <- clip(query("highway", c("trunk", "primary", "secondary",
-                                   "tertiary", "unclassified"), "osm_lines"),
-                c("name", "highway"))
+  rivers <- roads <- NULL
+  if(!is.null(lines)) {
+    if("waterway" %in% names(lines)) {
+      rivers <- clip(lines[lines$waterway %in% c("river", "stream"), ],
+                     c("name", "waterway"))
+    }
+    if("highway" %in% names(lines)) {
+      roads <- clip(lines[lines$highway %in% c("trunk", "primary", "secondary",
+                                               "tertiary", "unclassified"), ],
+                    c("name", "highway"))
+    }
+  }
 
   if(!is.null(roads)) {
     roads$clase <- ifelse(roads$highway %in% c("trunk", "primary"), "nacional",
-                          ifelse(roads$highway == "secondary", "departamental",
-                                 "vecinal"))
+                   ifelse(roads$highway == "secondary", "departamental",
+                          "vecinal"))
   }
 
   if(is.null(rivers) && is.null(roads)) {
@@ -920,9 +996,9 @@ saywa_tiles <- function(extent, fondo) {
   }
 
   service <- switch(fondo,
-                    topografico = "World_Topo_Map",
-                    relieve = "World_Shaded_Relief",
-                    satelital = "World_Imagery"
+    topografico = "World_Topo_Map",
+    relieve = "World_Shaded_Relief",
+    satelital = "World_Imagery"
   )
 
   provider <- maptiles::create_provider(
@@ -962,4 +1038,73 @@ saywa_raster_layer <- function(raster) {
   ggplot2::annotation_raster(image, xmin = e[["xmin"]], xmax = e[["xmax"]],
                              ymin = e[["ymin"]], ymax = e[["ymax"]],
                              interpolate = TRUE)
+}
+
+#' Style of saywa maps
+#'
+#' Colors and font used by [saywa_map()]. Change any of them to adapt the sheet
+#' to your institution; the geographic content is not affected.
+#'
+#' @param font Character scalar. Font family (default = `"Arial"`, the font used
+#'   by ArcGIS). Falls back to `"sans"` when it is not installed.
+#' @param accent Character scalar. Color of titles and highlights (default red,
+#'   as in professional map sheets).
+#' @param palette Character vector. Colors of the treatments in the
+#'   experimental layout (default = TARPUY palette).
+#' @param site Character scalar. Color of the study area point.
+#' @param focus Character scalar. Color of the highlighted unit in the
+#'   secondary maps.
+#' @param arrow Character scalar. Color of the arrows between maps.
+#' @param river Character scalar. Color of rivers and streams.
+#' @param roads Named character vector with the colors of the `nacional`,
+#'   `departamental` and `vecinal` road network.
+#'
+#' @return A list used by the `style` argument of [saywa_map()].
+#'
+#' @export
+#'
+#' @examples
+#'
+#' saywa_style(accent = "#1B5E20", palette = c("#264653", "#2A9D8F", "#E9C46A"))
+#'
+
+saywa_style <- function(font = "Arial",
+                        accent = "#C0392B",
+                        palette = c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD",
+                                    "#FE6673"),
+                        site = "#FE6673",
+                        focus = "#F3BB00",
+                        arrow = "#325d88",
+                        river = "#3B8BD0",
+                        roads = c(nacional = "#E4572E",
+                                  departamental = "#F2C14E",
+                                  vecinal = "grey35")) {
+
+  colors <- c(accent, palette, site, focus, arrow, river, roads)
+  valid <- vapply(colors, function(x) {
+    !inherits(tryCatch(grDevices::col2rgb(x), error = function(e) e), "error")
+  }, logical(1))
+
+  if(!all(valid)) {
+    stop("Invalid color(s): ", paste(colors[!valid], collapse = ", "),
+         call. = FALSE)
+  }
+
+  if(!all(c("nacional", "departamental", "vecinal") %in% names(roads))) {
+    stop("'roads' must have the names nacional, departamental and vecinal.",
+         call. = FALSE)
+  }
+
+  list(font = font, accent = accent, palette = palette, site = site,
+       focus = focus, arrow = arrow, river = river, roads = roads)
+}
+
+# a cache file cut off by an interrupted download would break every map:
+# if it cannot be read it is deleted and downloaded again
+saywa_cache_read <- function(file) {
+  if(!file.exists(file)) return(NULL)
+  tryCatch(readRDS(file), error = function(e) {
+    unlink(file)
+    NULL
+  })
 }

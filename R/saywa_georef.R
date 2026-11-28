@@ -48,7 +48,7 @@ saywa_georef <- function(plots, lon, lat, angulo = 0) {
 
   # utm zone of the gps point -----------------------------------------------
 
-  zone <- floor((lon + 180) / 6) + 1
+  zone <- min(floor((lon + 180) / 6) + 1, 60)
   epsg_utm <- if(lat < 0) 32700 + zone else 32600 + zone
 
   origin <- sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326) |>

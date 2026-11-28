@@ -10,7 +10,8 @@ saywa_export(
   format = c("kml", "gpx", "shp", "geojson"),
   label = "plots",
   info = NULL,
-  fill = info
+  fill = info,
+  palette = c("#86CD80", "#F4CB8C", "#F3BB00", "#0198CD", "#FE6673")
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ example the treatment. When \code{NULL} no description is added.}
 \item{fill}{Character scalar. Column used to color the plots in the KML
 file, for example the treatment. Colors follow the TARPUY palette. When
 \code{NULL} the plots are drawn with a red border only.}
+
+\item{palette}{Character vector. Colors of the \code{fill} levels (default =
+TARPUY palette), the same used by \code{\link[=saywa_style]{saywa_style()}}.}
 }
 \value{
 The output file path, invisibly.

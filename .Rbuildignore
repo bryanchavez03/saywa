@@ -2,6 +2,15 @@
 ^\.Rproj\.user$
 ^LICENSE\.md$
 ^data-raw$
-^Prueba_capas\.R$
-^prueba_capas\.R$
+^[Pp]rueba_capas\.R$
 ^osm_cache\.rds$
+^rosm\.cache$
+^nuevos$
+^ensayo\.kml$
+^mapa_ubicacion\.png$
+^prueba_lamina\.png$
+^README\.Rmd$
+^\.DS_Store$
+^Prueba_capas\.R$
+^osm_cache\.rds$
+^README\.md$
