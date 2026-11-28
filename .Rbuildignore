@@ -2,3 +2,6 @@
 ^\.Rproj\.user$
 ^LICENSE\.md$
 ^data-raw$
+^Prueba_capas\.R$
+^prueba_capas\.R$
+^osm_cache\.rds$

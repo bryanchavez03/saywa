@@ -2,5 +2,7 @@
 
 export(saywa_export)
 export(saywa_georef)
+export(saywa_map)
 export(saywa_plots)
 export(saywa_stakeout)
+importFrom(rlang,.data)
