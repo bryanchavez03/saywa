@@ -27,6 +27,11 @@
 #'   the district from OpenStreetMap. Downloads are cached, so the next maps
 #'   are faster. When a server does not answer, the map is made without the
 #'   layer and a warning is shown.
+#' @param qr Character scalar. Content of the QR code printed on the sheet.
+#'   By default, a Google Maps link to the study area, so the location opens
+#'   on the phone when it is scanned. Use any URL (thesis, repository) or
+#'   `NULL` to omit it. Requires the `qrcode` package, the same one used by
+#'   `huito`.
 #' @param width Numeric scalar. Printed width of the sheet in cm, used to
 #'   calculate the numeric scale of each map (default = 42, A3 landscape).
 #' @param font_family Character scalar. Font family (default = `"Arial"`, the
@@ -64,6 +69,7 @@ saywa_map <- function(georef,
                       fondo = c("topografico", "relieve", "satelital", "ninguno"),
                       detalle = TRUE,
                       capas = TRUE,
+                      qr = "maps",
                       width = 42,
                       font_family = "Arial") {
 
@@ -172,9 +178,9 @@ saywa_map <- function(georef,
     legend   = c(x = 0.015, y = 0.025, w = 0.585, h = 0.175),
     country  = c(x = 0.610, y = 0.565, w = 0.185, h = 0.415),
     dep      = c(x = 0.805, y = 0.565, w = 0.180, h = 0.415),
-    province = c(x = 0.610, y = 0.245, w = 0.185, h = 0.305),
-    layout   = c(x = 0.805, y = 0.245, w = 0.180, h = 0.305),
-    cajetin  = c(x = 0.610, y = 0.025, w = 0.375, h = 0.205)
+    province = c(x = 0.610, y = 0.315, w = 0.185, h = 0.240),
+    layout   = c(x = 0.805, y = 0.315, w = 0.180, h = 0.240),
+    cajetin  = c(x = 0.610, y = 0.025, w = 0.375, h = 0.275)
   )
 
   scale_of <- function(data_utm, frame) {
@@ -324,10 +330,11 @@ saywa_map <- function(georef,
       datum = sf::st_crs(epsg_utm),
       xlim = bb_main[c("xmin", "xmax")],
       ylim = bb_main[c("ymin", "ymax")],
-      expand = FALSE
+      expand = FALSE,
+      label_axes = "ENEN"
     ) +
-    ggplot2::scale_x_continuous(labels = saywa_utm_label) +
-    ggplot2::scale_y_continuous(labels = saywa_utm_label) +
+    ggplot2::scale_x_continuous(labels = function(x) saywa_utm_label(x, "E")) +
+    ggplot2::scale_y_continuous(labels = function(x) saywa_utm_label(x, "N")) +
     ggplot2::labs(
       title = paste("Distrito de", nice(place$distrito)),
       subtitle = paste0("Escala 1:", saywa_format_scale(main_scale)),
@@ -349,19 +356,32 @@ saywa_map <- function(georef,
 
   # legend
 
+  qr_text <- if(identical(qr, "maps")) {
+    sprintf("https://www.google.com/maps?q=%.6f,%.6f", lat, lon)
+  } else {
+    qr
+  }
+
   p_legend <- saywa_legend(
     font_family = font_family,
     col_site = col_site,
-    col_focus = col_focus,
-    col_base = col_base,
-    lines = c(
-      paste0("Coordenadas: ", sprintf("%.5f\u00b0, %.5f\u00b0", lat, lon)),
-      paste0("Sistema de referencia: WGS 84 \u00b7 Proyecci\u00f3n UTM zona ",
-             zone, if(lat < 0) " Sur" else " Norte",
-             " (EPSG:", epsg_utm, ")"),
-      paste0("Fuentes: ", paste(sources, collapse = ", "),
-             " \u00b7 Elaborado con saywa")
+    info = stats::setNames(
+      c("WGS 84",
+        "UTM",
+        paste0(zone, if(lat < 0) " Sur" else " Norte", " (EPSG:", epsg_utm, ")"),
+        paste0(zone * 6 - 183, "\u00b0"),
+        "0\u00b0",
+        "500 000 m",
+        if(lat < 0) "10 000 000 m" else "0 m",
+        "0.9996",
+        "metros",
+        sprintf("%.5f\u00b0, %.5f\u00b0", lat, lon)),
+      c("Datum", "Proyecci\u00f3n", "Zona", "Meridiano central",
+        "Latitud de origen", "Falso este", "Falso norte", "Factor de escala",
+        "Unidades", "Centro del \u00e1rea")
     ),
+    sources = paste(sources, collapse = ", "),
+    qr = NULL,
     roads = !is.null(roads),
     rivers = !is.null(layers$rios)
   )
@@ -379,7 +399,9 @@ saywa_map <- function(georef,
                   nice(place$departamento), sep = " \u00b7 "),
     scale = paste0("1:", saywa_format_scale(main_scale)),
     date = date,
-    sheet = sheet
+    sheet = sheet,
+    zone = paste0(zone, if(lat < 0) " Sur" else " Norte"),
+    qr = saywa_qr_matrix(qr_text)
   )
 
   # sheet
@@ -410,8 +432,8 @@ saywa_map <- function(georef,
     draw(p_layout, frames$layout) +
     draw(p_cajetin, frames$cajetin) +
     arrow(c(0.765, 0.835), c(0.770, 0.770)) +
-    arrow(c(0.895, 0.770), c(0.585, 0.530)) +
-    arrow(c(0.640, 0.560), c(0.420, 0.470)) +
+    arrow(c(0.895, 0.770), c(0.585, 0.540)) +
+    arrow(c(0.645, 0.607), c(0.440, 0.470)) +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white",
                                                            color = NA))
 }
@@ -518,103 +540,264 @@ saywa_format_scale <- function(x) {
   formatC(x, format = "d", big.mark = " ")
 }
 
-saywa_legend <- function(font_family, col_site, col_focus, col_base, lines,
+saywa_legend <- function(font_family, col_site, info, sources, qr = NULL,
                          roads = FALSE, rivers = FALSE) {
 
-  y <- c(0.76, 0.52, 0.28)
+  txt <- 2.6             # ~7.5 pt
+  y_head <- 0.72
+  y <- c(0.55, 0.39, 0.23)
+
+  header <- function(xmin, xmax, label) {
+    list(
+      ggplot2::annotate("segment", x = xmin, xend = xmax, y = 0.86,
+                        yend = 0.86, color = "black", linewidth = 0.6),
+      ggplot2::annotate("text", x = (xmin + xmax) / 2, y = 0.93, label = label,
+                        family = font_family, fontface = "bold", size = 3.4,
+                        color = "#C0392B")
+    )
+  }
+
+  group <- function(x, title) {
+    list(
+      ggplot2::annotate("text", x = x, y = y_head, label = title,
+                        family = font_family, fontface = "bold", size = 2.8,
+                        hjust = 0),
+      ggplot2::annotate("segment", x = x, xend = x + 0.14, y = y_head - 0.07,
+                        yend = y_head - 0.07, color = "grey60", linewidth = 0.3)
+    )
+  }
+
+  item <- function(x, row, label, ...) {
+    ggplot2::annotate("text", x = x + 0.032, y = y[row], label = label,
+                      family = font_family, size = txt, hjust = 0, ...)
+  }
+
+  line <- function(x, row, ...) {
+    ggplot2::annotate("segment", x = x, xend = x + 0.024, y = y[row],
+                      yend = y[row], ...)
+  }
+
+  x1 <- 0.015; x2 <- 0.175; x3 <- 0.335
+  split1 <- 0.50; split2 <- if(is.null(qr)) 1 else 0.80
 
   p <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1,
                       fill = "white", color = "black", linewidth = 0.6) +
-    ggplot2::annotate("text", x = 0.015, y = 0.95, label = "LEYENDA",
-                      family = font_family, fontface = "bold", size = 3.4,
-                      hjust = 0, vjust = 1) +
+    header(0, split1, "LEYENDA") +
+    group(x1, "L\u00edmites") +
+    ggplot2::annotate("point", x = x1 + 0.012, y = y[1], shape = 21,
+                      fill = col_site, color = "white", size = 3.3, stroke = 0.8) +
+    item(x1, 1, "\u00c1rea de estudio") +
+    line(x1, 2, color = "grey10", linewidth = 0.7, linetype = "4212") +
+    item(x1, 2, "L\u00edmite distrital")
 
-    # column 1: study area, district limit, rivers
-    ggplot2::annotate("point", x = 0.03, y = y[1], shape = 21, fill = col_site,
-                      color = "white", size = 4, stroke = 1) +
-    ggplot2::annotate("segment", x = 0.012, xend = 0.05, y = y[2], yend = y[2],
-                      color = "grey10", linewidth = 0.7, linetype = "4212") +
-    ggplot2::annotate("text", x = 0.06, y = y[1:2],
-                      label = c("\u00c1rea de estudio", "L\u00edmite distrital"),
-                      family = font_family, size = 2.9, hjust = 0)
+  if(roads) {
+    p <- p +
+      group(x2, "Red vial") +
+      line(x2, 1, color = "grey20", linewidth = 1.7) +
+      line(x2, 1, color = "#E4572E", linewidth = 1.1) +
+      item(x2, 1, "Nacional") +
+      line(x2, 2, color = "grey25", linewidth = 1.3) +
+      line(x2, 2, color = "#F2C14E", linewidth = 0.8) +
+      item(x2, 2, "Departamental") +
+      line(x2, 3, color = "grey35", linewidth = 0.35, linetype = "22") +
+      item(x2, 3, "Vecinal")
+  }
 
   if(rivers) {
     p <- p +
-      ggplot2::annotate("segment", x = 0.012, xend = 0.05, y = y[3], yend = y[3],
-                        color = "#3B8BD0", linewidth = 0.6) +
-      ggplot2::annotate("text", x = 0.06, y = y[3], label = "R\u00edo / quebrada",
-                        family = font_family, fontface = "italic", size = 2.9,
-                        hjust = 0)
+      group(x3, "Hidrograf\u00eda") +
+      line(x3, 1, color = "#3B8BD0", linewidth = 0.6) +
+      item(x3, 1, "R\u00edo / quebrada", fontface = "italic", color = "#1F5E99")
   }
 
-  # column 2: road network
-  if(roads) {
+  # spatial reference
+
+  half <- ceiling(length(info) / 2)
+  col_x <- c(split1 + 0.012, split1 + (split2 - split1) / 2 + 0.006)
+  rows <- seq(0.76, 0.16, length.out = half)
+
+  ref_x <- rep(col_x, each = half)[seq_along(info)]
+  ref_y <- rep(rows, 2)[seq_along(info)]
+  label_w <- (split2 - split1) / 2 * 0.46
+
+  p <- p +
+    ggplot2::annotate("segment", x = split1, xend = split1, y = 0, yend = 1,
+                      color = "black", linewidth = 0.6) +
+    header(split1, split2, "REFERENCIA ESPACIAL") +
+    ggplot2::annotate("text", x = ref_x, y = ref_y, label = names(info),
+                      family = font_family, fontface = "bold", size = 2.3,
+                      hjust = 0, color = "grey25") +
+    ggplot2::annotate("text", x = ref_x + label_w, y = ref_y,
+                      label = unname(info), family = font_family, size = 2.3,
+                      hjust = 0) +
+    ggplot2::annotate("text", x = split1 + 0.012, y = 0.055,
+                      label = paste("Fuentes:", sources, "\u00b7 Elaborado con saywa (R)"),
+                      family = font_family, size = 2.1, hjust = 0,
+                      color = "grey30")
+
+  # qr code
+
+  if(!is.null(qr)) {
+
+    image <- ifelse(qr, "black", "white")
+
     p <- p +
-      ggplot2::annotate("segment", x = 0.20, xend = 0.24, y = y[1], yend = y[1],
-                        color = "grey20", linewidth = 1.7) +
-      ggplot2::annotate("segment", x = 0.20, xend = 0.24, y = y[1], yend = y[1],
-                        color = "#E4572E", linewidth = 1.1) +
-      ggplot2::annotate("segment", x = 0.20, xend = 0.24, y = y[2], yend = y[2],
-                        color = "grey25", linewidth = 1.3) +
-      ggplot2::annotate("segment", x = 0.20, xend = 0.24, y = y[2], yend = y[2],
-                        color = "#F2C14E", linewidth = 0.8) +
-      ggplot2::annotate("segment", x = 0.20, xend = 0.24, y = y[3], yend = y[3],
-                        color = "grey35", linewidth = 0.35, linetype = "22") +
-      ggplot2::annotate("text", x = 0.25, y = y,
-                        label = c("Red vial nacional", "Red vial departamental",
-                                  "Red vial vecinal"),
-                        family = font_family, size = 2.9, hjust = 0)
+      ggplot2::annotate("segment", x = split2, xend = split2, y = 0, yend = 1,
+                        color = "black", linewidth = 0.6) +
+      header(split2, 1, "UBICACI\u00d3N") +
+      ggplot2::annotation_raster(image, xmin = 0.843, xmax = 0.957,
+                                 ymin = 0.25, ymax = 0.79,
+                                 interpolate = FALSE) +
+      ggplot2::annotate("text", x = 0.90, y = 0.13,
+                        label = "Escanea para abrir en Google Maps",
+                        family = font_family, size = 2.1, color = "grey25")
   }
 
   p +
-    ggplot2::annotate("segment", x = 0.42, xend = 0.42, y = 0.08, yend = 0.92,
-                      color = "grey70", linewidth = 0.3) +
-    ggplot2::annotate("text", x = 0.44, y = y, label = lines,
-                      family = font_family, size = 2.7, hjust = 0,
-                      color = "grey15") +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void()
 }
 
+saywa_qr_matrix <- function(text) {
+
+  if(is.null(text) || !nzchar(text)) return(NULL)
+
+  if(!requireNamespace("qrcode", quietly = TRUE)) {
+    warning("Instala 'qrcode' para agregar el c\u00f3digo QR.", call. = FALSE)
+    return(NULL)
+  }
+
+  code <- tryCatch(qrcode::qr_code(text, ecl = "H"), error = function(e) NULL)
+  if(is.null(code)) return(NULL)
+
+  matrix <- unclass(code)
+  dim(matrix) <- dim(code)
+
+  # quiet zone of 2 modules, as required by readers
+  out <- matrix(FALSE, nrow(matrix) + 4, ncol(matrix) + 4)
+  out[3:(nrow(matrix) + 2), 3:(ncol(matrix) + 2)] <- matrix
+  out
+}
+
 saywa_cajetin <- function(font_family, institution, title, project, author,
-                          advisor, place, scale, date, sheet) {
+                          advisor, place, scale, date, sheet, zone, qr = NULL) {
 
   value <- function(x) if(is.null(x) || !nzchar(x)) "\u2014" else x
+  red <- "#C0392B"
+  ink <- "grey15"
+  hl <- function(y, x0 = 0, x1 = 1) {
+    ggplot2::annotate("segment", x = x0, xend = x1, y = y, yend = y,
+                      color = "black", linewidth = 0.5)
+  }
+  vl <- function(x, y0, y1) {
+    ggplot2::annotate("segment", x = x, xend = x, y = y0, yend = y1,
+                      color = "black", linewidth = 0.5)
+  }
+  cell <- function(x, y, label, value, size = 2.9) {
+    list(
+      ggplot2::annotate("text", x = x, y = y + 0.045, label = label,
+                        family = font_family, size = 2.2, hjust = 0,
+                        color = "grey30"),
+      ggplot2::annotate("text", x = x + 0.01, y = y - 0.03, label = value,
+                        family = font_family, fontface = "bold", size = size,
+                        hjust = 0, color = ink)
+    )
+  }
 
-  rows <- data.frame(
-    label = c("PROYECTO", "TESISTA", "ASESOR", "UBICACI\u00d3N"),
-    value = c(value(project), value(author), value(advisor), place),
-    y = c(0.535, 0.415, 0.295, 0.175)
+  text_w <- if(is.null(qr)) 1 else 0.74
+
+  # saywa mark: three stacked stones (a saywa is an Andean stone marker)
+  stones <- data.frame(
+    x = c(0.040, 0.085, 0.085, 0.040,  0.047, 0.078, 0.078, 0.047,
+          0.053, 0.072, 0.072, 0.053),
+    y = c(0.815, 0.815, 0.865, 0.865,  0.872, 0.872, 0.917, 0.917,
+          0.924, 0.924, 0.962, 0.962),
+    id = rep(1:3, each = 4)
   )
 
-  ggplot2::ggplot() +
+  p <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1,
-                      fill = "white", color = "grey20", linewidth = 0.6) +
-    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.82, ymax = 1,
-                      fill = "#325d88", color = "grey20", linewidth = 0.6) +
-    ggplot2::annotate("text", x = 0.5, y = 0.91,
-                      label = toupper(value(institution)),
-                      family = font_family, fontface = "bold", size = 3.4,
-                      color = "white") +
-    ggplot2::annotate("text", x = 0.5, y = 0.735, label = toupper(title),
-                      family = font_family, fontface = "bold", size = 3.3) +
-    ggplot2::annotate("segment", x = c(0, 0, 0, 0, 0),
-                      xend = c(1, 1, 1, 1, 1),
-                      y = c(0.65, 0.475, 0.355, 0.235, 0.115),
-                      yend = c(0.65, 0.475, 0.355, 0.235, 0.115),
-                      color = "grey60", linewidth = 0.3) +
-    ggplot2::annotate("text", x = 0.02, y = rows$y, label = rows$label,
-                      family = font_family, fontface = "bold", size = 2.5,
-                      hjust = 0, color = "grey30") +
-    ggplot2::annotate("text", x = 0.20, y = rows$y, label = rows$value,
+                      fill = "white", color = "black", linewidth = 0.9) +
+
+    # brand
+  ggplot2::geom_polygon(data = stones,
+                        ggplot2::aes(x = .data$x, y = .data$y,
+                                     group = .data$id),
+                        fill = c(rep(ink, 8), rep(red, 4))[order(stones$id)],
+                        color = NA) +
+    ggplot2::annotate("text", x = 0.232, y = 0.895, label = "SAY",
+                      family = font_family, fontface = "bold", size = 8.5,
+                      hjust = 1, color = ink) +
+    ggplot2::annotate("text", x = 0.232, y = 0.895, label = "WA",
+                      family = font_family, fontface = "bold", size = 8.5,
+                      hjust = 0, color = red) +
+    ggplot2::annotate("text", x = 0.107, y = 0.825,
+                      label = "DEL DISE\u00d1O EXPERIMENTAL AL TERRENO",
+                      family = font_family, size = 2.1, hjust = 0,
+                      color = "grey35") +
+    hl(0.78, 0, text_w) +
+
+    # institution and title
+  ggplot2::annotate("text", x = text_w / 2, y = 0.725,
+                    label = toupper(value(institution)),
+                    family = font_family, size = 2.6, color = "grey25") +
+    ggplot2::annotate("text", x = text_w / 2, y = 0.645, label = toupper(title),
+                      family = font_family, fontface = "bold", size = 3.6,
+                      color = ink) +
+    ggplot2::annotate("text", x = text_w / 2, y = 0.575, label = place,
+                      family = font_family, size = 2.6, color = "grey25") +
+    hl(0.53, 0, text_w) +
+
+    # project
+  ggplot2::annotate("text", x = 0.02, y = 0.485, label = "PROYECTO",
+                    family = font_family, fontface = "bold", size = 2.4,
+                    hjust = 0, color = red) +
+    ggplot2::annotate("text", x = 0.02, y = 0.425, label = value(project),
                       family = font_family, size = 2.8, hjust = 0) +
-    ggplot2::annotate("segment", x = c(0.333, 0.666), xend = c(0.333, 0.666),
-                      y = 0, yend = 0.115, color = "grey60", linewidth = 0.3) +
-    ggplot2::annotate("text", x = c(0.166, 0.5, 0.833), y = 0.058,
-                      label = c(paste("ESCALA", scale), paste("FECHA", date),
-                                paste("L\u00c1MINA", sheet)),
-                      family = font_family, fontface = "bold", size = 2.6) +
+    hl(0.37) +
+
+    # reference | scale | date | sheet
+  ggplot2::annotate("text", x = 0.02, y = c(0.32, 0.265, 0.21),
+                    label = c("S.C. UTM", "Datum WGS 84",
+                              paste("Zona", zone)),
+                    family = font_family, size = 2.4, hjust = 0) +
+    vl(0.27, 0.17, 0.37) +
+    cell(0.29, 0.27, "Escala:", scale) +
+    vl(0.52, 0.17, 0.37) +
+    cell(0.54, 0.27, "Fecha:", date) +
+    vl(0.80, 0.17, 0.37) +
+    ggplot2::annotate("text", x = 0.90, y = 0.27, label = sheet,
+                      family = font_family, fontface = "bold", size = 5.2,
+                      color = ink) +
+    hl(0.17) +
+
+    # people
+  ggplot2::annotate("text", x = c(0.02, 0.52), y = 0.085,
+                    label = c("Tesista:", "Asesor:"),
+                    family = font_family, size = 2.3, hjust = 0,
+                    color = "grey30") +
+    ggplot2::annotate("text", x = c(0.11, 0.605), y = 0.085,
+                      label = c(value(author), value(advisor)),
+                      family = font_family, fontface = "bold", size = 2.6,
+                      hjust = 0) +
+    vl(0.50, 0, 0.17)
+
+  # qr code
+
+  if(!is.null(qr)) {
+    image <- ifelse(qr, "black", "white")
+    p <- p +
+      vl(text_w, 0.37, 1) +
+      ggplot2::annotation_raster(image, xmin = 0.785, xmax = 0.955,
+                                 ymin = 0.475, ymax = 0.955,
+                                 interpolate = FALSE) +
+      ggplot2::annotate("text", x = 0.87, y = 0.42,
+                        label = "Ubicaci\u00f3n en Google Maps",
+                        family = font_family, size = 2.1, color = "grey30")
+  }
+
+  p +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void()
 }
@@ -627,8 +810,11 @@ saywa_cache_dir <- function() {
   dir
 }
 
-saywa_utm_label <- function(x) {
-  format(x, big.mark = " ", scientific = FALSE, trim = TRUE)
+saywa_utm_label <- function(x, axis = "") {
+  out <- paste(format(x, big.mark = " ", scientific = FALSE, trim = TRUE),
+               "m", axis)
+  out[is.na(x)] <- NA
+  out
 }
 
 saywa_detail_limits <- function(department) {
