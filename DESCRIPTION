@@ -12,3 +12,6 @@ Imports:
     sf
 URL: https://github.com/bryanchavez03/saywa
 BugReports: https://github.com/bryanchavez03/saywa/issues
+Depends: 
+    R (>= 3.5)
+LazyData: true
