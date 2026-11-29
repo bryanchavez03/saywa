@@ -14,3 +14,4 @@
 ^Prueba_capas\.R$
 ^osm_cache\.rds$
 ^README\.md$
+^deploy$

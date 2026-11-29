@@ -1,12 +1,22 @@
 // SAYWA: vista 3D estilo Google Earth (MapLibre GL + relieve AWS Terrain Tiles)
+//
+// The map is created already centered on the experiment and created again
+// when the experiment moves: jumping far over terrain (e.g. from the Andes to
+// the coast) leaves the camera at a wrong height and the plots too small.
 (function () {
-  var map = null, ready = false, pending = null, markers = [], lastKey = null;
+  var map = null, ready = false, pending = null, markers = [], mapKey = null;
 
-  function init() {
-    if (map || !window.maplibregl) return;
+  function visible() {
     var el = document.getElementById('map3d');
-    // a map created inside a hidden panel has size 0 and its camera breaks
-    if (!el || el.offsetWidth === 0 || el.offsetHeight === 0) return;
+    return !!(el && window.maplibregl && el.offsetWidth > 0 && el.offsetHeight > 0);
+  }
+
+  function create(d) {
+    if (map) { map.remove(); map = null; }
+    ready = false;
+    markers = [];
+    mapKey = d.key;
+    var b = d.bounds;
 
     map = new maplibregl.Map({
       container: 'map3d',
@@ -34,17 +44,20 @@
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5 }]
       },
-      center: [-77.8712, -6.2318], zoom: 15, pitch: 60, maxPitch: 85,
-      maxZoom: 21
+      bounds: [[b[0], b[1]], [b[2], b[3]]],
+      fitBoundsOptions: { padding: 90, maxZoom: 20 },
+      maxPitch: 85, maxZoom: 21
     });
 
     // missing high-zoom tiles are expected: do not flood the console
     map.on('error', function () {});
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+    map.on('click', 'plots-3d', popup);
+    map.on('click', 'plots-flat', popup);
 
     map.on('load', function () {
-      map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+      map.setTerrain({ source: 'dem', exaggeration: d.exag || 1.5 });
       if (map.setSky) {
         try {
           map.setSky({ 'sky-color': '#8db8e8', 'horizon-color': '#dfe9f3',
@@ -53,11 +66,10 @@
         } catch (e) {}
       }
       ready = true;
-      if (pending) draw(pending);
+      draw(pending || d);
+      // fly in tilted, like Google Earth
+      map.easeTo({ pitch: 62, bearing: -25, duration: 2200 });
     });
-
-    map.on('click', 'plots-3d', popup);
-    map.on('click', 'plots-flat', popup);
   }
 
   function popup(e) {
@@ -79,9 +91,8 @@
 
   function draw(d) {
     clear();
-    var data = JSON.parse(d.geojson);
     map.setTerrain({ source: 'dem', exaggeration: d.exag || 1.5 });
-    map.addSource('plots', { type: 'geojson', data: data });
+    map.addSource('plots', { type: 'geojson', data: JSON.parse(d.geojson) });
 
     if (d.var) {
       // plots raised as 3D blocks, height proportional to the variable
@@ -99,7 +110,7 @@
       // plots painted on the ground: draped over the relief
       map.addLayer({
         id: 'plots-flat', type: 'fill', source: 'plots',
-        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.55 }
+        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.6 }
       });
     }
     map.addLayer({
@@ -123,37 +134,28 @@
       markers.push(new maplibregl.Marker({ element: el })
         .setLngLat([d.lng[i], d.lat[i]]).addTo(map));
     });
-
-    if (d.key !== lastKey) {
-      lastKey = d.key;
-      var b = d.bounds;
-      var cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 90 });
-      if (cam) {
-        map.jumpTo({ center: cam.center, zoom: Math.min(cam.zoom, 20),
-                     pitch: 0, bearing: 0 });
-        // fly in tilted, like Google Earth
-        map.easeTo({ pitch: 62, bearing: -25, duration: 2200 });
-      }
-    }
   }
 
-  function show() {
-    setTimeout(function () {
-      init();
-      if (map) map.resize();
-    }, 60);
+  function update() {
+    if (!pending || !visible()) return;
+    if (!map || pending.key !== mapKey) {
+      create(pending);
+    } else {
+      map.resize();
+      if (ready) draw(pending);
+    }
   }
 
   $(document).on('shiny:connected', function () {
     Shiny.addCustomMessageHandler('saywa3d', function (d) {
       pending = d;
-      init();
-      if (map && ready) draw(d);
+      update();
     });
   });
 
+  // the panel was hidden when the data arrived: build the map once it shows
   $(document).on('shiny:inputchanged', function (e) {
-    if (e.name === 'view' && e.value === '3d') show();
+    if (e.name === 'view' && e.value === '3d') setTimeout(update, 80);
   });
-  $(document).on('shown.bs.tab', show);
+  $(document).on('shown.bs.tab', function () { setTimeout(update, 80); });
 })();
