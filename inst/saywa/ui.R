@@ -341,27 +341,24 @@ navbarPage(
         width = 9,
         div(class = "saywa-card saywa-card--map",
             div(class = "saywa-view-bar",
-                radioButtons("view", NULL, inline = TRUE,
-                             choiceNames = list(tr("Mapa 2D", "2D map"),
-                                                tr("Vista 3D", "3D view")),
-                             choiceValues = c("2d", "3d")),
-                conditionalPanel(
-                  "input.view == '3d'",
-                  div(class = "saywa-view-opts",
-                      selectInput("h3d", tr("Altura de parcelas", "Plot height"),
-                                  choices = c("Planas" = "plano"), width = "190px"),
-                      sliderInput("exag3d", tr("Relieve ×", "Relief ×"),
-                                  min = 1, max = 3, value = 1.5, step = 0.5,
-                                  width = "150px")))),
-            conditionalPanel(
-              "input.view == '2d'",
-              leaflet::leafletOutput("map", height = "calc(100vh - 205px)")),
-            conditionalPanel(
-              "input.view == '3d'",
-              div(id = "map3d", class = "saywa-map3d"),
-              tags$small(class = "saywa-map3d-note",
-                         tr("Arrastra con clic derecho (o Ctrl + arrastrar) para inclinar y girar. Relieve: AWS Terrain Tiles (~30 m); imagen: Esri.",
-                            "Right-drag (or Ctrl + drag) to tilt and rotate. Relief: AWS Terrain Tiles (~30 m); imagery: Esri."))))
+                div(class = "btn-group saywa-view-btns", role = "group",
+                    tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dView('tilt')",
+                                icon("cube"), tr(" Vista 3D", " 3D view")),
+                    tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dView('top')",
+                                icon("arrow-down"), tr(" Desde arriba", " Top view"))),
+                div(class = "saywa-view-opts",
+                    selectInput("h3d", tr("Altura de parcelas", "Plot height"),
+                                choices = c("Planas" = "plano"), width = "190px"),
+                    sliderInput("exag3d", tr("Relieve \u00d7", "Relief \u00d7"),
+                                min = 1, max = 3, value = 1.5, step = 0.5,
+                                width = "150px"))),
+            div(id = "map3d", class = "saywa-map3d"),
+            tags$small(class = "saywa-map3d-note",
+                       tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: AWS Terrain Tiles (~30 m); imagen: Esri.",
+                          "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: AWS Terrain Tiles (~30 m); imagery: Esri."))
+        )
       )
     )
   ),

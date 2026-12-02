@@ -517,3 +517,8 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-map3d-note { color:#6c757d; }
 .saywa-3d-label { color:#fff; font:600 12px/1 system-ui, sans-serif; pointer-events:none;
   text-shadow:0 0 2px rgba(0,0,0,.9), 0 0 5px rgba(0,0,0,.6); }
+
+/* 3D-only field map */
+.saywa-view-btns .btn { font-weight: 600; }
+.saywa-map3d { height: calc(100vh - 215px); min-height: 460px; }
+.maplibregl-canvas { cursor: crosshair; }

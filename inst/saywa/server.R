@@ -255,7 +255,9 @@ function(input, output, session) {
 
   observeEvent(input$place_go, {
     req(nzchar(input$place))
-    url <- paste0("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=",
+    # Peru first: a bare district name ("churuja") finds the Peruvian place
+    url <- paste0("https://nominatim.openstreetmap.org/search?format=json&limit=1",
+                  "&countrycodes=pe&accept-language=es&q=",
                   utils::URLencode(input$place, reserved = TRUE))
     # Nominatim asks for an identifying User-Agent; 10 s so the app never hangs
     res <- tryCatch({
@@ -270,6 +272,7 @@ function(input, output, session) {
                        type = "warning")
       return()
     }
+    showNotification(paste("\u2713", res$display_name[1]), type = "message", duration = 4)
     go_to(lat = as.numeric(res$lat[1]), lon = as.numeric(res$lon[1]), zoom = 15)
   })
 
@@ -337,49 +340,62 @@ function(input, output, session) {
 
   # vista 3D (MapLibre + relieve) ---------------------------------------------------
 
-  observe({
-    req(input$view == "3d")
-    g <- georef()
-    fill <- input$col_fill
-    lv <- levels_fill()
-    colors <- unname(stats::setNames(palette(), lv)[as.character(g[[fill]])])
-    label <- as.character(g[[input$col_label]])
+  observeEvent(input$map3d_click, {
+    updateNumericInput(session, "lon", value = round(input$map3d_click$lng, 6))
+    updateNumericInput(session, "lat", value = round(input$map3d_click$lat, 6))
+  })
 
-    # height of the blocks: flat (painted on the ground) or a variable scaled
-    # to the size of the plots, so the 3D bars stay readable
-    h <- rep(0, nrow(g))
-    var <- input$h3d
-    if(!is.null(var) && var != "plano" && var %in% names(g) && is.numeric(g[[var]])) {
-      v <- g[[var]]
-      if(any(is.finite(v))) {
-        rng <- range(v, na.rm = TRUE)
-        top <- max(1, 0.8 * max(input$ancho, input$largo))
-        h <- if(diff(rng) > 0) 0.15 * top + 0.85 * top * (v - rng[1]) / diff(rng) else rep(top / 2, length(v))
-        h[!is.finite(h)] <- 0
+  observe({
+    req(is.numeric(input$lat), is.numeric(input$lon),
+        abs(input$lat) <= 90, abs(input$lon) <= 180)
+    origin <- c(input$lon, input$lat)
+    msg <- list(origin = origin, exag = input$exag3d, base = input$base_map,
+                key = paste(round(input$lon, 5), round(input$lat, 5)),
+                labels = character(0), var = "")
+
+    # before a fieldbook is loaded the map still shows the place, so the
+    # corner of plot 1 can be chosen with a click
+    g <- tryCatch(georef(), error = function(e) NULL)
+
+    if(!is.null(g) && nrow(g) > 0) {
+      fill <- input$col_fill
+      lv <- levels_fill()
+      colors <- unname(stats::setNames(palette(), lv)[as.character(g[[fill]])])
+      label <- as.character(g[[input$col_label]])
+
+      # height of the blocks: flat (painted on the ground) or a variable
+      # scaled to the size of the plots, so the 3D bars stay readable
+      h <- rep(0, nrow(g))
+      var <- input$h3d
+      if(!is.null(var) && var != "plano" && var %in% names(g) && is.numeric(g[[var]])) {
+        v <- g[[var]]
+        if(any(is.finite(v))) {
+          rng <- range(v, na.rm = TRUE)
+          top <- max(1, 0.8 * max(input$ancho, input$largo))
+          h <- if(diff(rng) > 0) 0.15 * top + 0.85 * top * (v - rng[1]) / diff(rng) else rep(top / 2, length(v))
+          h[!is.finite(h)] <- 0
+        }
       }
+
+      tmp <- tempfile(fileext = ".geojson")
+      on.exit(unlink(tmp), add = TRUE)
+      out <- sf::st_sf(color = colors, label = label, h = round(h, 3),
+                       value = if(any(h > 0)) as.character(g[[var]]) else "",
+                       geometry = sf::st_geometry(g))
+      sf::st_write(out, tmp, driver = "GeoJSON", quiet = TRUE)
+      centers <- sf::st_coordinates(suppressWarnings(sf::st_centroid(sf::st_geometry(g))))
+
+      msg$geojson <- paste(readLines(tmp, warn = FALSE), collapse = "\n")
+      msg$labels <- if(isTRUE(input$show_labels)) label else character(0)
+      msg$lng <- unname(centers[, 1])
+      msg$lat <- unname(centers[, 2])
+      msg$bounds <- unname(as.numeric(sf::st_bbox(g)))
+      # refit the camera when the place or the size of the trial changes
+      msg$key <- paste(msg$key, input$ancho, input$largo, input$calle, nrow(g))
+      msg$var <- if(any(h > 0)) var else ""
     }
 
-    tmp <- tempfile(fileext = ".geojson")
-    on.exit(unlink(tmp), add = TRUE)
-    out <- sf::st_sf(color = colors, label = label, h = round(h, 3),
-                     value = if(any(h > 0)) as.character(g[[var]]) else "",
-                     geometry = sf::st_geometry(g))
-    sf::st_write(out, tmp, driver = "GeoJSON", quiet = TRUE)
-
-    centers <- sf::st_coordinates(suppressWarnings(sf::st_centroid(sf::st_geometry(g))))
-    bb <- sf::st_bbox(g)
-
-    session$sendCustomMessage("saywa3d", list(
-      geojson = paste(readLines(tmp, warn = FALSE), collapse = "\n"),
-      labels = if(isTRUE(input$show_labels)) label else character(0),
-      lng = unname(centers[, 1]), lat = unname(centers[, 2]),
-      origin = c(input$lon, input$lat),
-      bounds = unname(as.numeric(bb)),
-      # refit the camera only when the experiment moves, not on every change
-      key = paste(round(input$lon, 5), round(input$lat, 5), nrow(g)),
-      exag = input$exag3d,
-      var = if(any(h > 0)) var else ""
-    ))
+    session$sendCustomMessage("saywa3d", msg)
   })
 
   # sitio: altitud (elevatr) y clima (NASA POWER) ---------------------------------
