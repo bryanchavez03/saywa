@@ -82,7 +82,7 @@ saywa_climate <- function(lon, lat, altitud = NA, lapse = -0.0065) {
     ajuste <- 0   # no altitude correction: wrong near the coast (thermal inversion)
 
     out <- data.frame(
-      mes = factor(month.abb, levels = month.abb),
+      mes = factor(MESES_ES, levels = MESES_ES),
       tmax = round(val("T2M_MAX_AVG") + ajuste, 1),
       tmin = round(val("T2M_MIN_AVG") + ajuste, 1),
       tmed = round(val("T2M") + ajuste, 1),
@@ -96,6 +96,9 @@ saywa_climate <- function(lon, lat, altitud = NA, lapse = -0.0065) {
     NULL
   })
 }
+
+MESES_ES <- c("Ene", "Feb", "Mar", "Abr", "May", "Jun",
+              "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
 
 # elevation of the MERRA-2 cell, read from the header nasapower keeps as attributes
 saywa_power_elevation <- function(res) {

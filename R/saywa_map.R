@@ -21,9 +21,14 @@
 #' @param institution Character scalar. Institution (optional).
 #' @param sheet Character scalar. Sheet code (default = `"L-01"`).
 #' @param date Character scalar. Date shown in the title block.
-#' @param fondo Character scalar. Esri basemap of the main map: `"topografico"`
-#'   (default), `"relieve"`, `"satelital"` or `"ninguno"`. Requires internet
-#'   and the `maptiles` and `terra` packages.
+#' @param fondo Character scalar. Background of the main map: `"topografico"`
+#'   (default), `"relieve"` or `"satelital"` (Esri), `"ndvi"` (vegetation index
+#'   of Sentinel-2, 10 m, latest images, Esri/ESA) or `"ninguno"`. Requires
+#'   internet; Esri basemaps also need the `maptiles` and `terra` packages and
+#'   NDVI needs `curl` and `png`.
+#' @param distrito Character scalar. Name of the district shown in the sheet,
+#'   to correct the name found in the INEI limits (default = `NULL`, keep it).
+#'   Only the text changes; the boundary drawn is still the INEI one.
 #' @param detalle Logical. When `TRUE` (default), download the complete INEI
 #'   boundaries of the department (not simplified) with `geoperu`.
 #' @param capas Logical. When `TRUE` (default), download rivers and roads of
@@ -71,7 +76,8 @@ saywa_map <- function(georef,
                       institution = NULL,
                       sheet = "L-01",
                       date = format(Sys.Date(), "%d/%m/%Y"),
-                      fondo = c("topografico", "relieve", "satelital", "ninguno"),
+                      fondo = c("topografico", "relieve", "satelital", "ndvi", "ninguno"),
+                      distrito = NULL,
                       detalle = TRUE,
                       capas = TRUE,
                       qr = "maps",
@@ -180,7 +186,16 @@ saywa_map <- function(georef,
     }
   }
 
-  nice <- function(x) tools::toTitleCase(tolower(x))
+  nice <- saywa_nice_name
+  # the user can correct the district name; the INEI boundary stays
+  if(!is.null(distrito) && length(distrito) == 1 && !is.na(distrito) &&
+     nzchar(trimws(distrito))) {
+    place$distrito <- trimws(distrito)
+  }
+  if(!is.null(distrito) && length(distrito) == 1 && !is.na(distrito) &&
+     nzchar(trimws(distrito))) {
+    place$distrito <- trimws(distrito)
+  }
 
   # utm zone for maps in meters -------------------------------------------------
 
@@ -285,7 +300,7 @@ saywa_map <- function(georef,
   p_layout <- ggplot2::ggplot(layout_utm) +
     layout_fill +
     layout_labels +
-    saywa_scalebar(layout_utm, font_family) +
+    saywa_scalebar(layout_utm, font_family, below = TRUE) +
     ggplot2::coord_sf(crs = epsg_utm, datum = NA) +
     ggplot2::labs(
       title = "Croquis del ensayo",
@@ -295,9 +310,12 @@ saywa_map <- function(georef,
     saywa_theme_panel(font_family) +
     ggplot2::theme(
       legend.position = "bottom",
-      legend.key.size = ggplot2::unit(0.3, "cm"),
-      legend.text = ggplot2::element_text(family = font_family, size = 6.5)
-    )
+      legend.key.size = ggplot2::unit(0.25, "cm"),
+      legend.text = ggplot2::element_text(family = font_family, size = 5.5),
+      legend.margin = ggplot2::margin(0, 0, 0, 0)
+    ) +
+    # long treatment names (varieties) go in two columns so none is cut
+    ggplot2::guides(fill = ggplot2::guide_legend(ncol = 2, byrow = TRUE))
 
   # main map: district ----------------------------------------------------------
 
@@ -315,8 +333,10 @@ saywa_map <- function(georef,
 
   # optional online layers ----------------------------------------------------
 
-  tiles <- if(fondo != "ninguno") saywa_tiles(extent, fondo) else NULL
-  if(!is.null(tiles)) sources <- c(sources, "Esri")
+  tiles <- if(fondo == "ndvi") saywa_ndvi(extent) else
+    if(fondo != "ninguno") saywa_tiles(extent, fondo) else NULL
+  if(!is.null(tiles)) sources <- c(sources, if(fondo == "ndvi")
+    "NDVI Sentinel-2 (ESA, Esri)" else "Esri")
 
   layers <- if(isTRUE(capas)) saywa_osm(district, epsg_utm) else list()
   if(length(layers) > 0) sources <- c(sources, "OpenStreetMap")
@@ -526,16 +546,17 @@ saywa_nice_length <- function(width) {
   steps[max(which(steps <= target))]
 }
 
-saywa_scalebar <- function(data_utm, font_family) {
+saywa_scalebar <- function(data_utm, font_family, below = FALSE) {
 
   bb <- sf::st_bbox(data_utm)
   width <- bb[["xmax"]] - bb[["xmin"]]
   height <- bb[["ymax"]] - bb[["ymin"]]
 
   len <- saywa_nice_length(width)
-  x0 <- bb[["xmin"]] + width * 0.04
-  y0 <- bb[["ymin"]] + height * 0.04
   h <- max(height, width) * 0.012
+  x0 <- bb[["xmin"]] + width * 0.04
+  # below = TRUE puts the bar under the data (croquis), not on top of the plots
+  y0 <- if(below) bb[["ymin"]] - height * 0.05 - h else bb[["ymin"]] + height * 0.04
 
   label <- if(len >= 1000) paste(len / 1000, "km") else paste(len, "m")
 
@@ -544,9 +565,11 @@ saywa_scalebar <- function(data_utm, font_family) {
                       ymax = y0 + h, fill = "grey20", color = "grey20"),
     ggplot2::annotate("rect", xmin = x0 + len / 2, xmax = x0 + len, ymin = y0,
                       ymax = y0 + h, fill = "white", color = "grey20"),
-    ggplot2::annotate("text", x = c(x0, x0 + len), y = y0 + h * 2.2,
+    # under the croquis the numbers go below the bar, away from the plots
+    ggplot2::annotate("text", x = c(x0, x0 + len),
+                      y = if(below) y0 - h * 1.2 else y0 + h * 2.2,
                       label = c("0", label), family = font_family, size = 2.6,
-                      vjust = 0)
+                      vjust = if(below) 1 else 0)
   )
 }
 
@@ -1107,4 +1130,94 @@ saywa_cache_read <- function(file) {
     unlink(file)
     NULL
   })
+}
+
+
+# Place names from INEI come in capitals without accents ("JOSE MARIA QUIMPER").
+# Title case in Spanish style, with the accents of common Peruvian toponyms.
+saywa_nice_name <- function(x) {
+  if(length(x) == 0 || is.na(x)) return(x)
+  small <- c("de", "del", "la", "las", "los", "el", "y", "e", "en")
+  words <- strsplit(tolower(trimws(as.character(x))), "\\s+")[[1]]
+  words <- vapply(seq_along(words), function(i) {
+    w <- words[i]
+    if(i > 1 && w %in% small) return(w)
+    hit <- saywa_accents[w]
+    if(!is.na(hit)) return(unname(hit))
+    paste0(toupper(substr(w, 1, 1)), substr(w, 2, nchar(w)))
+  }, character(1))
+  paste(words, collapse = " ")
+}
+
+saywa_accents <- c(
+  peru = "Per\u00fa", ancash = "\u00c1ncash", apurimac = "Apur\u00edmac",
+  huanuco = "Hu\u00e1nuco", junin = "Jun\u00edn", martin = "Mart\u00edn",
+  camana = "Caman\u00e1", jose = "Jos\u00e9", maria = "Mar\u00eda",
+  nicolas = "Nicol\u00e1s", pierola = "Pi\u00e9rola", bongara = "Bongar\u00e1",
+  rodriguez = "Rodr\u00edguez", asuncion = "Asunci\u00f3n",
+  concepcion = "Concepci\u00f3n", ascension = "Ascensi\u00f3n",
+  chiliquin = "Chiliqu\u00edn", jesus = "Jes\u00fas", simon = "Sim\u00f3n",
+  bolivar = "Bol\u00edvar", belen = "Bel\u00e9n", jaen = "Ja\u00e9n",
+  juanjui = "Juanju\u00ed", rimac = "R\u00edmac", ancon = "Anc\u00f3n",
+  rio = "R\u00edo", cesar = "C\u00e9sar", andres = "Andr\u00e9s",
+  tomas = "Tom\u00e1s", ramon = "Ram\u00f3n", angel = "\u00c1ngel",
+  galvez = "G\u00e1lvez", garcia = "Garc\u00eda", gonzalez = "Gonz\u00e1lez",
+  fernandez = "Fern\u00e1ndez", sanchez = "S\u00e1nchez", perez = "P\u00e9rez",
+  lopez = "L\u00f3pez", diaz = "D\u00edaz", gomez = "G\u00f3mez",
+  alvarez = "\u00c1lvarez", martinez = "Mart\u00ednez", ramirez = "Ram\u00edrez",
+  pachacamac = "Pachac\u00e1mac", huancane = "Huancan\u00e9",
+  canete = "Ca\u00f1ete", ocona = "Oco\u00f1a", acari = "Acar\u00ed",
+  lucanas = "Lucanas", ayavaca = "Ayabaca", sullana = "Sullana",
+  tarapoto = "Tarapoto", yurimaguas = "Yurimaguas", leon = "Le\u00f3n",
+  inambari = "Inambari", tambopata = "Tambopata", huancavelica = "Huancavelica",
+  quimper = "Quimper", jauja = "Jauja", maranon = "Mara\u00f1\u00f3n",
+  union = "Uni\u00f3n", independencia = "Independencia", republica = "Rep\u00fablica"
+)
+
+
+# NDVI of Sentinel-2 (10 m, latest images) from the public Esri image service,
+# already colored (red/brown = bare soil, yellow = sparse, green = vigorous)
+saywa_ndvi <- function(extent) {
+
+  if(!requireNamespace("curl", quietly = TRUE) ||
+     !requireNamespace("png", quietly = TRUE)) {
+    warning("Instala 'curl' y 'png' para usar el fondo NDVI.", call. = FALSE)
+    return(NULL)
+  }
+
+  bb <- sf::st_bbox(extent)
+  epsg <- sf::st_crs(extent)$epsg
+  w <- 1600
+  h <- max(200, round(w * (bb[["ymax"]] - bb[["ymin"]]) / (bb[["xmax"]] - bb[["xmin"]])))
+  if(h > 1600) { w <- round(w * 1600 / h); h <- 1600 }
+
+  url <- paste0(
+    "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage?",
+    "bbox=", paste(round(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), 1), collapse = ","),
+    "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", w, ",", h,
+    "&format=png&f=image&renderingRule=",
+    utils::URLencode('{"rasterFunction":"NDVI Colormap"}', reserved = TRUE))
+
+  file <- tempfile(fileext = ".png")
+  on.exit(unlink(file), add = TRUE)
+  ok <- tryCatch({
+    h0 <- curl::new_handle(timeout = 60, connecttimeout = 10)
+    curl::curl_download(url, file, handle = h0, quiet = TRUE)
+    TRUE
+  }, error = function(e) FALSE)
+
+  img <- if(ok) tryCatch(png::readPNG(file), error = function(e) NULL) else NULL
+  if(is.null(img) || length(dim(img)) != 3) {
+    warning("No se pudo descargar el NDVI de Sentinel-2; el mapa se hizo sin fondo.",
+            call. = FALSE)
+    return(NULL)
+  }
+
+  alpha <- if(dim(img)[3] == 4) img[, , 4] else 1
+  image <- grDevices::rgb(img[, , 1], img[, , 2], img[, , 3], alpha)
+  dim(image) <- dim(img)[1:2]
+
+  ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                             ymin = bb[["ymin"]], ymax = bb[["ymax"]],
+                             interpolate = TRUE)
 }

@@ -16,7 +16,8 @@ saywa_map(
   institution = NULL,
   sheet = "L-01",
   date = format(Sys.Date(), "\%d/\%m/\%Y"),
-  fondo = c("topografico", "relieve", "satelital", "ninguno"),
+  fondo = c("topografico", "relieve", "satelital", "ndvi", "ninguno"),
+  distrito = NULL,
   detalle = TRUE,
   capas = TRUE,
   qr = "maps",
@@ -52,9 +53,15 @@ del area de estudio" (with accents) is used.}
 
 \item{date}{Character scalar. Date shown in the title block.}
 
-\item{fondo}{Character scalar. Esri basemap of the main map: \code{"topografico"}
-(default), \code{"relieve"}, \code{"satelital"} or \code{"ninguno"}. Requires internet
-and the \code{maptiles} and \code{terra} packages.}
+\item{fondo}{Character scalar. Background of the main map: \code{"topografico"}
+(default), \code{"relieve"} or \code{"satelital"} (Esri), \code{"ndvi"} (vegetation index
+of Sentinel-2, 10 m, latest images, Esri/ESA) or \code{"ninguno"}. Requires
+internet; Esri basemaps also need the \code{maptiles} and \code{terra} packages and
+NDVI needs \code{curl} and \code{png}.}
+
+\item{distrito}{Character scalar. Name of the district shown in the sheet,
+to correct the name found in the INEI limits (default = \code{NULL}, keep it).
+Only the text changes; the boundary drawn is still the INEI one.}
 
 \item{detalle}{Logical. When \code{TRUE} (default), download the complete INEI
 boundaries of the department (not simplified) with \code{geoperu}.}

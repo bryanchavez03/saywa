@@ -50,6 +50,57 @@ function(input, output, session) {
     as.data.frame(fb)
   })
 
+  # hoja "info": si el libro de campo trae coordenadas y medidas, se usan solas
+  fb_info <- reactive({
+    input$fb_reload
+    info <- tryCatch(switch(
+      input$source,
+      excel = {
+        req(input$file)
+        path <- input$file$datapath
+        if(!"info" %in% readxl::excel_sheets(path)) NULL
+        else readxl::read_excel(path, sheet = "info", col_names = FALSE, .name_repair = "minimal")
+      },
+      gsheet = {
+        req(nzchar(trimws(input$gsheet_url)))
+        googlesheets4::read_sheet(input$gsheet_url, sheet = "info", col_names = FALSE)
+      }), error = function(e) NULL)
+    if(is.null(info) || ncol(info) < 2) return(NULL)
+    key <- tolower(iconv(as.character(info[[1]]), to = "ASCII//TRANSLIT"))
+    key <- gsub("[^a-z_]", "", key)
+    val <- suppressWarnings(as.numeric(gsub(",", ".", as.character(info[[2]]))))
+    find <- function(pattern) {
+      i <- which(grepl(pattern, key) & is.finite(val))
+      if(length(i)) val[i[1]] else NA_real_
+    }
+    list(lat = find("^(lat|latitud|latitude)$"),
+         lon = find("^(lon|long|longitud|longitude)$"),
+         ancho = find("^(ancho|ancho_parcela|ancho_parcela_m|plot_width)$"),
+         largo = find("^(largo|largo_parcela|largo_parcela_m|plot_length)$"),
+         calle = find("^(calle|calle_entre_parcelas|calle_entre_parcelas_m|alley)$"))
+  })
+
+  observeEvent(fb_info(), {
+    inf <- fb_info()
+    used <- character(0)
+    if(is.finite(inf$lat) && is.finite(inf$lon) && abs(inf$lat) <= 90 && abs(inf$lon) <= 180) {
+      updateNumericInput(session, "lat", value = round(inf$lat, 7))
+      updateNumericInput(session, "lon", value = round(inf$lon, 7))
+      used <- c(used, "coordenadas")
+    }
+    for(k in c("ancho", "largo", "calle")) {
+      if(is.finite(inf[[k]]) && inf[[k]] > 0) {
+        updateNumericInput(session, k, value = inf[[k]])
+        used <- c(used, k)
+      }
+    }
+    if(length(used)) {
+      showNotification(paste0("Hoja 'info': se usaron ", paste(used, collapse = ", "),
+                              ". Puedes cambiarlos en Terreno."),
+                       type = "message", duration = 6)
+    }
+  })
+
   observeEvent(fieldbook(), {
     cols <- names(fieldbook())
     pick <- function(x, default) if(default %in% cols) default else x[1]
@@ -207,11 +258,6 @@ function(input, output, session) {
                        zoom = 18)
   })
 
-  observeEvent(input$base_map, {
-    leaflet::leafletProxy("map") |>
-      leaflet::clearGroup("base") |>
-      add_base(input$base_map)
-  }, ignoreInit = TRUE)
 
   # zoom to the whole trial when the place, the plot size or the fieldbook change
   # (not when the angle moves, so the view stays still while rotating)
@@ -393,6 +439,8 @@ function(input, output, session) {
       # refit the camera when the place or the size of the trial changes
       msg$key <- paste(msg$key, input$ancho, input$largo, input$calle, nrow(g))
       msg$var <- if(any(h > 0)) var else ""
+      # smallest side of a plot (m): the labels hide when plots get too small on screen
+      msg$plotw <- min(input$ancho, input$largo)
     }
 
     session$sendCustomMessage("saywa3d", msg)
@@ -508,6 +556,21 @@ function(input, output, session) {
   })
 
   sheet <- eventReactive(input$make, {
+    if(identical(input$sheet_type, "ndvi")) {
+      return(withProgress(message = "Descargando NDVI de Sentinel-2", value = 0.3, {
+        tryCatch({
+          x <- saywa_ndvi(georef(), radio = input$ndvi_radio, nubes = input$ndvi_nubes / 100)
+          setProgress(0.8, message = "Armando la l\u00e1mina")
+          saywa_ndvi_map(x, project = input$project, author = input$author,
+                         advisor = input$advisor, institution = input$institution,
+                         style = style())
+        }, error = function(e) {
+          if(inherits(e, "shiny.silent.error")) stop(e)
+          validate(need(FALSE, paste("No se pudo generar la l\u00e1mina NDVI:",
+                                     conditionMessage(e))))
+        })
+      }))
+    }
     qr <- switch(input$qr_mode, maps = "maps", url = input$qr_url, none = NULL)
     withProgress(message = "Generando l\u00e1mina", value = 0.3, {
       g <- georef()
@@ -521,6 +584,7 @@ function(input, output, session) {
           author = input$author, advisor = input$advisor,
           institution = input$institution, sheet = input$sheet,
           date = input$date, qr = qr, fondo = input$fondo,
+          distrito = input$distrito,
           detalle = input$detalle, capas = input$capas, style = style()
         ),
         warning = function(w) {
@@ -594,7 +658,7 @@ function(input, output, session) {
   # PNG / PDF in A3 or A4 (A4 is the A3 sheet reduced, like a photocopy)
   sheet_file <- function(ext) {
     downloadHandler(
-      filename = function() paste0(base_name(), "_lamina_", input$paper, ".", ext),
+      filename = function() paste0(base_name(), if(identical(input$sheet_type, "ndvi")) "_lamina_ndvi_" else "_lamina_", input$paper, ".", ext),
       content = function(file) {
         req(input$make > 0)
         tmp <- tempfile(fileext = paste0(".", ext))

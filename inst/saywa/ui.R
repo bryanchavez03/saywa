@@ -317,8 +317,9 @@ navbarPage(
              ),
              radioButtons("base_map", tr("Fondo", "Basemap"), inline = TRUE,
                           choiceNames = list(tr("Sat\u00e9lite", "Satellite"),
-                                             tr("Topogr\u00e1fico", "Topographic")),
-                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap"))),
+                                             tr("Topogr\u00e1fico", "Topographic"),
+                                             tr("NDVI", "NDVI")),
+                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI"))),
         card(tr(" Parcelas", " Plots"), "pen-ruler",
              fluidRow(
                column(4, numericInput("ancho", tr("Ancho (m)", "Width (m)"), 3, min = 0.1, step = 0.5)),
@@ -327,15 +328,7 @@ navbarPage(
              ),
              sliderInput("angulo", tr("\u00c1ngulo respecto al norte (\u00b0)", "Angle from north (\u00b0)"),
                          min = -180, max = 180, value = 0, step = 1),
-             checkboxInput("show_labels", tr("Mostrar n\u00famero de parcela", "Show plot number"), TRUE)),
-        card(tr(" Sitio del ensayo", " Trial site"), "mountain-sun",
-             tags$small(tr("Altitud (AWS Terrain Tiles) y clima de referencia (NASA POWER) en la esquina de origen.",
-                           "Altitude (AWS Terrain Tiles) and reference climate (NASA POWER) at the origin corner.")),
-             div(actionButton("site_go", tr("Consultar sitio", "Query site"),
-                              icon = icon("cloud-sun"), class = "btn btn-primary saywa-cta btn-sm"),
-                 align = "right"),
-             uiOutput("site_info"),
-             plotOutput("site_plot", height = "220px"))
+             checkboxInput("show_labels", tr("Mostrar n\u00famero de parcela", "Show plot number"), TRUE))
       ),
       column(
         width = 9,
@@ -359,6 +352,21 @@ navbarPage(
                        tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: AWS Terrain Tiles (~30 m); imagen: Esri.",
                           "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: AWS Terrain Tiles (~30 m); imagery: Esri."))
         )
+      )
+    ),
+    fluidRow(
+      column(
+        width = 12,
+        card(tr(" Sitio del ensayo", " Trial site"), "mountain-sun",
+             fluidRow(
+               column(4,
+                      tags$p(class = "text-muted",
+                             tr("Altitud (AWS Terrain Tiles) y clima de referencia (NASA POWER) en la esquina de origen.",
+                                "Altitude (AWS Terrain Tiles) and reference climate (NASA POWER) at the origin corner.")),
+                      actionButton("site_go", tr("Consultar sitio", "Query site"),
+                                   icon = icon("cloud-sun"), class = "btn btn-primary saywa-cta"),
+                      div(class = "saywa-site-table", uiOutput("site_info"))),
+               column(8, plotOutput("site_plot", height = "340px"))))
       )
     )
   ),
@@ -425,6 +433,8 @@ navbarPage(
              textInput("institution", tr("Instituci\u00f3n", "Institution"), ""),
              textInput("author", tr("Tesista / autor", "Author"), ""),
              textInput("advisor", tr("Asesor", "Advisor"), ""),
+             textInput("distrito", tr("Distrito (corregir nombre)", "District (fix name)"), "",
+                       placeholder = tr("vac\u00edo = el del INEI", "empty = INEI name")),
              fluidRow(
                column(6, textInput("sheet", tr("L\u00e1mina", "Sheet"), "L-01")),
                column(6, textInput("date", tr("Fecha", "Date"), hoy))
@@ -445,8 +455,9 @@ navbarPage(
                           choiceNames = list(tr("Topogr\u00e1fico", "Topographic"),
                                              tr("Relieve", "Relief"),
                                              tr("Sat\u00e9lite", "Satellite"),
+                                             tr("NDVI (Sentinel-2)", "NDVI (Sentinel-2)"),
                                              tr("Ninguno", "None")),
-                          choiceValues = c("topografico", "relieve", "satelital", "ninguno")),
+                          choiceValues = c("topografico", "relieve", "satelital", "ndvi", "ninguno")),
              checkboxInput("detalle", tr("L\u00edmites completos del INEI", "Full INEI boundaries"), TRUE),
              checkboxInput("capas", tr("R\u00edos y v\u00edas (OpenStreetMap)", "Rivers and roads (OpenStreetMap)"), TRUE),
              textInput("font", tr("Fuente", "Font"), "Arial")),
@@ -466,9 +477,22 @@ navbarPage(
       column(
         width = 6,
         card(tr(" Vista previa", " Preview"), "eye",
-             div(actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
-                              icon = icon("rotate"), class = "btn btn-primary saywa-cta"),
-                 align = "right"),
+             fluidRow(
+               column(7, radioButtons("sheet_type", NULL, inline = TRUE,
+                                      choiceNames = list(tr("Ubicaci\u00f3n", "Location"),
+                                                         tr("NDVI del campo", "Field NDVI")),
+                                      choiceValues = c("ubicacion", "ndvi"))),
+               column(5, div(actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
+                                          icon = icon("rotate"), class = "btn btn-primary saywa-cta"),
+                             align = "right"))),
+             conditionalPanel("input.sheet_type == 'ndvi'",
+               fluidRow(
+                 column(6, numericInput("ndvi_radio", tr("Metros alrededor del ensayo", "Meters around the trial"),
+                                        300, min = 50, max = 3000, step = 50)),
+                 column(6, numericInput("ndvi_nubes", tr("Nubes m\u00e1ximas (%)", "Max. clouds (%)"),
+                                        10, min = 1, max = 100, step = 5))),
+               tags$small(tr("Sentinel-2 (ESA), 10 m, la escena m\u00e1s reciente con pocas nubes.",
+                             "Sentinel-2 (ESA), 10 m, the latest scene with few clouds."))),
              tags$small(tr("La primera vez descarga l\u00edmites, fondo y capas (1-2 min).",
                            "The first time it downloads boundaries, basemap and layers (1-2 min).")),
              plotOutput("sheet_plot", height = "540px"))

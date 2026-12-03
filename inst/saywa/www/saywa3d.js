@@ -10,11 +10,32 @@
 
   var TILES = {
     sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    topo: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
+    topo: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    // NDVI of Sentinel-2 (10 m, latest images), colored by Esri as in ArcGIS
+    ndvi: 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage' +
+          '?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image' +
+          '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
   };
   var EMPTY = { type: 'FeatureCollection', features: [] };
 
-  function baseKey(b) { return b === 'Esri.WorldTopoMap' ? 'topo' : 'sat'; }
+  function baseKey(b) {
+    return b === 'Esri.WorldTopoMap' ? 'topo' : b === 'Sentinel2.NDVI' ? 'ndvi' : 'sat';
+  }
+
+  // colour key shown over the map while the NDVI background is on
+  function ndviLegend(on) {
+    var box = document.getElementById('saywa-ndvi-key');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'saywa-ndvi-key';
+      box.className = 'saywa-ndvi-key';
+      box.innerHTML = '<b>NDVI</b><div class="bar"></div>' +
+        '<div class="ends"><span>suelo</span><span>vigoroso</span></div>' +
+        '<small>Sentinel-2 \u00b7 10 m \u00b7 \u00faltimas im\u00e1genes</small>';
+      document.getElementById('map3d').appendChild(box);
+    }
+    box.style.display = on ? '' : 'none';
+  }
 
   function visible() {
     var el = document.getElementById('map3d');
@@ -38,7 +59,7 @@
         sources: {
           // zoom 17 exists everywhere; above it MapLibre enlarges it
           sat: { type: 'raster', tileSize: 256, maxzoom: 17, tiles: [TILES[curBase]],
-                 attribution: 'Esri, Maxar, Earthstar Geographics' },
+                 attribution: 'Esri, Maxar, Earthstar Geographics, ESA Sentinel-2' },
           // sharper tiles only where Esri has them; missing ones fail quietly
           sathi: { type: 'raster', tileSize: 256, minzoom: 18, maxzoom: 19,
                    tiles: [TILES.sat + '?blankTile=false'] },
@@ -61,6 +82,7 @@
     map = new maplibregl.Map(opts);
 
     map.on('error', function () {});   // missing high-zoom tiles are expected
+    map.on('zoom', sizeLabels);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
@@ -109,6 +131,22 @@
     });
   }
 
+  // labels follow the size of a plot on screen: smaller text as you zoom out,
+  // hidden when a plot is too small to hold its number (as in Google Earth)
+  var plotw = null, labLat = 0;
+  function sizeLabels() {
+    if (!map || !markers.length || !plotw) return;
+    var mpp = 78271.517 * Math.cos(labLat * Math.PI / 180) / Math.pow(2, map.getZoom());
+    var px = plotw / mpp;
+    var show = px >= 24;
+    var fs = Math.max(9, Math.min(15, px * 0.34));
+    markers.forEach(function (m) {
+      var el = m.getElement();
+      el.style.display = show ? '' : 'none';
+      el.style.fontSize = fs + 'px';
+    });
+  }
+
   function apply(d) {
     // relief and base map: only when they change
     if ((d.exag || 1.5) !== curExag) {
@@ -121,6 +159,7 @@
       map.getSource('sat').setTiles([TILES[b]]);
       map.setLayoutProperty('sathi', 'visibility', b === 'sat' ? 'visible' : 'none');
     }
+    ndviLegend(curBase === 'ndvi');
 
     map.getSource('plots').setData(d.geojson ? JSON.parse(d.geojson) : EMPTY);
     map.setLayoutProperty('plots-flat', 'visibility', d.var ? 'none' : 'visible');
@@ -137,6 +176,9 @@
       markers.push(new maplibregl.Marker({ element: el })
         .setLngLat([d.lng[i], d.lat[i]]).addTo(map));
     });
+    plotw = d.plotw || null;
+    labLat = d.origin[1];
+    sizeLabels();
 
     // follow the experiment when it moves or its size changes
     if (d.key !== shownKey) {

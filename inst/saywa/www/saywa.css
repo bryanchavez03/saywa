@@ -522,3 +522,12 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-view-btns .btn { font-weight: 600; }
 .saywa-map3d { height: calc(100vh - 215px); min-height: 460px; }
 .maplibregl-canvas { cursor: crosshair; }
+
+/* NDVI colour key over the 3D map */
+#map3d { position: relative; }
+.saywa-ndvi-key { position:absolute; left:12px; top:12px; z-index:2; background:rgba(255,255,255,.92);
+  border-radius:6px; padding:6px 10px; font:12px/1.3 system-ui, sans-serif; color:#262626; width:170px; }
+.saywa-ndvi-key .bar { height:10px; margin:4px 0 2px; border-radius:3px;
+  background: linear-gradient(90deg, #8c5a3c, #b8860b, #e6c800, #f2e600, #a8d000, #4ca600, #1e6e00); }
+.saywa-ndvi-key .ends { display:flex; justify-content:space-between; }
+.saywa-ndvi-key small { color:#6c757d; }
