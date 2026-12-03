@@ -14,6 +14,8 @@
     // NDVI of Sentinel-2 (10 m, latest images), colored by Esri as in ArcGIS
     ndvi: 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage' +
           '?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image' +
+          '&interpolation=RSP_BilinearInterpolation' +
+          '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}') +
           '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
   };
   var EMPTY = { type: 'FeatureCollection', features: [] };
