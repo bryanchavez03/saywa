@@ -333,10 +333,13 @@ saywa_map <- function(georef,
 
   # optional online layers ----------------------------------------------------
 
-  tiles <- if(fondo == "ndvi") saywa_ndvi(extent) else
+  ndvi_layer <- if(fondo == "ndvi")
+    saywa_ndvi_fondo(extent, district_utm, font_family) else NULL
+  # the NDVI goes over the satellite image, as in ArcGIS maps
+  tiles <- if(fondo == "ndvi") saywa_tiles(extent, "satelital") else
     if(fondo != "ninguno") saywa_tiles(extent, fondo) else NULL
-  if(!is.null(tiles)) sources <- c(sources, if(fondo == "ndvi")
-    "NDVI Sentinel-2 (ESA, Esri)" else "Esri")
+  if(!is.null(tiles)) sources <- c(sources, "Esri")
+  if(!is.null(ndvi_layer)) sources <- c(sources, "NDVI Sentinel-2 (ESA Copernicus, Esri)")
 
   layers <- if(isTRUE(capas)) saywa_osm(district, epsg_utm) else list()
   if(length(layers) > 0) sources <- c(sources, "OpenStreetMap")
@@ -358,6 +361,7 @@ saywa_map <- function(georef,
     tiles +
     ggplot2::geom_sf(data = mask, fill = "white",
                      alpha = if(is.null(tiles)) 1 else 0.55, color = NA) +
+    ndvi_layer +
     {
       if(is.null(tiles)) {
         ggplot2::geom_sf(data = district, fill = col_base, color = NA)
@@ -1031,8 +1035,16 @@ saywa_tiles <- function(extent, fondo) {
     citation = "Esri"
   )
 
+  # Esri has no imagery above zoom 17 in many rural areas ("Map data not yet
+  # available"): ask for about 1500 px across the map, never above zoom 17
+  bbx <- sf::st_bbox(sf::st_transform(extent, 4326))
+  lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
+  width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
+  zoom <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / 1500)))
+  zoom <- max(3, min(17, zoom))
+
   raster <- tryCatch(
-    maptiles::get_tiles(sf::st_as_sf(extent), provider = provider,
+    maptiles::get_tiles(sf::st_as_sf(extent), provider = provider, zoom = zoom,
                         crop = TRUE, project = TRUE,
                         cachedir = saywa_cache_dir(), verbose = FALSE),
     error = function(e) NULL
@@ -1175,49 +1187,104 @@ saywa_accents <- c(
 )
 
 
-# NDVI of Sentinel-2 (10 m, latest images) from the public Esri image service,
-# already colored (red/brown = bare soil, yellow = sparse, green = vigorous)
-saywa_ndvi <- function(extent) {
+# NDVI of Sentinel-2 (10 m) for the whole district, as in ArcGIS maps: real
+# NDVI values (recent images with few clouds), coloured with a continuous
+# five-class red-to-green legend, shown only inside the district over the
+# satellite image, with the share of each class
+saywa_ndvi_fondo <- function(extent, area, font_family = "sans") {
 
-  if(!requireNamespace("curl", quietly = TRUE) ||
-     !requireNamespace("png", quietly = TRUE)) {
-    warning("Instala 'curl' y 'png' para usar el fondo NDVI.", call. = FALSE)
-    return(NULL)
+  for(p in c("curl", "jsonlite", "terra")) {
+    if(!requireNamespace(p, quietly = TRUE)) {
+      warning("Instala '", p, "' para usar el fondo NDVI.", call. = FALSE)
+      return(NULL)
+    }
   }
 
   bb <- sf::st_bbox(extent)
   epsg <- sf::st_crs(extent)$epsg
-  w <- 1600
-  h <- max(200, round(w * (bb[["ymax"]] - bb[["ymin"]]) / (bb[["xmax"]] - bb[["xmin"]])))
-  if(h > 1600) { w <- round(w * 1600 / h); h <- 1600 }
+  dx <- bb[["xmax"]] - bb[["xmin"]]
+  dy <- bb[["ymax"]] - bb[["ymin"]]
+  # 10 m pixels when the district is small, at most 2400 px on the long side
+  side <- min(2400, max(dx, dy) / 10)
+  w <- max(50, round(side * dx / max(dx, dy)))
+  h <- max(50, round(side * dy / max(dx, dy)))
 
+  enc <- function(x) utils::URLencode(x, reserved = TRUE)
+  mosaic <- '{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}'
   url <- paste0(
     "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage?",
     "bbox=", paste(round(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), 1), collapse = ","),
     "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", w, ",", h,
-    "&format=png&f=image&renderingRule=",
-    utils::URLencode('{"rasterFunction":"NDVI Colormap"}', reserved = TRUE))
+    "&format=tiff&pixelType=F32&noData=-9999&interpolation=RSP_BilinearInterpolation",
+    "&mosaicRule=", enc(mosaic),
+    "&renderingRule=", enc('{"rasterFunction":"NDVI Raw"}'), "&f=image")
 
-  file <- tempfile(fileext = ".png")
+  file <- tempfile(fileext = ".tif")
   on.exit(unlink(file), add = TRUE)
   ok <- tryCatch({
-    h0 <- curl::new_handle(timeout = 60, connecttimeout = 10)
+    h0 <- curl::new_handle(timeout = 120, connecttimeout = 15)
     curl::curl_download(url, file, handle = h0, quiet = TRUE)
     TRUE
   }, error = function(e) FALSE)
-
-  img <- if(ok) tryCatch(png::readPNG(file), error = function(e) NULL) else NULL
-  if(is.null(img) || length(dim(img)) != 3) {
+  r <- if(ok) tryCatch(terra::rast(file)[[1]], error = function(e) NULL) else NULL
+  if(is.null(r)) {
     warning("No se pudo descargar el NDVI de Sentinel-2; el mapa se hizo sin fondo.",
             call. = FALSE)
     return(NULL)
   }
 
-  alpha <- if(dim(img)[3] == 4) img[, , 4] else 1
-  image <- grDevices::rgb(img[, , 1], img[, , 2], img[, , 3], alpha)
-  dim(image) <- dim(img)[1:2]
+  # grid exactly on the requested box, NDVI only inside the district
+  v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
+  r <- terra::rast(v, extent = terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]),
+                   crs = paste0("EPSG:", epsg))
+  r[r < -1 | r > 1] <- NA
+  r <- terra::mask(r, terra::vect(sf::st_union(sf::st_geometry(area))))
+  v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
 
-  ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
-                             ymin = bb[["ymin"]], ymax = bb[["ymax"]],
-                             interpolate = TRUE)
+  # five classes with sharp edges, as in ArcGIS NDVI maps
+  cl <- saywa_ndvi_classes()
+  k <- findInterval(v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  image <- matrix(ifelse(is.na(v), "#FFFFFF00", cl$color[k]), nrow = h, ncol = w)
+
+  # share of the district in each class, for the legend
+  n <- tabulate(k[!is.na(v)], nbins = nrow(cl))
+  pct <- if(sum(n) > 0) round(100 * n / sum(n)) else rep(0, nrow(cl))
+  lab <- paste0(format(cl$desde), " a ", format(cl$hasta), "  ", cl$clase, " (", pct, " %)")
+
+  # legend "NDVI" with the classes, in the corner that hides the least of the
+  # district (the north arrow is top right, the scale bar bottom left)
+  bx <- dx * 0.030
+  by <- dy * 0.036
+  lw <- dx * 0.38
+  lh <- by * 1.35 * nrow(cl) + dy * 0.085
+  corners <- list(c(bb[["xmax"]] - dx * 0.015 - lw, bb[["ymin"]] + dy * 0.025),
+                  c(bb[["xmin"]] + dx * 0.015, bb[["ymax"]] - dy * 0.025 - lh),
+                  c(bb[["xmin"]] + dx * 0.015, bb[["ymin"]] + dy * 0.11),
+                  c(bb[["xmax"]] - dx * 0.015 - lw, bb[["ymax"]] - dy * 0.20 - lh))
+  dist_union <- sf::st_union(sf::st_geometry(area))
+  hidden <- vapply(corners, function(o) {
+    box <- sf::st_as_sfc(sf::st_bbox(c(xmin = o[1], ymin = o[2], xmax = o[1] + lw,
+                                       ymax = o[2] + lh), crs = sf::st_crs(extent)))
+    as.numeric(sum(sf::st_area(suppressWarnings(sf::st_intersection(box, dist_union)))))
+  }, numeric(1))
+  o <- corners[[which.min(hidden)]]
+  x1 <- o[1] + dx * 0.015
+  y1 <- o[2] + dy * 0.02
+  ys <- y1 + (rev(seq_len(nrow(cl))) - 1) * by * 1.35
+
+  list(
+    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                               ymin = bb[["ymin"]], ymax = bb[["ymax"]],
+                               interpolate = FALSE),
+    ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw,
+                      ymin = o[2], ymax = o[2] + lh,
+                      fill = "white", alpha = 0.9, color = "grey40", linewidth = 0.2),
+    ggplot2::annotate("rect", xmin = x1, xmax = x1 + bx, ymin = ys, ymax = ys + by,
+                      fill = cl$color, color = "grey30", linewidth = 0.2),
+    ggplot2::annotate("text", x = x1 + bx * 1.5, y = ys + by / 2, label = lab,
+                      hjust = 0, size = 2.1, family = font_family),
+    ggplot2::annotate("text", x = x1, y = max(ys) + by + dy * 0.035,
+                      label = "NDVI (Sentinel-2, 10 m)", hjust = 0, size = 2.7,
+                      fontface = "bold", family = font_family)
+  )
 }

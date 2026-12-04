@@ -349,8 +349,8 @@ navbarPage(
                                 width = "150px"))),
             div(id = "map3d", class = "saywa-map3d"),
             tags$small(class = "saywa-map3d-note",
-                       tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: AWS Terrain Tiles (~30 m); imagen: Esri.",
-                          "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: AWS Terrain Tiles (~30 m); imagery: Esri."))
+                       tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: Mapterhorn (Copernicus DEM, ~30 m); imagen: Esri.",
+                          "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: Mapterhorn (Copernicus DEM, ~30 m); imagery: Esri."))
         )
       )
     ),
@@ -434,7 +434,7 @@ navbarPage(
              textInput("author", tr("Tesista / autor", "Author"), ""),
              textInput("advisor", tr("Asesor", "Advisor"), ""),
              textInput("distrito", tr("Distrito (corregir nombre)", "District (fix name)"), "",
-                       placeholder = tr("vac\u00edo = el del INEI", "empty = INEI name")),
+                       placeholder = "vac\u00edo = nombre del INEI"),
              fluidRow(
                column(6, textInput("sheet", tr("L\u00e1mina", "Sheet"), "L-01")),
                column(6, textInput("date", tr("Fecha", "Date"), hoy))
@@ -488,7 +488,7 @@ navbarPage(
              conditionalPanel("input.sheet_type == 'ndvi'",
                fluidRow(
                  column(6, numericInput("ndvi_radio", tr("Metros alrededor del ensayo", "Meters around the trial"),
-                                        300, min = 50, max = 3000, step = 50)),
+                                        500, min = 200, max = 5000, step = 100)),
                  column(6, numericInput("ndvi_nubes", tr("Nubes m\u00e1ximas (%)", "Max. clouds (%)"),
                                         10, min = 1, max = 100, step = 5))),
                tags$small(tr("Sentinel-2 (ESA), 10 m, la escena m\u00e1s reciente con pocas nubes.",

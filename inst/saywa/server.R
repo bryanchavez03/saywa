@@ -559,7 +559,7 @@ function(input, output, session) {
     if(identical(input$sheet_type, "ndvi")) {
       return(withProgress(message = "Descargando NDVI de Sentinel-2", value = 0.3, {
         tryCatch({
-          x <- saywa_ndvi(georef(), radio = input$ndvi_radio, nubes = input$ndvi_nubes / 100)
+          x <- saywa_ndvi(georef(), radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100)
           setProgress(0.8, message = "Armando la l\u00e1mina")
           saywa_ndvi_map(x, project = input$project, author = input$author,
                          advisor = input$advisor, institution = input$institution,

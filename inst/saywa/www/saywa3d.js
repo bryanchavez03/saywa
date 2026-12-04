@@ -60,18 +60,29 @@
         version: 8,
         sources: {
           // zoom 17 exists everywhere; above it MapLibre enlarges it
-          sat: { type: 'raster', tileSize: 256, maxzoom: 17, tiles: [TILES[curBase]],
+          // tileSize 128: each 256 px Esri tile is drawn at half size, so MapLibre asks
+          // for one zoom level more detail (sharper image when the view is tilted)
+          sat: { type: 'raster', tileSize: 128, maxzoom: 17, tiles: [TILES[curBase === 'topo' ? 'topo' : 'sat']],
                  attribution: 'Esri, Maxar, Earthstar Geographics, ESA Sentinel-2' },
           // sharper tiles only where Esri has them; missing ones fail quietly
           sathi: { type: 'raster', tileSize: 256, minzoom: 18, maxzoom: 19,
                    tiles: [TILES.sat + '?blankTile=false'] },
-          dem: { type: 'raster-dem', tileSize: 256, maxzoom: 15, encoding: 'terrarium',
-                 tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-                 attribution: 'Terrain Tiles (AWS)' }
+          // NDVI: Sentinel-2 pixels are 10 m; tiles stop at z14 (~10 m per pixel) and
+          // MapLibre blends them smoothly above that, over the satellite image
+          ndvi: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.ndvi],
+                  attribution: 'NDVI: ESA Sentinel-2 (Esri)' },
+          // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
+          // MapLibre docs). The AWS bucket is blocked on some campus networks
+          dem: { type: 'raster-dem', url: 'https://tiles.mapterhorn.com/tilejson.json',
+                 encoding: 'terrarium' }
         },
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
-                   layout: { visibility: curBase === 'sat' ? 'visible' : 'none' } }]
+                   layout: { visibility: curBase === 'topo' ? 'none' : 'visible' } },
+                 { id: 'ndvi', type: 'raster', source: 'ndvi',
+                   layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
+                   paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
+                            'raster-fade-duration': 0 } }]
       },
       maxPitch: 85, maxZoom: 21, pitch: 0
     };
@@ -158,8 +169,9 @@
     var b = baseKey(d.base);
     if (b !== curBase) {
       curBase = b;
-      map.getSource('sat').setTiles([TILES[b]]);
-      map.setLayoutProperty('sathi', 'visibility', b === 'sat' ? 'visible' : 'none');
+      map.getSource('sat').setTiles([TILES[b === 'topo' ? 'topo' : 'sat']]);
+      map.setLayoutProperty('sathi', 'visibility', b === 'topo' ? 'none' : 'visible');
+      map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
     }
     ndviLegend(curBase === 'ndvi');
 
