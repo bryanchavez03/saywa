@@ -1,13 +1,14 @@
 #' Altitud y clima del sitio del ensayo
 #'
 #' Consulta dos servicios abiertos, sin clave: la altitud en el punto con
-#' los AWS Terrain Tiles (paquete \pkg{elevatr}) y el clima mensual promedio
+#' el modelo Copernicus DEM de Open-Meteo (si no responde, los AWS Terrain
+#' Tiles del paquete \pkg{elevatr}) y el clima mensual promedio
 #' con NASA POWER (paquete \pkg{nasapower}). Sirve para describir el área de
 #' estudio en la tesis.
 #'
 #' @param lon,lat Coordenadas del ensayo en grados decimales (WGS84).
-#' @param z Nivel de zoom del modelo de elevación. 12 equivale a unos 30 m
-#'   por píxel en la zona andina.
+#' @param z Nivel de zoom del modelo de elevación de respaldo (AWS). 12
+#'   equivale a unos 30 m por píxel en la zona andina.
 #'
 #' @return Una lista con `altitud` (m s.n.m.) y `clima`, un data.frame con
 #'   una fila por mes: `mes`, `tmax`, `tmin`, `tmed` (°C) y `pp` (mm/mes).
@@ -36,11 +37,23 @@ saywa_site <- function(lon, lat, z = 12) {
 
 saywa_altitude <- function(lon, lat, z = 12) {
 
-  if(!requireNamespace("elevatr", quietly = TRUE)) {
-    warning("Instala 'elevatr' para obtener la altitud.", call. = FALSE)
-    return(NA_real_)
+  # 1. Open-Meteo elevation (Copernicus DEM 90 m): reachable on networks that
+  #    block Amazon S3, such as some university networks
+  if(requireNamespace("curl", quietly = TRUE) && requireNamespace("jsonlite", quietly = TRUE)) {
+    alt <- tryCatch({
+      url <- sprintf("https://api.open-meteo.com/v1/elevation?latitude=%.6f&longitude=%.6f", lat, lon)
+      r <- curl::curl_fetch_memory(url, handle = curl::new_handle(timeout = 20, connecttimeout = 10))
+      if(r$status_code == 200) as.numeric(jsonlite::fromJSON(rawToChar(r$content))$elevation[1]) else NA_real_
+    }, error = function(e) NA_real_)
+    if(is.finite(alt)) return(round(alt))
   }
 
+  # 2. AWS Terrain Tiles through elevatr
+  if(!requireNamespace("elevatr", quietly = TRUE)) {
+    warning("No se pudo consultar la altitud (Open-Meteo no respondi\u00f3 e 'elevatr' no est\u00e1 instalado).",
+            call. = FALSE)
+    return(NA_real_)
+  }
   tryCatch({
     pt <- data.frame(x = lon, y = lat)
     res <- suppressMessages(
@@ -48,7 +61,8 @@ saywa_altitude <- function(lon, lat, z = 12) {
     )
     round(as.numeric(res$elevation[1]))
   }, error = function(e) {
-    warning("No se pudo consultar la altitud: ", conditionMessage(e), call. = FALSE)
+    warning("No se pudo consultar la altitud. Revisa tu conexi\u00f3n a internet; ",
+            "algunas redes institucionales bloquean estos servicios.", call. = FALSE)
     NA_real_
   })
 }
@@ -92,7 +106,8 @@ saywa_climate <- function(lon, lat, altitud = NA, lapse = -0.0065) {
     attr(out, "ajuste_t") <- round(ajuste, 1)
     out
   }, error = function(e) {
-    warning("No se pudo consultar NASA POWER: ", conditionMessage(e), call. = FALSE)
+    warning("No se pudo consultar el clima de NASA POWER. Revisa tu conexi\u00f3n ",
+            "a internet o intenta en unos minutos.", call. = FALSE)
     NULL
   })
 }

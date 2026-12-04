@@ -531,3 +531,19 @@ html[data-lang="en"] .lang-es { display: none !important; }
   background: linear-gradient(90deg, #8c5a3c, #b8860b, #e6c800, #f2e600, #a8d000, #4ca600, #1e6e00); }
 .saywa-ndvi-key .ends { display:flex; justify-content:space-between; }
 .saywa-ndvi-key small { color:#6c757d; }
+
+/* sheet and sketch previews: the real page, scaled to the panel */
+.saywa-sheet-img { width: 100%; }
+.saywa-sheet-img img { width: 100%; height: auto; border: 1px solid #e3e6ea;
+  box-shadow: 0 2px 10px rgba(30, 35, 40, .08); border-radius: 4px; }
+
+/* clima del ensayo */
+.saywa-wx { margin-top: 14px; }
+.saywa-wx-now { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 6px; }
+.saywa-wx-tile { background: #f4f6f8; border-radius: 8px; padding: 10px 12px; position: relative; }
+.saywa-wx-tile .fa, .saywa-wx-tile svg { position: absolute; right: 10px; top: 10px; color: #8a949e; }
+.saywa-wx-val { font-size: 1.35rem; font-weight: 700; color: #1e2328; line-height: 1.2; }
+.saywa-wx-lab { font-size: .8rem; color: #5b6670; }
+.saywa-wx-h { margin: 14px 0 6px; font-weight: 700; }
+.saywa-wx-table { font-size: .82rem; }
+.saywa-wx-table th { color: #5b6670; font-weight: 600; }

@@ -30,14 +30,14 @@ saywa_georef <- function(plots, lon, lat, angulo = 0) {
   # param -------------------------------------------------------------------
 
   if(!inherits(plots, "sf")) {
-    stop("'plots' must be an sf object created by saywa_plots().", call. = FALSE)
+    stop("'plots' debe ser el objeto sf creado por saywa_plots().", call. = FALSE)
   }
 
   check_number <- function(value, name, min, max) {
     ok <- is.numeric(value) && length(value) == 1L && !is.na(value) &&
       value >= min && value <= max
     if(!ok) {
-      stop("'", name, "' must be a single number between ", min, " and ",
+      stop("'", name, "' debe ser un n\u00famero entre ", min, " y ",
            max, ".", call. = FALSE)
     }
   }

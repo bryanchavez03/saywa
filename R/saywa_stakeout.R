@@ -35,7 +35,7 @@ saywa_stakeout <- function(plots, lon = NULL, lat = NULL, angulo = 0) {
   }
 
   if(xor(is.null(lon), is.null(lat))) {
-    stop("Give both 'lon' and 'lat', or none of them.", call. = FALSE)
+    stop("Indica 'lon' y 'lat' juntos, o ninguno de los dos.", call. = FALSE)
   }
 
   # corners of each plot ------------------------------------------------------

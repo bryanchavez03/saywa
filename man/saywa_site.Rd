@@ -9,8 +9,8 @@ saywa_site(lon, lat, z = 12)
 \arguments{
 \item{lon, lat}{Coordenadas del ensayo en grados decimales (WGS84).}
 
-\item{z}{Nivel de zoom del modelo de elevación. 12 equivale a unos 30 m
-por píxel en la zona andina.}
+\item{z}{Nivel de zoom del modelo de elevación de respaldo (AWS). 12
+equivale a unos 30 m por píxel en la zona andina.}
 }
 \value{
 Una lista con \code{altitud} (m s.n.m.) y \code{clima}, un data.frame con
@@ -19,7 +19,8 @@ Si un servicio no responde, su parte es \code{NA} o \code{NULL} y se emite un av
 }
 \description{
 Consulta dos servicios abiertos, sin clave: la altitud en el punto con
-los AWS Terrain Tiles (paquete \pkg{elevatr}) y el clima mensual promedio
+el modelo Copernicus DEM de Open-Meteo (si no responde, los AWS Terrain
+Tiles del paquete \pkg{elevatr}) y el clima mensual promedio
 con NASA POWER (paquete \pkg{nasapower}). Sirve para describir el área de
 estudio en la tesis.
 }

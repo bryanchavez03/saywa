@@ -65,8 +65,12 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
               "&outFields=objectid,acquisitiondate,cloudcover",
               "&orderByFields=", enc("acquisitiondate DESC"),
               "&returnGeometry=false&resultRecordCount=1&f=json")
-  res <- tryCatch(jsonlite::fromJSON(get(q)), error = function(e) NULL)
-  if(is.null(res) || length(res$features) == 0 || NROW(res$features$attributes) == 0) {
+  res <- tryCatch(jsonlite::fromJSON(get(q)), error = function(e) e)
+  if(inherits(res, "error")) {
+    stop("No se pudo conectar con el servicio Sentinel-2 de Esri. Revisa tu conexi\u00f3n ",
+         "a internet o intenta en unos minutos.", call. = FALSE)
+  }
+  if(length(res$features) == 0 || NROW(res$features$attributes) == 0) {
     stop("No hay escenas de Sentinel-2 con menos de ", round(nubes * 100),
          "% de nubes en el \u00e1rea. Prueba con 'nubes' m\u00e1s alto.", call. = FALSE)
   }
@@ -81,7 +85,8 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
                 "&renderingRule=", enc('{"rasterFunction":"NDVI Raw"}'), "&f=image")
   file <- tempfile(fileext = ".tif")
   ok <- tryCatch({ get(url, file); TRUE }, error = function(e) FALSE)
-  if(!ok) stop("No se pudo descargar el NDVI de Sentinel-2.", call. = FALSE)
+  if(!ok) stop("No se pudo descargar la imagen NDVI de Sentinel-2. Intenta de nuevo ",
+               "o con un radio menor.", call. = FALSE)
 
   r <- terra::rast(file)[[1]]
   # place the grid exactly on the requested box, whatever the tiff header says
@@ -117,7 +122,8 @@ saywa_ndvi_classes <- function() {
 #'
 #' @param x Object returned by [saywa_ndvi()].
 #' @param title,project,author,advisor,institution Character scalars. Texts of
-#'   the sheet (optional).
+#'   the sheet (optional). `title = NULL` uses "Índice de vegetación (NDVI) del
+#'   área de estudio".
 #' @param suave Logical. Bilinear resampling of the 10 m pixels for display, as
 #'   ArcGIS does (default = `TRUE`). It removes the blocks; it adds no detail.
 #' @param imagen Logical. High resolution Esri imagery under the index
@@ -130,11 +136,12 @@ saywa_ndvi_classes <- function() {
 #'
 #' @export
 
-saywa_ndvi_map <- function(x, title = "\u00cdndice de vegetaci\u00f3n (NDVI) del \u00e1rea de estudio",
+saywa_ndvi_map <- function(x, title = NULL,
                            project = NULL, author = NULL, advisor = NULL,
                            institution = NULL, suave = TRUE, imagen = TRUE,
                            opacidad = 0.75, style = saywa_style()) {
 
+  if(is.null(title)) title <- "\u00cdndice de vegetaci\u00f3n (NDVI) del \u00e1rea de estudio"
   if(!inherits(x, "saywa_ndvi")) stop("'x' must be created by saywa_ndvi().", call. = FALSE)
 
   font <- saywa_font(style$font)

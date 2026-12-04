@@ -77,7 +77,16 @@ function(input, output, session) {
          lon = find("^(lon|long|longitud|longitude)$"),
          ancho = find("^(ancho|ancho_parcela|ancho_parcela_m|plot_width)$"),
          largo = find("^(largo|largo_parcela|largo_parcela_m|plot_length)$"),
-         calle = find("^(calle|calle_entre_parcelas|calle_entre_parcelas_m|alley)$"))
+         calle = find("^(calle|calle_entre_parcelas|calle_entre_parcelas_m|alley)$"),
+         siembra = {
+           i <- which(grepl("^(fecha_siembra|fecha_de_siembra|siembra|sowing_date)$", key))
+           txt <- if(length(i)) as.character(info[[2]][i[1]]) else NA
+           num <- suppressWarnings(as.numeric(txt))
+           if(is.na(txt)) NA
+           else if(is.finite(num)) as.Date(num, origin = "1899-12-30")
+           else as.Date(txt, tryFormats = c("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"),
+                        optional = TRUE)
+         })
   })
 
   observeEvent(fb_info(), {
@@ -93,6 +102,10 @@ function(input, output, session) {
         updateNumericInput(session, k, value = inf[[k]])
         used <- c(used, k)
       }
+    }
+    if(!is.null(inf$siembra) && !is.na(inf$siembra)) {
+      updateDateInput(session, "clima_siembra", value = inf$siembra)
+      used <- c(used, "fecha de siembra")
     }
     if(length(used)) {
       showNotification(paste0("Hoja 'info': se usaron ", paste(used, collapse = ", "),
@@ -453,7 +466,12 @@ function(input, output, session) {
                     is.numeric(input$lon) && abs(input$lon) <= 180,
                   "Coordenadas no v\u00e1lidas."))
     withProgress(message = "Consultando altitud y clima...", value = 0.3, {
-      saywa::saywa_site(lon = input$lon, lat = input$lat)
+      withCallingHandlers(
+        saywa::saywa_site(lon = input$lon, lat = input$lat),
+        warning = function(w) {
+          showNotification(conditionMessage(w), type = "warning", duration = 10)
+          invokeRestart("muffleWarning")
+        })
     })
   })
 
@@ -482,6 +500,82 @@ function(input, output, session) {
     saywa::saywa_climate_plot(s$clima)
   }, res = 96)
 
+  # clima del ensayo (Open-Meteo) ---------------------------------------------------
+
+  clima <- eventReactive(input$clima_go, {
+    req(is.finite(input$lat), is.finite(input$lon))
+    fin <- if(isTRUE(input$clima_hasta_hoy)) NULL else input$clima_cosecha
+    withProgress(message = "Consultando Open-Meteo...", value = 0.5, {
+      tryCatch(saywa::saywa_clima(input$lat, input$lon, siembra = input$clima_siembra,
+                                  cosecha = fin, tbase = input$clima_tbase),
+               error = function(e) {
+                 showNotification(conditionMessage(e), type = "error", duration = 10)
+                 NULL
+               })
+    })
+  })
+
+  output$clima_now <- renderUI({
+    x <- clima()
+    req(x)
+    a <- x$actual
+    tile <- function(valor, etiqueta, ico) {
+      div(class = "saywa-wx-tile", icon(ico),
+          div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", etiqueta))
+    }
+    tagList(
+      div(class = "saywa-wx-now",
+          tile(sprintf("%.1f \u00b0C", a$temperatura), a$cielo, "temperature-half"),
+          tile(sprintf("%s %%", a$humedad), "humedad", "droplet"),
+          tile(sprintf("%.1f mm", a$lluvia), "lluvia ahora", "cloud-rain"),
+          tile(sprintf("%.0f km/h", a$viento), "viento", "wind")),
+      tags$small(class = "text-muted",
+                 paste0("Actualizado: ", format(a$hora, "%d/%m/%Y %H:%M"),
+                        " (hora local). Fuente: Open-Meteo.")),
+      tags$h6(class = "saywa-wx-h", "Pron\u00f3stico"),
+      tags$table(class = "table table-sm saywa-wx-table",
+        tags$thead(tags$tr(tags$th("D\u00eda"), tags$th("M\u00e1x"), tags$th("M\u00edn"),
+                           tags$th("Lluvia"), tags$th("Prob."), tags$th("Cielo"))),
+        tags$tbody(lapply(seq_len(nrow(x$pronostico)), function(i) {
+          r <- x$pronostico[i, ]
+          tags$tr(tags$td(format(r$fecha, "%d/%m")),
+                  tags$td(sprintf("%.0f\u00b0", r$tmax)), tags$td(sprintf("%.0f\u00b0", r$tmin)),
+                  tags$td(sprintf("%.1f mm", r$lluvia)),
+                  tags$td(if(is.na(r$prob_lluvia)) "-" else paste0(r$prob_lluvia, " %")),
+                  tags$td(r$cielo))
+        })))
+    )
+  })
+
+  output$clima_plot <- renderImage({
+    x <- clima()
+    validate(need(!is.null(x) && !is.null(x$campania) && nrow(x$campania) > 1,
+                  "Elige la fecha de siembra y presiona \"Consultar clima\"."))
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, saywa::saywa_clima_plot(x, font = input$font),
+                    width = 24, height = 17, units = "cm", dpi = 110, bg = "white")
+    list(src = f, contentType = "image/png", alt = "clima de la campa\u00f1a",
+         style = "width:100%;height:auto;display:block;")
+  }, deleteFile = TRUE)
+
+  output$dl_clima_png <- downloadHandler(
+    filename = function() paste0(base_name(), "_clima_campania.png"),
+    content = function(file) {
+      x <- clima(); req(x, x$campania)
+      ggplot2::ggsave(file, saywa::saywa_clima_plot(x, font = input$font),
+                      width = 24, height = 17, units = "cm", dpi = 300, bg = "white")
+    })
+
+  output$dl_clima_xlsx <- downloadHandler(
+    filename = function() paste0(base_name(), "_clima_campania.xlsx"),
+    content = function(file) {
+      x <- clima(); req(x, x$campania)
+      d <- x$campania
+      names(d) <- c("fecha", "tmax_C", "tmin_C", "tmed_C", "lluvia_mm", "et0_mm",
+                    "grados_dia", "grados_dia_acum", "lluvia_acum_mm", "dias_despues_siembra")
+      writexl::write_xlsx(list(campania = d, pronostico = x$pronostico), file)
+    })
+
   # laboratorio: macetas, placas Petri, bandejas -------------------------------------
 
   observeEvent(fieldbook(), {
@@ -502,8 +596,13 @@ function(input, output, session) {
   lab <- reactive({
     req(input$lab_w > 0, input$lab_s >= 0)
     blk <- if(isTRUE(input$lab_by_block) && isTruthy(input$lab_block)) input$lab_block else NULL
-    saywa::saywa_lab(fb_ready(), unidad = input$lab_unit, ancho = input$lab_w,
-                     largo = input$lab_l, separacion = input$lab_s, bloque = blk)
+    withCallingHandlers(
+      saywa::saywa_lab(fb_ready(), unidad = input$lab_unit, ancho = input$lab_w,
+                       largo = input$lab_l, separacion = input$lab_s, bloque = blk),
+      warning = function(w) {
+        showNotification(conditionMessage(w), type = "warning", duration = 8)
+        invokeRestart("muffleWarning")
+      })
   })
 
   lab_plot <- reactive({
@@ -514,7 +613,18 @@ function(input, output, session) {
                           font = input$font)
   })
 
-  output$lab_plot <- renderPlot(lab_plot(), res = 96)
+  # the preview is the same A4 image that is downloaded, scaled to the panel:
+  # with renderPlot the drawing was stretched to the panel and looked distorted
+  sheet_image <- function(plot, width, height, dpi, alt) {
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, plot, width = width, height = height, units = "cm",
+                    dpi = dpi, bg = "white")
+    list(src = f, contentType = "image/png", alt = alt,
+         style = "width:100%;height:auto;display:block;")
+  }
+
+  output$lab_plot <- renderImage(sheet_image(lab_plot(), 29.7, 21, 110, "croquis"),
+                                 deleteFile = TRUE)
 
   output$dl_lab_pdf <- downloadHandler(
     filename = function() paste0(base_name(), "_croquis_", input$lab_unit, ".pdf"),
@@ -601,10 +711,10 @@ function(input, output, session) {
     })
   })
 
-  output$sheet_plot <- renderPlot({
+  output$sheet_plot <- renderImage({
     validate(need(input$make > 0, "Presiona \"Generar l\u00e1mina\"."))
-    sheet()
-  }, res = 48)
+    sheet_image(sheet(), 42, 29.7, 72, "lamina")
+  }, deleteFile = TRUE)
 
   # descargas -------------------------------------------------------------------------
 

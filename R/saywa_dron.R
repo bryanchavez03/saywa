@@ -284,8 +284,8 @@ saywa_dron_plot <- function(dron,
     ggplot2::labs(
       title = title,
       subtitle = paste0("Modelo de altura del dosel (",
-                        if(dron$fuente == "nube") "nube de puntos" else "DSM − DTM",
-                        ") • celda ", signif(terra::res(dron$chm)[1], 2), " m"),
+                        if(dron$fuente == "nube") "nube de puntos" else "DSM \u2212 DTM",
+                        ") \u2022 celda ", signif(terra::res(dron$chm)[1], 2), " m"),
       caption = "saywa",
       x = NULL, y = NULL
     ) +

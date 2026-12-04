@@ -25,20 +25,21 @@ saywa_plots <- function(data, ancho, largo, calle = 0) {
   # param -------------------------------------------------------------------
 
   if(!is.data.frame(data)) {
-    stop("'data' must be a data frame.", call. = FALSE)
+    stop("'data' debe ser una tabla (data.frame) con el libro de campo.", call. = FALSE)
   }
 
   if(!all(c("rows", "cols") %in% names(data))) {
-    stop("'data' must contain 'rows' and 'cols' columns.", call. = FALSE)
+    stop("El libro de campo debe tener las columnas 'rows' y 'cols' (fila y columna ",
+         "de cada parcela, como las crea tarpuy).", call. = FALSE)
   }
 
   check_size <- function(value, name, allow_zero = FALSE) {
     ok <- is.numeric(value) && length(value) == 1L && !is.na(value) &&
       (if(allow_zero) value >= 0 else value > 0)
     if(!ok) {
-      stop("'", name, "' must be a single ",
-           if(allow_zero) "non-negative" else "positive",
-           " number (meters).", call. = FALSE)
+      stop("'", name, "' debe ser un n\u00famero ",
+           if(allow_zero) "mayor o igual a 0" else "mayor que 0",
+           " (en metros).", call. = FALSE)
     }
   }
 
@@ -77,7 +78,7 @@ check_positions <- function(rows, cols) {
   to_int <- function(x, name) {
     v <- suppressWarnings(as.numeric(as.character(x)))
     if(anyNA(v) || any(v < 1) || any(v != round(v))) {
-      stop("'", name, "' must contain whole numbers from 1 (no empty cells).",
+      stop("La columna '", name, "' debe tener n\u00fameros enteros desde 1, sin celdas vac\u00edas.",
            call. = FALSE)
     }
     as.integer(v)

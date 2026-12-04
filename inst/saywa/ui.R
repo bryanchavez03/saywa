@@ -361,13 +361,46 @@ navbarPage(
              fluidRow(
                column(4,
                       tags$p(class = "text-muted",
-                             tr("Altitud (AWS Terrain Tiles) y clima de referencia (NASA POWER) en la esquina de origen.",
-                                "Altitude (AWS Terrain Tiles) and reference climate (NASA POWER) at the origin corner.")),
+                             tr("Altitud (Copernicus DEM) y clima de referencia (NASA POWER) en la esquina de origen.",
+                                "Altitude (Copernicus DEM) and reference climate (NASA POWER) at the origin corner.")),
                       actionButton("site_go", tr("Consultar sitio", "Query site"),
                                    icon = icon("cloud-sun"), class = "btn btn-primary saywa-cta"),
                       div(class = "saywa-site-table", uiOutput("site_info"))),
                column(8, plotOutput("site_plot", height = "340px"))))
       )
+    ),
+    fluidRow(
+      column(
+        width = 12,
+        card(tr(" Clima del ensayo", " Trial weather"), "cloud-sun-rain",
+             fluidRow(
+               column(4,
+                      tags$p(class = "text-muted",
+                             tr("Tiempo actual, pron\u00f3stico y clima diario de la campa\u00f1a con grados-d\u00eda (Open-Meteo, gratis, sin clave).",
+                                "Current weather, forecast and daily weather of the season with growing degree days (Open-Meteo, free, no key).")),
+                      fluidRow(
+                        column(6, dateInput("clima_siembra", tr("Siembra", "Sowing"),
+                                            value = Sys.Date() - 90, format = "dd/mm/yyyy",
+                                            language = "es")),
+                        column(6, dateInput("clima_cosecha", tr("Cosecha", "Harvest"),
+                                            value = Sys.Date(), format = "dd/mm/yyyy",
+                                            language = "es"))),
+                      checkboxInput("clima_hasta_hoy", tr("Hasta hoy (campa\u00f1a en curso)", "Until today (ongoing season)"), TRUE),
+                      numericInput("clima_tbase", tr("Temperatura base del cultivo (\u00b0C)", "Crop base temperature (\u00b0C)"),
+                                   10, min = 0, max = 20, step = 1),
+                      tags$small(class = "text-muted",
+                                 tr("Arroz y ma\u00edz 10; papa, trigo y cebada 5; quinua 3.",
+                                    "Rice and maize 10; potato, wheat and barley 5; quinoa 3.")),
+                      div(style = "margin-top:10px",
+                          actionButton("clima_go", tr("Consultar clima", "Get weather"),
+                                       icon = icon("cloud-sun-rain"), class = "btn btn-primary saywa-cta")),
+                      div(class = "saywa-wx", uiOutput("clima_now"))),
+               column(8,
+                      div(class = "saywa-preview-bar",
+                          downloadButton("dl_clima_png", "PNG", class = "btn-sm btn-outline-primary"),
+                          downloadButton("dl_clima_xlsx", tr("Datos (Excel)", "Data (Excel)"),
+                                         class = "btn-sm btn-outline-primary")),
+                      div(class = "saywa-sheet-img", imageOutput("clima_plot", height = "auto"))))))
     )
   ),
 
@@ -411,7 +444,7 @@ navbarPage(
                  downloadButton("dl_lab_png", "PNG A4", class = "btn-sm btn-outline-primary"),
                  downloadButton("dl_lab_xlsx", tr("Tabla de ubicaci\u00f3n", "Position table"),
                                 class = "btn-sm btn-outline-primary")),
-             plotOutput("lab_plot", height = "620px"))
+             div(class = "saywa-sheet-img", imageOutput("lab_plot", height = "auto")))
       )
     )
   ),
@@ -495,7 +528,7 @@ navbarPage(
                              "Sentinel-2 (ESA), 10 m, the latest scene with few clouds."))),
              tags$small(tr("La primera vez descarga l\u00edmites, fondo y capas (1-2 min).",
                            "The first time it downloads boundaries, basemap and layers (1-2 min).")),
-             plotOutput("sheet_plot", height = "540px"))
+             div(class = "saywa-sheet-img", imageOutput("sheet_plot", height = "auto")))
       )
     )
   ),

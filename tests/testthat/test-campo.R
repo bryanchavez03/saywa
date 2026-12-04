@@ -10,9 +10,9 @@ test_that("las parcelas miden lo indicado", {
 
 test_that("filas y columnas malas dan un error claro", {
   bad <- fb; bad$rows[2] <- NA
-  expect_error(saywa_plots(bad, 3, 4), "whole numbers")
+  expect_error(saywa_plots(bad, 3, 4), "enteros")
   bad <- fb; bad$cols <- c("a", "b", "c", "d")
-  expect_error(saywa_plots(bad, 3, 4), "whole numbers")
+  expect_error(saywa_plots(bad, 3, 4), "enteros")
   expect_error(saywa_plots(fb[, c("plots", "trt")], 3, 4), "rows")
   expect_error(saywa_plots(fb, ancho = -1, largo = 4), "ancho")
 })
@@ -47,7 +47,7 @@ test_that("la tabla de replanteo tiene 4 esquinas por parcela", {
   expect_equal(sort(unique(t$base_m)), c(0, 3, 4, 7))
   t2 <- saywa_stakeout(p, lon = -77.87, lat = -6.23)
   expect_true(all(c("lon", "lat") %in% names(t2)))
-  expect_error(saywa_stakeout(p, lon = -77.87), "both")
+  expect_error(saywa_stakeout(p, lon = -77.87), "juntos")
 })
 
 test_that("exporta KML, GPX, GeoJSON y Shapefile", {

@@ -51,7 +51,10 @@ saywa_lab <- function(data,
   l <- if(unidad == "bandeja") { if(is.null(largo)) medidas[["largo"]] else largo } else w
   s <- if(is.null(separacion)) medidas[["sep"]] else separacion
 
-  stopifnot(w > 0, l > 0, s >= 0)
+  if(!is.numeric(w) || !is.numeric(l) || !is.numeric(s) || w <= 0 || l <= 0 || s < 0) {
+    stop("El ancho y el largo deben ser mayores que 0 y la separaci\u00f3n no puede ser negativa.",
+         call. = FALSE)
+  }
 
   pos <- check_positions(data$rows, data$cols)
   rows <- pos$rows
@@ -59,6 +62,18 @@ saywa_lab <- function(data,
 
   # a gap between blocks, as between two benches or shelves
   gap <- 0
+  # a block is a bench or shelf: every row must belong to one block only.
+  # Columns such as the treatment or the plot number mix blocks in a row and
+  # would draw overlapping benches, so they are ignored with a warning
+  if(!is.null(bloque)) {
+    per_row <- tapply(as.character(data[[bloque]]), rows, function(v) length(unique(v)))
+    if(any(per_row > 1)) {
+      warning("La columna '", bloque, "' no es de bloques: una misma fila tiene ",
+              "varios valores. El croquis se dibuja sin separar por bloque.",
+              call. = FALSE)
+      bloque <- NULL
+    }
+  }
   if(!is.null(bloque)) {
     bl <- as.character(data[[bloque]])
     bl[is.na(bl) | !nzchar(bl)] <- "sin bloque"

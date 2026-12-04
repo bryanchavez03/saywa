@@ -6,7 +6,7 @@
 \usage{
 saywa_ndvi_map(
   x,
-  title = "<U+00CD>ndice de vegetaci<U+00F3>n (NDVI) del <U+00E1>rea de estudio",
+  title = NULL,
   project = NULL,
   author = NULL,
   advisor = NULL,
@@ -21,7 +21,8 @@ saywa_ndvi_map(
 \item{x}{Object returned by \code{\link[=saywa_ndvi]{saywa_ndvi()}}.}
 
 \item{title, project, author, advisor, institution}{Character scalars. Texts of
-the sheet (optional).}
+the sheet (optional). \code{title = NULL} uses "Índice de vegetación (NDVI) del
+área de estudio".}
 
 \item{suave}{Logical. Bilinear resampling of the 10 m pixels for display, as
 ArcGIS does (default = \code{TRUE}). It removes the blocks; it adds no detail.}
