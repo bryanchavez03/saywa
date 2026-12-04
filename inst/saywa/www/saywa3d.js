@@ -73,8 +73,11 @@
                   attribution: 'NDVI: ESA Sentinel-2 (Esri)' },
           // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
           // MapLibre docs). The AWS bucket is blocked on some campus networks
-          dem: { type: 'raster-dem', url: 'https://tiles.mapterhorn.com/tilejson.json',
-                 encoding: 'terrarium' }
+          // maxzoom 12: Mapterhorn is ~30 m (zoom 12) in Peru; without it the map
+          // asks for zoom 18-20 relief tiles that do not exist and goes blank
+          dem: { type: 'raster-dem', tileSize: 512, maxzoom: 12, encoding: 'terrarium',
+                 tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'],
+                 attribution: '&copy; Mapterhorn' }
         },
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
