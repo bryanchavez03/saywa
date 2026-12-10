@@ -13,7 +13,7 @@ Description: Places the fieldbook of an agricultural experiment, as designed
     trays. Includes a 'shiny' application that works with the same fieldbook
     used by 'huito' for labels.
 License: GPL (>= 3)
-URL: https://github.com/bryanchavez03/saywa
+URL: URL: https://bryanchavez03.github.io/saywa/, https://github.com/bryanchavez03/saywa
 BugReports: https://github.com/bryanchavez03/saywa/issues
 Depends: 
     R (>= 4.1.0)
