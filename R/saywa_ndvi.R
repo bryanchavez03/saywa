@@ -15,6 +15,9 @@
 #'   (default = 300).
 #' @param nubes Numeric scalar. Maximum cloud cover of the scene, from 0 to 1
 #'   (default = 0.1).
+#' @param indice Character. Sentinel-2 index: `"ndvi"` (default), `"ndre"`
+#'   (chlorophyll), `"ndmi"` (vegetation moisture) or `"ndwi"` (water). See
+#'   [saywa_indices()].
 #'
 #' @return A list of class `saywa_ndvi` with `ndvi` (`SpatRaster`, UTM),
 #'   `fecha` (`Date`), `nubes` (cloud cover, 0 to 1), `escena` (id) and
@@ -22,7 +25,13 @@
 #'
 #' @export
 
-saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
+saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
+
+  info <- saywa_index_info(indice)
+  if(is.null(info$regla)) {
+    stop("El ", info$sigla, " (", info$res, ") no sirve para el \u00e1rea del ensayo; ",
+         "\u00fasalo como fondo del mapa de ubicaci\u00f3n (fondo = \"vhi\").", call. = FALSE)
+  }
 
   if(!inherits(georef, "sf") || is.na(sf::st_crs(georef))) {
     stop("'georef' must be an sf object created by saywa_georef().", call. = FALSE)
@@ -82,10 +91,10 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
                 "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", nx, ",", ny,
                 "&format=tiff&pixelType=F32&noData=-9999&interpolation=RSP_NearestNeighbor",
                 "&mosaicRule=", enc(mosaic),
-                "&renderingRule=", enc('{"rasterFunction":"NDVI Raw"}'), "&f=image")
+                "&renderingRule=", enc(info$regla), "&f=image")
   file <- tempfile(fileext = ".tif")
   ok <- tryCatch({ get(url, file); TRUE }, error = function(e) FALSE)
-  if(!ok) stop("No se pudo descargar la imagen NDVI de Sentinel-2. Intenta de nuevo ",
+  if(!ok) stop("No se pudo descargar el ", info$sigla, " de Sentinel-2. Intenta de nuevo ",
                "o con un radio menor.", call. = FALSE)
 
   r <- terra::rast(file)[[1]]
@@ -93,10 +102,14 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
   r <- terra::rast(terra::values(r, mat = FALSE) |> matrix(nrow = ny, ncol = nx, byrow = TRUE),
                    extent = terra::ext(bb[1], bb[3], bb[2], bb[4]),
                    crs = paste0("EPSG:", epsg))
-  r[r < -1 | r > 1] <- NA
-  names(r) <- "ndvi"
+  r[r < info$rango[1] | r > info$rango[2]] <- NA
+  if(all(is.na(terra::values(r)))) {
+    stop("La imagen de ", info$sigla, " lleg\u00f3 vac\u00eda. Prueba con m\u00e1s nubes o m\u00e1s tarde.",
+         call. = FALSE)
+  }
+  names(r) <- "ndvi"   # the slot keeps its name for old code; the index is in $indice
 
-  structure(list(ndvi = r,
+  structure(list(ndvi = r, indice = info$id,
                  fecha = as.Date(as.POSIXct(at$acquisitiondate / 1000, origin = "1970-01-01",
                                             tz = "UTC")),
                  nubes = at$cloudcover, escena = at$objectid, georef = plots),
@@ -104,14 +117,8 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1) {
 }
 
 # classes used by most agronomic NDVI maps
-saywa_ndvi_classes <- function() {
-  data.frame(
-    desde = c(-1, 0, 0.2, 0.4, 0.6),
-    hasta = c(0, 0.2, 0.4, 0.6, 1),
-    clase = c("Agua o sin vegetaci\u00f3n", "Suelo desnudo", "Vegetaci\u00f3n escasa",
-              "Vegetaci\u00f3n moderada", "Vegetaci\u00f3n densa"),
-    color = c("#a50026", "#f46d43", "#fee08b", "#a6d96a", "#1a9850")
-  )
+saywa_ndvi_classes <- function(indice = "ndvi") {
+  saywa_index_info(indice)$clases
 }
 
 #' Map sheet of NDVI
@@ -124,12 +131,13 @@ saywa_ndvi_classes <- function() {
 #' @param title,project,author,advisor,institution Character scalars. Texts of
 #'   the sheet (optional). `title = NULL` uses "Índice de vegetación (NDVI) del
 #'   área de estudio".
-#' @param suave Logical. Bilinear resampling of the 10 m pixels for display, as
-#'   ArcGIS does (default = `TRUE`). It removes the blocks; it adds no detail.
+#' @param suave Logical. Bilinear resampling of the pixels before classing
+#'   (default = `FALSE`: each Sentinel-2 pixel in the colour of its class, as
+#'   ArcGIS shows a classified index).
 #' @param imagen Logical. High resolution Esri imagery under the index
 #'   (default = `TRUE`; needs `maptiles` and internet).
 #' @param opacidad Numeric scalar. Opacity of the index over the imagery
-#'   (default = 0.75).
+#'   (default = 0.85).
 #' @param style Output of [saywa_style()].
 #'
 #' @return A `ggplot` object.
@@ -138,14 +146,15 @@ saywa_ndvi_classes <- function() {
 
 saywa_ndvi_map <- function(x, title = NULL,
                            project = NULL, author = NULL, advisor = NULL,
-                           institution = NULL, suave = TRUE, imagen = TRUE,
-                           opacidad = 0.75, style = saywa_style()) {
+                           institution = NULL, suave = FALSE, imagen = TRUE,
+                           opacidad = 0.85, style = saywa_style()) {
 
-  if(is.null(title)) title <- "\u00cdndice de vegetaci\u00f3n (NDVI) del \u00e1rea de estudio"
   if(!inherits(x, "saywa_ndvi")) stop("'x' must be created by saywa_ndvi().", call. = FALSE)
+  info <- saywa_index_info(if(is.null(x$indice)) "ndvi" else x$indice)
+  if(is.null(title)) title <- paste0(info$nombre, " (", info$sigla, ") del \u00e1rea de estudio")
 
   font <- saywa_font(style$font)
-  cl <- saywa_ndvi_classes()
+  cl <- info$clases
   raw <- terra::as.data.frame(x$ndvi, xy = TRUE, na.rm = TRUE)
   cls <- cut(raw$ndvi, breaks = c(cl$desde, 1.0001), include.lowest = TRUE, right = FALSE)
   pct <- round(100 * as.numeric(table(cls)) / nrow(raw), 1)
@@ -154,47 +163,48 @@ saywa_ndvi_map <- function(x, title = NULL,
   inside <- terra::extract(x$ndvi, terra::vect(sf::st_union(plots)), touches = TRUE)$ndvi
   inside <- inside[is.finite(inside)]
 
-  # display as ArcGIS does: bilinear resampling of the 10 m pixels (it removes
-  # the blocks, it does not add detail) and a continuous colour ramp
+  # display as ArcGIS does with a classified index: every Sentinel-2 pixel in
+  # the colour of its class, sharp, no smoothing (smoothing made it look
+  # painted), over the satellite image
   r <- x$ndvi
-  if(isTRUE(suave)) r <- terra::disagg(r, fact = 5, method = "bilinear")
+  if(isTRUE(suave)) r <- terra::disagg(r, fact = 3, method = "bilinear")
   df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
-  df$ndvi <- pmin(pmax(df$ndvi, -0.1), 0.9)   # colours saturate at the ends
+  k <- findInterval(df$ndvi, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  df$clase <- factor(cl$clase[k], levels = cl$clase)
+  res <- terra::res(r)
 
-  # high resolution imagery under the index, so roads and canals show through
   e <- as.vector(terra::ext(x$ndvi))
   extent <- sf::st_as_sfc(sf::st_bbox(c(xmin = e[["xmin"]], ymin = e[["ymin"]],
                                         xmax = e[["xmax"]], ymax = e[["ymax"]]),
                                       crs = sf::st_crs(plots)))
   under <- if(isTRUE(imagen)) suppressWarnings(saywa_tiles(extent, "satelital")) else NULL
-
-  ramp <- c("#a50026", "#d73027", "#f46d43", "#fdae61", "#fee08b",
-            "#d9ef8b", "#a6d96a", "#66bd63", "#1a9850", "#006837")
+  ext_sf <- sf::st_as_sf(extent)
 
   main <- ggplot2::ggplot() +
     under +
-    ggplot2::geom_raster(data = df, ggplot2::aes(.data$x, .data$y, fill = .data$ndvi),
-                         alpha = if(is.null(under)) 1 else opacidad, interpolate = TRUE) +
-    ggplot2::scale_fill_gradientn(colours = ramp, limits = c(-0.1, 0.9),
-                                  name = "NDVI",
-                                  breaks = c(0, 0.2, 0.4, 0.6, 0.8)) +
-    ggplot2::geom_sf(data = plots, fill = NA, color = "black", linewidth = 0.9) +
-    ggplot2::geom_sf(data = plots, fill = NA, color = "white", linewidth = 0.4) +
-    saywa_scalebar(plots |> sf::st_bbox() |> sf::st_as_sfc() |>
-                     sf::st_buffer(max(diff(range(df$x)), diff(range(df$y))) / 2.2),
-                   font) +
-    saywa_north(sf::st_as_sf(extent)) +
-    ggplot2::coord_sf(crs = sf::st_crs(plots), datum = sf::st_crs(plots), expand = FALSE) +
+    # geom_raster: one image, no thin seams between pixels as with tiles
+    ggplot2::geom_raster(data = df, ggplot2::aes(.data$x, .data$y, fill = .data$clase),
+                         alpha = if(is.null(under)) 1 else opacidad, interpolate = FALSE) +
+    ggplot2::scale_fill_manual(values = stats::setNames(cl$color, cl$clase),
+                               drop = FALSE, guide = "none") +
+    ggplot2::geom_sf(data = plots, fill = NA, color = "black", linewidth = 1.1) +
+    ggplot2::geom_sf(data = plots, fill = NA, color = "white", linewidth = 0.5) +
+    saywa_scalebar(ext_sf, font) +
+    saywa_north(ext_sf) +
+    ggplot2::coord_sf(crs = sf::st_crs(plots), datum = sf::st_crs(plots), expand = FALSE,
+                      xlim = e[c("xmin", "xmax")], ylim = e[c("ymin", "ymax")],
+                      label_axes = "ENEN") +
+    ggplot2::scale_x_continuous(labels = function(v) saywa_utm_label(v, "E")) +
+    ggplot2::scale_y_continuous(labels = function(v) saywa_utm_label(v, "N")) +
     ggplot2::labs(x = NULL, y = NULL) +
-    ggplot2::guides(fill = ggplot2::guide_colourbar(barheight = ggplot2::unit(5, "cm"),
-                                                    barwidth = ggplot2::unit(0.5, "cm"))) +
     ggplot2::theme_bw(base_family = font, base_size = 9) +
-    ggplot2::theme(legend.position = c(0.985, 0.02),
-                   legend.justification = c(1, 0),
-                   legend.background = ggplot2::element_rect(fill = grDevices::adjustcolor("white", 0.85),
-                                                            colour = "grey60"),
-                   panel.grid = ggplot2::element_line(color = "grey85", linewidth = 0.2),
-                   axis.text = ggplot2::element_text(size = 6.5))
+    ggplot2::theme(panel.grid = ggplot2::element_line(color = "grey40", linewidth = 0.15),
+                   panel.ontop = TRUE,
+                   panel.background = ggplot2::element_blank(),
+                   panel.border = ggplot2::element_rect(fill = NA, colour = "black", linewidth = 0.8),
+                   axis.text = ggplot2::element_text(size = 7.5, colour = "black"),
+                   axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
+                   axis.ticks.length = ggplot2::unit(-0.12, "cm"))
 
   legend <- ggplot2::ggplot(cbind(cl, pct = pct, y = rev(seq_len(nrow(cl))))) +
     ggplot2::geom_tile(ggplot2::aes(x = 0, y = .data$y, fill = .data$color),
@@ -205,7 +215,7 @@ saywa_ndvi_map <- function(x, title = NULL,
                                                    " a ", format(.data$hasta), "  \u00b7  ",
                                                    .data$pct, "% del \u00e1rea")),
                        hjust = 0, family = font, size = 3, lineheight = 0.95) +
-    ggplot2::annotate("text", x = -0.3, y = nrow(cl) + 0.9, label = "Clases de NDVI",
+    ggplot2::annotate("text", x = -0.3, y = nrow(cl) + 0.9, label = paste("Clases de", info$sigla),
                       hjust = 0, family = font, fontface = "bold", size = 3.6) +
     ggplot2::coord_cartesian(xlim = c(-0.4, 4), ylim = c(0.4, nrow(cl) + 1.2), clip = "off") +
     ggplot2::theme_void(base_family = font)
@@ -214,9 +224,10 @@ saywa_ndvi_map <- function(x, title = NULL,
     paste0("Sat\u00e9lite: Sentinel-2 (ESA Copernicus)"),
     paste0("Fecha de la escena: ", format(x$fecha, "%d/%m/%Y")),
     paste0("Nubosidad de la escena: ", round(100 * x$nubes, 1), "%"),
-    "Resoluci\u00f3n: 10 m (bandas B8 y B4)",
-    "NDVI = (NIR \u2212 Rojo) / (NIR + Rojo)",
-    if(length(inside)) paste0("NDVI medio en el ensayo: ", sprintf("%.2f", mean(inside)),
+    paste0("Resoluci\u00f3n: ", info$res, " (bandas ", info$bandas, ")"),
+    info$formula,
+    paste0("Mide: ", info$que),
+    if(length(inside)) paste0(info$sigla, " medio en el ensayo: ", sprintf("%.2f", mean(inside)),
                               " (", length(inside), " p\u00edxeles)"),
     paste0("Proyecci\u00f3n: UTM WGS 84 (EPSG:", sf::st_crs(plots)$epsg, ")")
   )
@@ -234,8 +245,8 @@ saywa_ndvi_map <- function(x, title = NULL,
       ggplot2::theme_void()
   }
 
-  note <- paste("Con p\u00edxeles de 10 m, el NDVI muestra el vigor del campo y su entorno,",
-                "no el de cada parcela.")
+  note <- paste0("Con p\u00edxeles de ", info$res, ", el ", info$sigla,
+                 " describe el campo y su entorno, no cada parcela.")
 
   cowplot::ggdraw() +
     cowplot::draw_label(title, x = 0.02, y = 0.965, hjust = 0, fontfamily = font,

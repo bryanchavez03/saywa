@@ -22,13 +22,23 @@
 #' @param sheet Character scalar. Sheet code (default = `"L-01"`).
 #' @param date Character scalar. Date shown in the title block.
 #' @param fondo Character scalar. Background of the main map: `"topografico"`
-#'   (default), `"relieve"` or `"satelital"` (Esri), `"ndvi"` (vegetation index
-#'   of Sentinel-2, 10 m, latest images, Esri/ESA) or `"ninguno"`. Requires
-#'   internet; Esri basemaps also need the `maptiles` and `terra` packages and
-#'   NDVI needs `curl` and `png`.
+#'   (default), `"relieve"` or `"satelital"` (Esri); `"altitud"` (elevation
+#'   coloured with hill shading, inside the district, needs `elevatr`); a
+#'   Sentinel-2 index `"ndvi"`, `"ndre"`, `"ndmi"` or `"ndwi"`; `"vhi"`
+#'   (drought, NOAA 4 km); or `"ninguno"`. See [saywa_indices()]. Requires
+#'   internet and the `terra` package; Esri basemaps also need `maptiles`.
 #' @param distrito Character scalar. Name of the district shown in the sheet,
 #'   to correct the name found in the INEI limits (default = `NULL`, keep it).
 #'   Only the text changes; the boundary drawn is still the INEI one.
+#' @param provincia,departamento Character scalars. Names shown on the sheet,
+#'   to correct the INEI ones (default = `NULL`, keep them). Only the text
+#'   changes.
+#' @param foto Character scalar. Path of a photo of the trial (`.jpg` or
+#'   `.png`) pasted on the main map with a line to the study area, as in
+#'   ArcGIS layouts (default = `NULL`, no photo).
+#' @param foto_pos Character scalar. Corner of the photo: `"auto"` (the
+#'   farthest from the study area), `"arriba_izq"`, `"arriba_der"`,
+#'   `"abajo_izq"` or `"abajo_der"`.
 #' @param detalle Logical. When `TRUE` (default), download the complete INEI
 #'   boundaries of the department (not simplified) with `geoperu`.
 #' @param capas Logical. When `TRUE` (default), download rivers and roads of
@@ -76,8 +86,13 @@ saywa_map <- function(georef,
                       institution = NULL,
                       sheet = "L-01",
                       date = format(Sys.Date(), "%d/%m/%Y"),
-                      fondo = c("topografico", "relieve", "satelital", "ndvi", "ninguno"),
+                      fondo = c("topografico", "relieve", "satelital", "altitud", "ndvi", "ndre",
+                                "ndmi", "ndwi", "vhi", "ninguno"),
                       distrito = NULL,
+                      provincia = NULL,
+                      departamento = NULL,
+                      foto = NULL,
+                      foto_pos = "auto",
                       detalle = TRUE,
                       capas = TRUE,
                       qr = "maps",
@@ -190,15 +205,14 @@ saywa_map <- function(georef,
   }
 
   nice <- saywa_nice_name
-  # the user can correct the district name; the INEI boundary stays
-  if(!is.null(distrito) && length(distrito) == 1 && !is.na(distrito) &&
-     nzchar(trimws(distrito))) {
-    place$distrito <- trimws(distrito)
+  # the user can correct the names shown on the sheet; the INEI boundaries
+  # (and the unit highlighted in each inset) stay the ones found by the point
+  fix <- function(x, found) {
+    if(!is.null(x) && length(x) == 1 && !is.na(x) && nzchar(trimws(x))) trimws(x) else nice(found)
   }
-  if(!is.null(distrito) && length(distrito) == 1 && !is.na(distrito) &&
-     nzchar(trimws(distrito))) {
-    place$distrito <- trimws(distrito)
-  }
+  show <- list(distrito = fix(distrito, place$distrito),
+               provincia = fix(provincia, place$provincia),
+               departamento = fix(departamento, place$departamento))
 
   # utm zone for maps in meters -------------------------------------------------
 
@@ -236,36 +250,28 @@ saywa_map <- function(georef,
 
   # small maps ------------------------------------------------------------------
 
-  panel <- function(base, focus, label, frame) {
-
-    base_utm <- sf::st_transform(base, epsg_utm)
-
-    ggplot2::ggplot() +
-      ggplot2::geom_sf(data = base, fill = col_base, color = col_line,
-                       linewidth = 0.15) +
-      ggplot2::geom_sf(data = focus, fill = col_focus, color = col_line,
-                       linewidth = 0.3) +
-      ggplot2::geom_sf(data = site, color = col_site, size = 1.2) +
-      ggplot2::scale_x_continuous(n.breaks = 3) +
-      ggplot2::scale_y_continuous(n.breaks = 4) +
-      ggplot2::coord_sf(crs = epsg_utm, expand = TRUE) +
-      ggplot2::labs(
-        title = label,
-        subtitle = paste0("Escala 1:", saywa_format_scale(scale_of(base_utm, frame)))
-      ) +
-      saywa_theme_panel(font_family)
+  sub_scale <- function(base, frame) {
+    paste0("Escala 1:", saywa_format_scale(scale_of(sf::st_transform(base, epsg_utm), frame)))
   }
+  inset <- function(...) saywa_inset(..., epsg = epsg_utm, site = site, nice = nice,
+                                     col_focus = col_focus, col_site = col_site,
+                                     font_family = font_family)
 
-  p_country <- panel(country, country[country$name == place$departamento, ],
-                     "Per\u00fa", frames$country)
-  p_department <- panel(department,
-                        department[department$name == place$provincia, ],
-                        paste("Departamento de", nice(place$departamento)),
-                        frames$dep)
-  p_province <- panel(province,
-                      province[province$distrito == place$distrito, ],
-                      paste("Provincia de", nice(place$provincia)),
-                      frames$province)
+  # Peru: departments with their boundaries, neighbouring countries and sea
+  p_country <- inset(country, country[country$name == place$departamento, ],
+                     "Per\u00fa", sub_scale(country, frames$country),
+                     label_units = FALSE, label_countries = TRUE, sea_label = TRUE)
+  # department: its provinces with names, the other departments around
+  p_department <- inset(department, department[department$name == place$provincia, ],
+                        paste("Departamento de", show$departamento),
+                        sub_scale(department, frames$dep),
+                        context = country[country$name != place$departamento, ])
+  # province: its districts with names, the other provinces around
+  p_province <- inset(province, province[province$distrito == place$distrito, ],
+                      paste("Provincia de", show$provincia),
+                      sub_scale(province, frames$province),
+                      names_col = "distrito",
+                      context = department[department$name != place$provincia, ])
 
   # experimental layout -------------------------------------------------------
 
@@ -336,13 +342,22 @@ saywa_map <- function(georef,
 
   # optional online layers ----------------------------------------------------
 
-  ndvi_layer <- if(fondo == "ndvi")
-    saywa_ndvi_fondo(extent, district_utm, font_family) else NULL
-  # the NDVI goes over the satellite image, as in ArcGIS maps
-  tiles <- if(fondo == "ndvi") saywa_tiles(extent, "satelital") else
-    if(fondo != "ninguno") saywa_tiles(extent, fondo) else NULL
+  es_indice <- fondo %in% names(saywa_indices())
+  ndvi_layer <- if(es_indice) {
+    saywa_ndvi_fondo(extent, district_utm, font_family, indice = fondo)
+  } else if(fondo == "altitud") {
+    saywa_dem_fondo(extent, district_utm, font_family)
+  }
+  if(fondo == "altitud" && !is.null(ndvi_layer)) sources <- c(sources, "Altitud AWS Terrain Tiles (SRTM, Copernicus DEM)")
+  # the index goes over the satellite image, as in ArcGIS maps; the altitude
+  # goes alone, on white, as in the printed location figures
+  tiles <- if(es_indice) saywa_tiles(extent, "satelital") else
+    if(!fondo %in% c("ninguno", "altitud")) saywa_tiles(extent, fondo) else NULL
   if(!is.null(tiles)) sources <- c(sources, "Esri")
-  if(!is.null(ndvi_layer)) sources <- c(sources, "NDVI Sentinel-2 (ESA Copernicus, Esri)")
+  if(!is.null(ndvi_layer)) {
+    info <- saywa_index_info(fondo)
+    sources <- c(sources, paste(info$sigla, info$fuente))
+  }
 
   layers <- if(isTRUE(capas)) saywa_osm(district, epsg_utm) else list()
   if(length(layers) > 0) sources <- c(sources, "OpenStreetMap")
@@ -360,13 +375,24 @@ saywa_map <- function(georef,
 
   bb_main <- sf::st_bbox(extent)
 
+  # photo of the trial, as pasted in ArcGIS layouts
+  photo_layer <- NULL
+  if(!is.null(foto) && length(foto) == 1 && file.exists(foto)) {
+    photo_layer <- tryCatch(saywa_photo_layer(foto, bb_main, site_xy, foto_pos),
+                            error = function(e) {
+                              warning("No se pudo usar la foto: ", conditionMessage(e), call. = FALSE)
+                              NULL
+                            })
+  }
+
   p_main <- ggplot2::ggplot() +
     tiles +
     ggplot2::geom_sf(data = mask, fill = "white",
                      alpha = if(is.null(tiles)) 1 else 0.55, color = NA) +
     ndvi_layer +
     {
-      if(is.null(tiles)) {
+      # plain grey only when nothing else (altitude, index) fills the district
+      if(is.null(tiles) && is.null(ndvi_layer)) {
         ggplot2::geom_sf(data = district, fill = col_base, color = NA)
       }
     } +
@@ -383,10 +409,11 @@ saywa_map <- function(georef,
                      linewidth = 0.8, linetype = "4212") +
     ggplot2::geom_sf(data = site, shape = 21, fill = col_site,
                      color = "white", size = 4.5, stroke = 1) +
-    ggplot2::annotate("label", x = site_xy[1], y = site_xy[2],
-                      label = "\u00c1rea de estudio",
-                      family = font_family, fontface = "bold", size = 3.4,
-                      vjust = -0.8, label.size = 0.25, fill = "white") +
+    saywa_annotate_label(x = site_xy[1], y = site_xy[2],
+                         label = "\u00c1rea de estudio",
+                         family = font_family, fontface = "bold", size = 3.4,
+                         vjust = -0.8, fill = "white", border = 0.25) +
+    photo_layer +
     saywa_scalebar(district_utm, font_family) +
     saywa_north(district_utm) +
     ggplot2::coord_sf(
@@ -400,7 +427,7 @@ saywa_map <- function(georef,
     ggplot2::scale_x_continuous(labels = function(x) saywa_utm_label(x, "E")) +
     ggplot2::scale_y_continuous(labels = function(x) saywa_utm_label(x, "N")) +
     ggplot2::labs(
-      title = paste("Distrito de", nice(place$distrito)),
+      title = paste("Distrito de", show$distrito),
       subtitle = paste0("Escala 1:", saywa_format_scale(main_scale)),
       x = NULL, y = NULL
     ) +
@@ -462,8 +489,7 @@ saywa_map <- function(georef,
     project = project,
     author = author,
     advisor = advisor,
-    place = paste(nice(place$distrito), nice(place$provincia),
-                  nice(place$departamento), sep = " \u00b7 "),
+    place = paste(show$distrito, show$provincia, show$departamento, sep = " \u00b7 "),
     scale = paste0("1:", saywa_format_scale(main_scale)),
     date = date,
     sheet = sheet,
@@ -1234,11 +1260,12 @@ saywa_accents <- c(
 # NDVI values (recent images with few clouds), coloured with a continuous
 # five-class red-to-green legend, shown only inside the district over the
 # satellite image, with the share of each class
-saywa_ndvi_fondo <- function(extent, area, font_family = "sans") {
+saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi") {
 
+  info <- saywa_index_info(indice)
   for(p in c("curl", "jsonlite", "terra")) {
     if(!requireNamespace(p, quietly = TRUE)) {
-      warning("Instala '", p, "' para usar el fondo NDVI.", call. = FALSE)
+      warning("Instala '", p, "' para usar el fondo ", info$sigla, ".", call. = FALSE)
       return(NULL)
     }
   }
@@ -1252,40 +1279,34 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans") {
   w <- max(50, round(side * dx / max(dx, dy)))
   h <- max(50, round(side * dy / max(dx, dy)))
 
-  enc <- function(x) utils::URLencode(x, reserved = TRUE)
-  mosaic <- '{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}'
-  url <- paste0(
-    "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage?",
-    "bbox=", paste(round(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), 1), collapse = ","),
-    "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", w, ",", h,
-    "&format=tiff&pixelType=F32&noData=-9999&interpolation=RSP_BilinearInterpolation",
-    "&mosaicRule=", enc(mosaic),
-    "&renderingRule=", enc('{"rasterFunction":"NDVI Raw"}'), "&f=image")
-
-  file <- tempfile(fileext = ".tif")
-  on.exit(unlink(file), add = TRUE)
-  ok <- tryCatch({
-    h0 <- curl::new_handle(timeout = 120, connecttimeout = 15)
-    curl::curl_download(url, file, handle = h0, quiet = TRUE)
-    TRUE
-  }, error = function(e) FALSE)
-  r <- if(ok) tryCatch(terra::rast(file)[[1]], error = function(e) NULL) else NULL
+  fecha <- NULL
+  r <- tryCatch({
+    if(info$id == "vhi") {
+      x <- saywa_vhi_raster(extent)
+      fecha <- attr(x, "fecha")
+      # the 4 km cells on the map grid, without smoothing: they are what NOAA gives
+      terra::resample(x, terra::rast(terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]),
+                                     ncols = w, nrows = h, crs = paste0("EPSG:", epsg)),
+                      method = "near")
+    } else {
+      mosaic <- '{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}'
+      saywa_s2_download(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), epsg, w, h,
+                        info, mosaic)
+    }
+  }, error = function(e) NULL)
   if(is.null(r)) {
-    warning("No se pudo descargar el NDVI de Sentinel-2; el mapa se hizo sin fondo.",
+    warning("No se pudo descargar el ", info$sigla, " (", info$fuente, "); el mapa se hizo sin fondo.",
             call. = FALSE)
     return(NULL)
   }
 
   # grid exactly on the requested box, NDVI only inside the district
-  v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
-  r <- terra::rast(v, extent = terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]),
-                   crs = paste0("EPSG:", epsg))
-  r[r < -1 | r > 1] <- NA
+  r[r < info$rango[1] | r > info$rango[2]] <- NA
   r <- terra::mask(r, terra::vect(sf::st_union(sf::st_geometry(area))))
   v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
 
   # five classes with sharp edges, as in ArcGIS NDVI maps
-  cl <- saywa_ndvi_classes()
+  cl <- info$clases
   k <- findInterval(v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
   image <- matrix(ifelse(is.na(v), "#FFFFFF00", cl$color[k]), nrow = h, ncol = w)
 
@@ -1327,7 +1348,9 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans") {
     ggplot2::annotate("text", x = x1 + bx * 1.5, y = ys + by / 2, label = lab,
                       hjust = 0, size = 2.1, family = font_family),
     ggplot2::annotate("text", x = x1, y = max(ys) + by + dy * 0.035,
-                      label = "NDVI (Sentinel-2, 10 m)", hjust = 0, size = 2.7,
+                      label = paste0(info$sigla, " (", if(info$id == "vhi") "NOAA" else "Sentinel-2", ", ",
+                                     info$res, if(!is.null(fecha)) paste0(", semana del ", format(fecha, "%d/%m/%Y")), ")"),
+                      hjust = 0, size = 2.7,
                       fontface = "bold", family = font_family)
   )
 }

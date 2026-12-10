@@ -1,6 +1,6 @@
 Package: saywa
 Title: From the Experimental Design to the Field
-Version: 0.1.2
+Version: 0.2.2
 Authors@R: 
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
            role = c("aut", "cre"))
@@ -37,6 +37,7 @@ Suggests:
     googlesheets4,
     htmltools,
     inti,
+    jpeg,
     jsonlite,
     leaflet,
     lidR,
@@ -47,6 +48,7 @@ Suggests:
     png,
     promises,
     qrcode,
+    ragg,
     RCSF,
     readxl,
     rgl,

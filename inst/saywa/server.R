@@ -23,8 +23,16 @@ saywa_build_sheet <- function(args) {
   # device open, R opens its default pdf() device, which only knows PostScript
   # fonts and warns "font family 'Arial' not found in PostScript font
   # database". A png device knows the system fonts (Arial) and measures right.
-  old_device <- options(device = function(...) grDevices::png(tempfile(fileext = ".png"), ...))
-  grDevices::png(tempfile(fileext = ".png"), width = 42, height = 29.7, units = "cm", res = 72)
+  # ragg knows every installed font (Arial on Windows); the Windows png()
+  # device only knows "sans", "serif" and "mono" and warns "font family not
+  # found in Windows font database"
+  open_png <- if(requireNamespace("ragg", quietly = TRUE)) {
+    function(file, ...) ragg::agg_png(file, ...)
+  } else {
+    function(file, ...) grDevices::png(file, ...)
+  }
+  old_device <- options(device = function(...) open_png(tempfile(fileext = ".png"), ...))
+  open_png(tempfile(fileext = ".png"), width = 42, height = 29.7, units = "cm", res = 72)
   measuring <- grDevices::dev.cur()
   on.exit({
     if(measuring %in% grDevices::dev.list()) grDevices::dev.off(measuring)
@@ -32,12 +40,13 @@ saywa_build_sheet <- function(args) {
   }, add = TRUE)
 
   # anything else of this kind is only about text metrics, not the map
-  font_warning <- function(w) grepl("PostScript font database", conditionMessage(w))
+  font_warning <- function(w) grepl("font database|font family", conditionMessage(w))
 
   warnings <- character(0)
   plot <- withCallingHandlers(
     if(identical(args$tipo, "ndvi")) {
-      x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes)
+      x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes,
+                             indice = if(is.null(args$indice)) "ndvi" else args$indice)
       do.call(saywa::saywa_ndvi_map, c(list(x), args$common))
     } else {
       do.call(saywa::saywa_map, c(args$map, args$common))
@@ -49,7 +58,8 @@ saywa_build_sheet <- function(args) {
   preview <- tempfile(fileext = ".png")
   withCallingHandlers(
     ggplot2::ggsave(preview, plot, width = 42, height = 29.7, units = "cm",
-                    dpi = 72, bg = "white"),
+                    dpi = 72, bg = "white",
+                    device = if(requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"),
     warning = function(w) if(font_warning(w)) invokeRestart("muffleWarning"))
   list(plot = plot, preview = preview, warnings = warnings, tipo = args$tipo)
 }
@@ -760,7 +770,8 @@ function(input, output, session) {
                    style = style())
     if(identical(input$sheet_type, "ndvi")) {
       return(list(tipo = "ndvi", georef = georef(), common = common,
-                  radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100))
+                  radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100,
+                  indice = input$indice))
     }
     g <- georef()
     g[[input$col_fill]] <- as.character(g[[input$col_fill]])
@@ -769,6 +780,10 @@ function(input, output, session) {
       title = input$title, sheet = input$sheet, date = input$date,
       qr = switch(input$qr_mode, maps = "maps", url = input$qr_url, none = NULL),
       fondo = input$fondo, distrito = input$distrito,
+      provincia = input$provincia, departamento = input$departamento,
+      # uploaded file: a temporary file of this server, readable by the worker
+      foto = if(!is.null(input$foto)) input$foto$datapath else NULL,
+      foto_pos = input$foto_pos,
       detalle = input$detalle, capas = input$capas))
   }
 

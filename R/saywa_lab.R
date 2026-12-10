@@ -275,12 +275,12 @@ saywa_lab_plot <- function(lab,
                           color = "#5B6670", linewidth = 0.3) +
     ggplot2::annotate("segment", x = cxr, xend = cxr, y = y0, yend = y1,
                       color = "#5B6670", linewidth = 0.3) +
-    ggplot2::annotate("label", x = (x0 + x1) / 2, y = cy, label = sprintf("%g cm", round(x1 - x0)),
-                      size = 2.7, family = font, color = "#2F3B48", fill = "white",
-                      label.size = 0, label.padding = ggplot2::unit(0.12, "lines")) +
-    ggplot2::annotate("label", x = cxr, y = (y0 + y1) / 2, label = sprintf("%g cm", round(y1 - y0)),
-                      size = 2.7, family = font, color = "#2F3B48", fill = "white", angle = 90,
-                      label.size = 0, label.padding = ggplot2::unit(0.12, "lines"))
+    saywa_annotate_label(x = (x0 + x1) / 2, y = cy, label = sprintf("%g cm", round(x1 - x0)),
+                         size = 2.7, family = font, color = "#2F3B48", fill = "white",
+                         border = 0, label.padding = ggplot2::unit(0.12, "lines")) +
+    saywa_annotate_label(x = cxr, y = (y0 + y1) / 2, label = sprintf("%g cm", round(y1 - y0)),
+                         size = 2.7, family = font, color = "#2F3B48", fill = "white", angle = 90,
+                         border = 0, label.padding = ggplot2::unit(0.12, "lines"))
 
   n_trat <- if(has_fill) length(lv) else NA
   subtitle <- paste0(nrow(lab), " ", c(maceta = "macetas", placa = "placas Petri", bandeja = "bandejas")[[info$unidad]], " de ", medida,

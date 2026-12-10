@@ -18,7 +18,7 @@ if (FALSE) {
   library(jsonlite); library(curl); library(googlesheets4); library(htmltools)
   library(geoperu); library(maptiles); library(terra); library(osmdata)
   library(xml2); library(elevatr); library(nasapower); library(qrcode)
-  library(systemfonts); library(png)
+  library(systemfonts); library(png); library(jpeg); library(ragg)
   library(mirai); library(promises); library(svglite)
 }
 

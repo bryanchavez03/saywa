@@ -31,6 +31,11 @@ saywa::saywa()
    números de las etiquetas de huito.
 4. **Lámina**: mapa de ubicación A3 (Perú, departamento, provincia, distrito con ríos
    y vías, croquis, cajetín y QR).
+4b. **Lámina como en ArcGIS**: mapa del Perú con departamentos, países vecinos y océano;
+   departamento y provincia con sus límites y nombres; fondo de **altitud** (colores +
+   sombreado); **foto del ensayo** pegada en el mapa; nombres editables.
+4c. **Índices reales**: NDVI (vigor), NDRE (clorofila), NDMI (humedad de la vegetación),
+   NDWI (agua) de Sentinel-2 y VHI (sequía, NOAA). Ver `saywa_indices()`.
 5. **Descarga**: KML, GPX, Shapefile, GeoJSON, tabla de replanteo (Excel) y lámina
    PNG/PDF en A3 o A4. Para editar la lámina: **SVG editable** (Inkscape, Illustrator,
    PowerPoint) y **capas en GeoPackage** para terminarla en QGIS o ArcGIS.
