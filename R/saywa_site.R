@@ -104,6 +104,7 @@ saywa_climate <- function(lon, lat, altitud = NA, lapse = -0.0065) {
     )
     attr(out, "altitud_celda") <- celda
     attr(out, "ajuste_t") <- round(ajuste, 1)
+    attr(out, "lat") <- lat
     out
   }, error = function(e) {
     warning("No se pudo consultar el clima de NASA POWER. Revisa tu conexi\u00f3n ",
@@ -123,49 +124,177 @@ saywa_power_elevation <- function(res) {
   as.numeric(sub(".*=\\s*([0-9.]+).*", "\\1", hit[1]))
 }
 
-#' Climograma del sitio
+#' Climograma del sitio (Walter-Lieth)
 #'
-#' Barras de precipitación mensual y líneas de temperatura máxima, media y
-#' mínima, a partir de `saywa_site()$clima`.
+#' Climograma en la escala de Walter y Lieth, la usada en tesis y estudios de
+#' suelos: 10 °C de temperatura equivalen a 20 mm de precipitación
+#' (P = 2T), así que un mes es seco cuando su barra queda por debajo de la
+#' línea de temperatura media; esos meses se pintan en naranja. Sobre
+#' 100 mm la escala de lluvia se comprime (1:10), como en el diagrama
+#' original, para que los meses muy lluviosos de la selva no aplasten el
+#' resto. La banda gris va de la mínima a la máxima media mensual.
 #'
 #' @param clima data.frame devuelto en `saywa_site()$clima`.
 #' @param font Fuente del gráfico.
+#' @param altitud Altitud del ensayo (m s.n.m.), para el subtítulo y el
+#'   aviso de representatividad. Opcional.
 #'
 #' @return Un objeto ggplot.
 #' @export
-saywa_climate_plot <- function(clima, font = "Arial") {
-
-  aj <- attr(clima, "ajuste_t")
-  caption <- paste0("Fuente: NASA POWER (MERRA-2, celda de 0.5\u00b0)",
-                    if(!is.null(aj) && aj != 0) paste0("; temperatura corregida por altitud (",
-                                                       sprintf("%+.1f", aj), " \u00b0C)"))
+saywa_climate_plot <- function(clima, font = "Arial", altitud = NA) {
 
   stopifnot(is.data.frame(clima), all(c("mes", "tmax", "tmin", "tmed", "pp") %in% names(clima)))
+  font <- saywa_font(font)
 
-  k <- max(clima$pp, na.rm = TRUE) / max(clima$tmax, 1, na.rm = TRUE)
-  temp <- rbind(
-    data.frame(mes = clima$mes, var = "T m\u00e1x", t = clima$tmax),
-    data.frame(mes = clima$mes, var = "T media", t = clima$tmed),
-    data.frame(mes = clima$mes, var = "T m\u00edn", t = clima$tmin)
-  )
+  # rain on the temperature axis: P/2 up to 100 mm, then 1:10 (Walter-Lieth)
+  p2t <- function(p) ifelse(p <= 100, p / 2, 50 + (p - 100) / 20)
+  t2p <- function(t) ifelse(t <= 50, t * 2, 100 + (t - 50) * 20)
 
-  ggplot2::ggplot(clima, ggplot2::aes(x = .data$mes)) +
-    ggplot2::geom_col(ggplot2::aes(y = .data$pp), fill = "#9CC3E6", width = 0.7) +
-    ggplot2::geom_line(data = temp,
-                       ggplot2::aes(y = .data$t * k, colour = .data$var, group = .data$var),
-                       linewidth = 0.9) +
-    ggplot2::geom_point(data = temp,
-                        ggplot2::aes(y = .data$t * k, colour = .data$var), size = 1.6) +
-    ggplot2::scale_colour_manual(values = c("T m\u00e1x" = "#C0392B",
-                                            "T media" = "#E67E22",
-                                            "T m\u00edn" = "#325d88")) +
+  d <- clima
+  d$x <- as.integer(d$mes)
+  d$py <- p2t(d$pp)
+  d$seco <- ifelse(d$pp < 2 * d$tmed, "Mes seco (P < 2T)", "Mes h\u00famedo")
+
+  top <- max(c(d$tmax, d$py), na.rm = TRUE)
+  low <- min(0, floor(min(d$tmin, na.rm = TRUE) / 5) * 5)
+  top <- ceiling(max(top * 1.12, 10) / 5) * 5
+  paso <- if(top - low > 40) 10 else 5
+  top <- ceiling(top / paso) * paso
+
+  kg <- tryCatch(saywa_koppen(clima, lat = attr(clima, "lat")), error = function(e) NULL)
+  n_seco <- sum(d$pp < 2 * d$tmed)
+  sub <- paste0(
+    if(is.finite(altitud)) paste0(format(altitud, big.mark = " "), " m s.n.m. \u00b7 ") else "",
+    sprintf("T media anual %.1f \u00b0C \u00b7 P anual %s mm \u00b7 %d %s",
+            mean(d$tmed), format(sum(d$pp), big.mark = " "), n_seco,
+            if(n_seco == 1) "mes seco" else "meses secos"),
+    if(!is.null(kg)) paste0("\nK\u00f6ppen: ", kg$codigo, " (", kg$nombre, ")") else "")
+
+  aj <- attr(clima, "ajuste_t")
+  celda <- attr(clima, "altitud_celda")
+  caption <- paste0("Fuente: NASA POWER, climatolog\u00eda 2001-2020 (MERRA-2 / IMERG, celda de 0.5\u00b0)",
+                    if(!is.null(celda) && is.finite(celda)) paste0("; altitud media de la celda ",
+                                                                  round(celda), " m"),
+                    if(!is.null(aj) && aj != 0) paste0("; temperatura corregida por altitud (",
+                                                       sprintf("%+.1f", aj), " \u00b0C)"))
+  if(saywa_climate_warning(celda, altitud)) {
+    caption <- paste0(caption, "\nAviso: la celda y el ensayo difieren en altitud; ",
+                      "contrasta con una estaci\u00f3n SENAMHI cercana.")
+  }
+
+  ggplot2::ggplot(d, ggplot2::aes(x = .data$x)) +
+    ggplot2::geom_hline(yintercept = 0, colour = "grey60", linewidth = 0.3) +
+    ggplot2::geom_col(ggplot2::aes(y = .data$py, fill = .data$seco), width = 0.72) +
+    ggplot2::geom_text(ggplot2::aes(y = .data$py, label = .data$pp),
+                       vjust = -0.4, size = 2.7, colour = "#2C5D8A", family = font) +
+    ggplot2::geom_ribbon(ggplot2::aes(ymin = .data$tmin, ymax = .data$tmax),
+                         fill = "grey55", alpha = 0.18) +
+    ggplot2::geom_line(ggplot2::aes(y = .data$tmax), colour = "#C0392B",
+                       linewidth = 0.5, linetype = "22") +
+    ggplot2::geom_line(ggplot2::aes(y = .data$tmin), colour = "#325d88",
+                       linewidth = 0.5, linetype = "22") +
+    ggplot2::geom_line(ggplot2::aes(y = .data$tmed, colour = "T media"), linewidth = 1.1) +
+    ggplot2::geom_point(ggplot2::aes(y = .data$tmed, colour = "T media"), size = 1.8) +
+    ggplot2::annotate("text", x = 12.45, y = d$tmax[12], label = "m\u00e1x",
+                      hjust = 0, size = 2.6, colour = "#C0392B", family = font) +
+    ggplot2::annotate("text", x = 12.45, y = d$tmin[12], label = "m\u00edn",
+                      hjust = 0, size = 2.6, colour = "#325d88", family = font) +
+    ggplot2::scale_fill_manual(values = c("Mes seco (P < 2T)" = "#F2B35B",
+                                          "Mes h\u00famedo" = "#7FB3E0"),
+                               name = NULL) +
+    ggplot2::scale_colour_manual(values = c("T media" = "#B03A2E"), name = NULL) +
+    ggplot2::scale_x_continuous(breaks = 1:12, labels = levels(d$mes),
+                                expand = ggplot2::expansion(add = c(0.5, 0.9))) +
     ggplot2::scale_y_continuous(
-      name = "Precipitaci\u00f3n (mm/mes)",
-      sec.axis = ggplot2::sec_axis(~ . / k, name = "Temperatura (\u00b0C)")
+      name = "Temperatura (\u00b0C)", limits = c(low, top),
+      breaks = seq(low, top, by = paso),
+      expand = ggplot2::expansion(mult = c(0, 0.02)),
+      sec.axis = ggplot2::sec_axis(t2p, name = "Precipitaci\u00f3n (mm/mes)",
+                                   breaks = t2p(seq(max(low, 0), top, by = paso)))
     ) +
-    ggplot2::labs(x = NULL, colour = NULL,
-                  caption = caption) +
-    ggplot2::theme_minimal(base_family = font) +
-    ggplot2::theme(legend.position = "top",
-                   panel.grid.minor = ggplot2::element_blank())
+    ggplot2::labs(x = NULL, title = "Climograma del sitio (Walter-Lieth)",
+                  subtitle = sub, caption = caption) +
+    ggplot2::theme_minimal(base_family = font, base_size = 10) +
+    ggplot2::theme(
+      legend.position = "top", legend.justification = "left",
+      plot.title = ggplot2::element_text(face = "bold"),
+      plot.subtitle = ggplot2::element_text(colour = "grey25", lineheight = 1.15),
+      plot.caption = ggplot2::element_text(colour = "grey40", size = 7.5, hjust = 0),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major.x = ggplot2::element_blank(),
+      axis.title.y.left = ggplot2::element_text(colour = "#B03A2E"),
+      axis.title.y.right = ggplot2::element_text(colour = "#2C5D8A")
+    )
+}
+
+# NASA POWER averages a ~55 km cell: on the coast or in steep valleys it can
+# mix desert, sea and Andean slopes
+saywa_climate_warning <- function(celda, altitud) {
+  !is.null(celda) && is.finite(celda) && is.finite(altitud) &&
+    abs(celda - altitud) > 400
+}
+
+#' Clasificación climática de Köppen-Geiger
+#'
+#' Clasifica el clima mensual de `saywa_site()$clima` con los criterios de
+#' Peel, Finlayson y McMahon (2007). Sirve para la descripción del área
+#' de estudio; el resultado es tan bueno como los datos de entrada.
+#'
+#' @param clima data.frame con `tmed` (°C) y `pp` (mm/mes), de enero a diciembre.
+#' @param lat Latitud, para saber qué meses son verano (por defecto sur).
+#'
+#' @return Lista con `codigo` (por ejemplo `"BWh"`) y `nombre`.
+#' @export
+saywa_koppen <- function(clima, lat = -10) {
+
+  t <- clima$tmed
+  p <- clima$pp
+  stopifnot(length(t) == 12, length(p) == 12)
+  if(is.null(lat) || !is.finite(lat)) lat <- -10
+
+  mat <- mean(t); map <- sum(p)
+  thot <- max(t); tcold <- min(t)
+  # summer = the warmer half of the year (Oct-Mar in the south)
+  verano <- if(lat < 0) c(10:12, 1:3) else 4:9
+  invierno <- setdiff(1:12, verano)
+  ps <- p[verano]; pw <- p[invierno]
+
+  pth <- if(sum(pw) >= 0.7 * map) 2 * mat else
+    if(sum(ps) >= 0.7 * map) 2 * mat + 28 else 2 * mat + 14
+
+  tercera <- function() {
+    if(thot >= 22) "a" else if(sum(t >= 10) >= 4) "b" else "c"
+  }
+  estacion <- function() {
+    if(min(ps) < 40 && min(ps) < max(pw) / 3) "s"
+    else if(min(pw) < max(ps) / 10) "w" else "f"
+  }
+
+  codigo <- if(thot < 10) {
+    if(thot > 0) "ET" else "EF"
+  } else if(map < 10 * pth) {
+    paste0("B", if(map < 5 * pth) "W" else "S", if(mat >= 18) "h" else "k")
+  } else if(tcold >= 18) {
+    if(min(p) >= 60) "Af" else if(min(p) >= 100 - map / 25) "Am" else "Aw"
+  } else if(tcold > 0) {
+    paste0("C", estacion(), tercera())
+  } else {
+    paste0("D", estacion(), if(tcold < -38) "d" else tercera())
+  }
+
+  nombres <- c(
+    Af = "tropical h\u00famedo", Am = "tropical monz\u00f3nico", Aw = "tropical de sabana",
+    BWh = "des\u00e9rtico c\u00e1lido", BWk = "des\u00e9rtico fr\u00edo",
+    BSh = "semi\u00e1rido c\u00e1lido", BSk = "semi\u00e1rido fr\u00edo",
+    ET = "de tundra (alta monta\u00f1a)", EF = "de hielo perpetuo")
+  grupo <- c(C = "templado", D = "continental")
+  est <- c(s = "con verano seco", w = "con invierno seco", f = "sin estaci\u00f3n seca")
+  ter <- c(a = "y verano c\u00e1lido", b = "y verano templado", c = "y verano fresco",
+           d = "e invierno muy fr\u00edo")
+
+  nombre <- if(codigo %in% names(nombres)) nombres[[codigo]] else {
+    l <- strsplit(codigo, "")[[1]]
+    paste(grupo[[l[1]]], est[[l[2]]], ter[[l[3]]])
+  }
+  list(codigo = codigo, nombre = unname(nombre))
 }

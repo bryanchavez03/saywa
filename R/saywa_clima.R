@@ -121,67 +121,189 @@ print.saywa_clima <- function(x, ...) {
   invisible(x)
 }
 
-#' Gráfico del clima de la campaña
+#' Gráfico del clima de la campaña (figura para tesis)
 #'
-#' Temperatura diaria (rango y media), lluvia diaria y grados-día
-#' acumulados desde la siembra, listo para la tesis.
+#' Figura de varios paneles con el formato de un artículo científico,
+#' pensada para el ancho de una página A4 (16 cm):
+#' (a) temperatura diaria (rango, media y temperatura base),
+#' (b) precipitación y evapotranspiración de referencia (ET0) diarias,
+#' (c) balance hídrico acumulado (lluvia frente a ET0; el área naranja es el
+#' déficit que tuvo que cubrir el riego) y
+#' (d) grados-día acumulados. El eje X marca la fecha y los días después de
+#' la siembra (dds).
 #'
 #' @param x Objeto de [saywa_clima()] con campaña (`siembra` indicada).
 #' @param font Fuente.
-#' @return Un objeto ggplot (cowplot).
+#' @param resumen Lógico. Línea con el resumen de la campaña arriba de la
+#'   figura (`TRUE`). Usa `FALSE` si el título va en el texto de la tesis.
+#' @return Un objeto ggplot (cowplot). Guárdalo a 16 x 20 cm, por ejemplo
+#'   `ggplot2::ggsave("clima.png", p, width = 16, height = 20, units = "cm", dpi = 600)`.
 #' @export
-saywa_clima_plot <- function(x, font = "sans") {
+saywa_clima_plot <- function(x, font = "sans", resumen = TRUE) {
 
   if(is.null(x$campania)) stop("Indica la fecha de siembra en saywa_clima().", call. = FALSE)
   d <- x$campania
   font <- saywa_font(font)
+  tbase <- x$tbase
+  n <- nrow(d)
+  siembra <- min(d$fecha)
+  hay_et0 <- "et0" %in% names(d) && any(is.finite(d$et0))
+  if(hay_et0) d$et0_acum <- cumsum(ifelse(is.na(d$et0), 0, d$et0))
 
-  tema <- ggplot2::theme_minimal(base_family = font, base_size = 11) +
-    ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
-                   panel.grid.major.x = ggplot2::element_blank(),
-                   axis.title = ggplot2::element_text(size = 9.5, color = "#3A434C"),
-                   axis.text = ggplot2::element_text(color = "#5B6670"),
-                   plot.title = ggplot2::element_text(face = "bold", size = 11,
-                                                      color = "#1E2328"),
-                   plot.margin = ggplot2::margin(4, 10, 4, 6))
-  xs <- ggplot2::scale_x_date(labels = function(v) ifelse(is.na(v), "", paste(format(v, "%d"), MESES_ES[as.integer(format(v, "%m"))])), expand = ggplot2::expansion(0.01))
+  col_max <- "#B2182B"; col_min <- "#2166AC"; col_med <- "#1A1A1A"
+  col_p <- "#3C78B4"; col_et <- "#E08214"; col_gdd <- "#1B7837"
 
-  p1 <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha)) +
-    ggplot2::geom_ribbon(ggplot2::aes(ymin = .data$tmin, ymax = .data$tmax),
-                         fill = "#F4B183", alpha = 0.45) +
-    ggplot2::geom_line(ggplot2::aes(y = .data$tmax), color = "#C0392B", linewidth = 0.35) +
-    ggplot2::geom_line(ggplot2::aes(y = .data$tmin), color = "#2E6DA4", linewidth = 0.35) +
-    ggplot2::geom_line(ggplot2::aes(y = .data$tmed), color = "#7B3F00", linewidth = 0.8) +
-    ggplot2::labs(x = NULL, y = "Temperatura (\u00b0C)",
-                  title = "Temperatura diaria: m\u00e1xima, media y m\u00ednima") +
-    xs + tema + ggplot2::theme(axis.text.x = ggplot2::element_blank())
+  # journal style: white panel, axis lines, light horizontal grid, black text
+  tema <- ggplot2::theme_classic(base_family = font, base_size = 9) +
+    ggplot2::theme(
+      axis.line = ggplot2::element_line(colour = "grey25", linewidth = 0.35),
+      axis.ticks = ggplot2::element_line(colour = "grey25", linewidth = 0.3),
+      axis.text = ggplot2::element_text(colour = "black", size = 7.5),
+      axis.title.y = ggplot2::element_text(colour = "black", size = 8.5,
+                                           margin = ggplot2::margin(r = 4)),
+      panel.grid.major.y = ggplot2::element_line(colour = "grey90", linewidth = 0.25),
+      legend.justification = c(0, 1),
+      legend.direction = "horizontal",
+      legend.background = ggplot2::element_rect(fill = grDevices::adjustcolor("white", 0.85), colour = NA),
+      legend.key.width = ggplot2::unit(0.5, "cm"),
+      legend.key.height = ggplot2::unit(0.25, "cm"),
+      legend.text = ggplot2::element_text(size = 7),
+      legend.title = ggplot2::element_blank(),
+      legend.margin = ggplot2::margin(1, 3, 1, 3),
+      legend.box = "horizontal",
+      legend.box.just = "top",
+      plot.tag = ggplot2::element_text(face = "bold", size = 10),
+      plot.tag.position = c(0.005, 0.99),
+      plot.margin = ggplot2::margin(6, 8, 2, 4)
+    ) +
+    # legend inside the panel, top left (the syntax changed in ggplot2 3.5)
+    if(utils::packageVersion("ggplot2") >= "3.5.0") {
+      ggplot2::theme(legend.position = "inside", legend.position.inside = c(0.005, 1))
+    } else {
+      ggplot2::theme(legend.position = c(0.005, 1))
+    }
 
-  p2 <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha, y = .data$lluvia)) +
-    ggplot2::geom_col(fill = "#4A90C8", width = 0.8) +
-    ggplot2::labs(x = NULL, y = "Lluvia (mm/d\u00eda)",
-                  title = sprintf("Lluvia diaria (total %.0f mm)", max(d$lluvia_acum))) +
-    xs + tema + ggplot2::theme(axis.text.x = ggplot2::element_blank())
+  # x axis from sowing: date and days after sowing (dds)
+  paso <- if(n <= 75) 10 else if(n <= 150) 15 else 30
+  cortes <- siembra + seq(0, n, by = paso)
+  etiqueta <- function(v) {
+    ifelse(is.na(v), "", paste0(format(v, "%d"), " ", MESES_ES[as.integer(format(v, "%m"))],
+                                "\n", as.numeric(v - siembra), " dds"))
+  }
+  rango <- range(d$fecha)
+  xs <- function(con_texto) ggplot2::scale_x_date(
+    breaks = cortes, labels = if(con_texto) etiqueta else NULL,
+    limits = rango + c(-1, 1), expand = ggplot2::expansion(0))
+  sin_x <- ggplot2::theme(axis.text.x = ggplot2::element_blank())
 
-  p3 <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha, y = .data$gdd_acum)) +
-    ggplot2::geom_area(fill = "#59A14F", alpha = 0.18) +
-    ggplot2::geom_line(color = "#2E7D32", linewidth = 0.9) +
-    ggplot2::labs(x = NULL, y = "Grados-d\u00eda (\u00b0C\u00b7d)",
-                  title = sprintf("Grados-d\u00eda acumulados (base %g \u00b0C): %.0f",
-                                  x$tbase, max(d$gdd_acum))) +
-    xs + tema
+  lineas <- c("M\u00e1xima" = col_max, "Media" = col_med, "M\u00ednima" = col_min)
 
-  cap <- sprintf(paste0("Fuente: Open-Meteo (ERA5 y modelos de pron\u00f3stico), %.4f, %.4f",
-                        "%s. Siembra: %s. Elaborado con saywa"),
+  # (a) temperature ---------------------------------------------------------
+  temp <- rbind(data.frame(fecha = d$fecha, v = d$tmax, s = "M\u00e1xima"),
+                data.frame(fecha = d$fecha, v = d$tmed, s = "Media"),
+                data.frame(fecha = d$fecha, v = d$tmin, s = "M\u00ednima"))
+  temp$s <- factor(temp$s, levels = names(lineas))
+  ylim_t <- range(c(d$tmin, d$tmax, tbase), na.rm = TRUE)
+  ylim_t <- c(floor(ylim_t[1] - 1), ceiling(ylim_t[2] + (diff(ylim_t) * 0.25)))
+
+  pa <- ggplot2::ggplot() +
+    ggplot2::geom_ribbon(data = d, ggplot2::aes(x = .data$fecha, ymin = .data$tmin, ymax = .data$tmax),
+                         fill = "grey80", alpha = 0.45) +
+    ggplot2::geom_hline(yintercept = tbase, linetype = "22", colour = "grey35", linewidth = 0.35) +
+    ggplot2::annotate("text", x = rango[2], y = tbase, label = sprintf("Tb = %g \u00b0C", tbase),
+                      hjust = 1, vjust = -0.5, size = 2.5, colour = "grey30", family = font) +
+    ggplot2::geom_line(data = temp, ggplot2::aes(x = .data$fecha, y = .data$v, colour = .data$s,
+                                                 linewidth = .data$s)) +
+    ggplot2::scale_colour_manual(values = lineas) +
+    ggplot2::scale_linewidth_manual(values = c(0.4, 0.75, 0.4), guide = "none") +
+    ggplot2::scale_y_continuous(limits = ylim_t, breaks = scales_pretty(ylim_t),
+                                expand = ggplot2::expansion(0)) +
+    ggplot2::labs(x = NULL, y = "Temperatura (\u00b0C)", tag = "(a)") +
+    xs(FALSE) + tema + sin_x
+
+  # (b) rain and ET0 ----------------------------------------------------------
+  top_b <- max(c(d$lluvia, if(hay_et0) d$et0), 1, na.rm = TRUE) * 1.25
+  pb <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha)) +
+    ggplot2::geom_col(ggplot2::aes(y = .data$lluvia, fill = "Precipitaci\u00f3n"), width = 0.75) +
+    {if(hay_et0) ggplot2::geom_line(ggplot2::aes(y = .data$et0, colour = "ET0 (FAO-56)"), linewidth = 0.5)} +
+    ggplot2::scale_fill_manual(values = c("Precipitaci\u00f3n" = col_p)) +
+    ggplot2::scale_colour_manual(values = c("ET0 (FAO-56)" = col_et)) +
+    ggplot2::scale_y_continuous(limits = c(0, top_b), expand = ggplot2::expansion(0)) +
+    ggplot2::labs(x = NULL, y = "Lluvia y ET0 (mm/d\u00eda)", tag = "(b)") +
+    xs(FALSE) + tema + sin_x +
+    ggplot2::theme(legend.spacing.x = ggplot2::unit(0.2, "cm"))
+
+  # (c) cumulative water balance ---------------------------------------------
+  pc <- if(hay_et0) {
+    bal <- rbind(data.frame(fecha = d$fecha, v = d$lluvia_acum, s = "Precipitaci\u00f3n acumulada"),
+                 data.frame(fecha = d$fecha, v = d$et0_acum, s = "ET0 acumulada"))
+    ggplot2::ggplot() +
+      ggplot2::geom_ribbon(data = d, ggplot2::aes(x = .data$fecha,
+                                                  ymin = pmin(.data$lluvia_acum, .data$et0_acum),
+                                                  ymax = .data$et0_acum),
+                           fill = col_et, alpha = 0.18) +
+      ggplot2::geom_line(data = bal, ggplot2::aes(x = .data$fecha, y = .data$v, colour = .data$s),
+                         linewidth = 0.75) +
+      ggplot2::annotate("text", x = rango[2], y = max(d$et0_acum, d$lluvia_acum) * 0.06,
+                        label = sprintf("D\u00e9ficit = %.0f mm", max(0, max(d$et0_acum) - max(d$lluvia_acum))),
+                        hjust = 1, size = 2.6, colour = "#8C4A0B", family = font) +
+      ggplot2::scale_colour_manual(values = c("Precipitaci\u00f3n acumulada" = col_p, "ET0 acumulada" = col_et),
+                                   breaks = c("Precipitaci\u00f3n acumulada", "ET0 acumulada")) +
+      ggplot2::scale_y_continuous(limits = c(0, max(d$et0_acum, d$lluvia_acum) * 1.18),
+                                  expand = ggplot2::expansion(0)) +
+      ggplot2::labs(x = NULL, y = "Acumulado (mm)", tag = "(c)") +
+      xs(FALSE) + tema + sin_x
+  }
+
+  # (d) growing degree days ---------------------------------------------------
+  pd <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha, y = .data$gdd_acum)) +
+    ggplot2::geom_area(fill = col_gdd, alpha = 0.10) +
+    ggplot2::geom_line(colour = col_gdd, linewidth = 0.8) +
+    ggplot2::annotate("text", x = rango[1] + 1, y = max(d$gdd_acum) * 1.08, hjust = 0,
+                      label = sprintf("Base %g \u00b0C: %.0f \u00b0C d al %s", tbase, max(d$gdd_acum),
+                                      format(rango[2], "%d/%m/%Y")),
+                      size = 2.6, family = font) +
+    ggplot2::scale_y_continuous(limits = c(0, max(d$gdd_acum, 1) * 1.18),
+                                expand = ggplot2::expansion(0)) +
+    ggplot2::labs(x = NULL, y = "Grados-d\u00eda (\u00b0C d)",
+                  tag = if(hay_et0) "(d)" else "(c)") +
+    xs(TRUE) + tema
+
+  paneles <- Filter(Negate(is.null), list(pa, pb, pc, pd))
+  alturas <- if(hay_et0) c(1.15, 0.8, 0.9, 1.05) else c(1.15, 0.9, 1.05)
+  g <- cowplot::plot_grid(plotlist = paneles, ncol = 1, align = "v", axis = "lr",
+                          rel_heights = alturas)
+
+  cap <- sprintf(paste0("Fuente: Open-Meteo (rean\u00e1lisis ERA5 y pron\u00f3stico), %.4f\u00b0, %.4f\u00b0",
+                        "%s \u00b7 Elaborado con saywa"),
                  x$lugar[1], x$lugar[2],
-                 if(!is.null(x$elevacion)) sprintf(", %.0f m s. n. m.", x$elevacion) else "",
-                 format(min(d$fecha), "%d/%m/%Y"))
+                 if(!is.null(x$elevacion)) sprintf(", %.0f m s.n.m.", x$elevacion) else "")
+  piezas <- list(g, cowplot::ggdraw() +
+                   cowplot::draw_label(cap, x = 0.01, hjust = 0, size = 6.5,
+                                       fontfamily = font, colour = "grey35"))
+  altos <- c(1, 0.035)
 
-  g <- cowplot::plot_grid(p1, p2, p3, ncol = 1, align = "v", axis = "lr",
-                          rel_heights = c(1.15, 0.9, 1))
-  cowplot::plot_grid(g, cowplot::ggdraw() +
-                       cowplot::draw_label(cap, x = 0.01, hjust = 0, size = 8,
-                                           fontfamily = font, colour = "#8A949E"),
-                     ncol = 1, rel_heights = c(1, 0.05))
+  if(isTRUE(resumen)) {
+    txt <- sprintf(paste0("Campa\u00f1a %s \u2013 %s (%d d\u00edas) \u00b7 T media %.1f \u00b0C \u00b7 ",
+                          "Lluvia %.0f mm%s \u00b7 %.0f \u00b0C d (Tb %g \u00b0C)"),
+                   format(rango[1], "%d/%m/%Y"), format(rango[2], "%d/%m/%Y"), n,
+                   mean(d$tmed, na.rm = TRUE), max(d$lluvia_acum),
+                   if(hay_et0) sprintf(" \u00b7 ET0 %.0f mm", max(d$et0_acum)) else "",
+                   max(d$gdd_acum), tbase)
+    piezas <- c(list(cowplot::ggdraw() +
+                       cowplot::draw_label(txt, x = 0.01, hjust = 0, size = 7.5, fontface = "bold",
+                                           fontfamily = font, colour = "black")), piezas)
+    altos <- c(0.035, altos)
+  }
+
+  cowplot::plot_grid(plotlist = piezas, ncol = 1, rel_heights = altos) +
+    ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+}
+
+# a few round breaks inside a range
+scales_pretty <- function(r) {
+  b <- pretty(r, n = 5)
+  b[b >= r[1] & b <= r[2]]
 }
 
 # helpers -------------------------------------------------------------------

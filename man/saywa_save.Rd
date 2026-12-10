@@ -9,7 +9,7 @@ saywa_save(plot, file, paper = c("A3", "A4"), dpi = 300)
 \arguments{
 \item{plot}{Lámina devuelta por \code{saywa_map()}.}
 
-\item{file}{Ruta del archivo; la extensión (\code{.png} o \code{.pdf}) decide el formato.}
+\item{file}{Ruta del archivo; la extensión (\code{.png}, \code{.pdf} o \code{.svg}) decide el formato. En SVG la lámina es vectorial y editable (Inkscape, Illustrator, PowerPoint).}
 
 \item{paper}{\code{"A3"} o \code{"A4"}.}
 

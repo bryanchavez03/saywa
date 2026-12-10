@@ -158,8 +158,11 @@ saywa_map <- function(georef,
   in_dep <- limits$departamento == place$departamento
   in_prov <- in_dep & limits$provincia == place$provincia
 
-  country <- dissolve(limits, "departamento")
-  department <- dissolve(limits[in_dep, ], "provincia")
+  # dissolving all of Peru takes many seconds: done once per R session
+  country <- saywa_memo(c("pais", nrow(limits), round(sum(sf::st_bbox(limits)), 4)),
+                        dissolve(limits, "departamento"))
+  department <- saywa_memo(c("dep", place$departamento, sum(in_dep)),
+                           dissolve(limits[in_dep, ], "provincia"))
   province <- limits[in_prov, ]
   district <- limits[in_prov & limits$distrito == place$distrito, ]
 
@@ -481,7 +484,7 @@ saywa_map <- function(georef,
                                            type = "closed"))
   }
 
-  cowplot::ggdraw() +
+  sheet_plot <- cowplot::ggdraw() +
     ggplot2::annotate("rect", xmin = 0.004, xmax = 0.996, ymin = 0.006,
                       ymax = 0.994, fill = NA, color = "grey15",
                       linewidth = 1.1) +
@@ -500,6 +503,28 @@ saywa_map <- function(georef,
     arrow(c(0.645, 0.607), c(0.440, 0.470)) +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white",
                                                            color = NA))
+
+  # everything needed to edit the sheet afterwards: the panels as separate
+  # ggplots (change titles, colours, themes and rebuild) and the layers as sf
+  # objects (open them in QGIS or ArcGIS with saywa_layers())
+  attr(sheet_plot, "saywa_panels") <- list(
+    principal = p_main, leyenda = p_legend, peru = p_country,
+    departamento = p_department, provincia = p_province, croquis = p_layout,
+    cajetin = p_cajetin
+  )
+  attr(sheet_plot, "saywa_layers") <- Filter(Negate(is.null), list(
+    peru = country,
+    departamento = department,
+    provincia = province,
+    distrito = district,
+    rios = layers$rios,
+    vias = roads,
+    parcelas = georef,
+    area_estudio = sf::st_sf(nombre = "\u00c1rea de estudio", geometry = site)
+  ))
+  attr(sheet_plot, "saywa_frames") <- frames
+
+  sheet_plot
 }
 
 # helpers -----------------------------------------------------------------------
@@ -877,6 +902,17 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     ggplot2::theme_void()
 }
 
+# in-memory cache: heavy results that do not change during an R session
+saywa_mem <- new.env(parent = emptyenv())
+
+saywa_memo <- function(key, expr) {
+  key <- paste(key, collapse = "|")
+  if(!exists(key, envir = saywa_mem, inherits = FALSE)) {
+    assign(key, expr, envir = saywa_mem)
+  }
+  get(key, envir = saywa_mem, inherits = FALSE)
+}
+
 # online layers -------------------------------------------------------------------
 
 saywa_cache_dir <- function() {
@@ -958,11 +994,18 @@ saywa_osm <- function(district, epsg_utm) {
 
   # the request is made here with curl so each server has a real time limit;
   # osmdata only parses the answer
+  # one time budget for all the servers together: four slow servers used to
+  # keep the app frozen for two minutes
+  budget <- getOption("saywa.osm_budget", 45)
+  start <- Sys.time()
+
   lines <- NULL
   for(url in servers) {
+    left <- budget - as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if(left < 5) break
     lines <- tryCatch({
-      h <- curl::new_handle(timeout = getOption("saywa.overpass_timeout", 30),
-                            connecttimeout = 10, postfields = body)
+      h <- curl::new_handle(timeout = min(getOption("saywa.overpass_timeout", 30), left),
+                            connecttimeout = min(10, left), postfields = body)
       res <- curl::curl_fetch_memory(url, handle = h)
       if(res$status_code != 200) stop("HTTP ", res$status_code)
       doc <- xml2::read_xml(rawToChar(res$content))

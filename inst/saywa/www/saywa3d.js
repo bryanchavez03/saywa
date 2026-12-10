@@ -7,6 +7,7 @@
 (function () {
   var map = null, ready = false, pending = null, markers = [];
   var shownKey = null, curExag = null, curBase = null, origin0 = null;
+  var lastGeo = null, lastLabels = null, moving = false;
 
   var TILES = {
     sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -87,7 +88,11 @@
                    paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
                             'raster-fade-duration': 0 } }]
       },
-      maxPitch: 85, maxZoom: 21, pitch: 0
+      // 75 deg instead of 85: near the horizon MapLibre asked for hundreds of
+      // far tiles (image + relief) at every move, and that was the lag
+      maxPitch: 75, maxZoom: 21, pitch: 0,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      maxTileCacheSize: 400, fadeDuration: 0, refreshExpiredTiles: false
     };
     if (d.bounds) {
       opts.bounds = [[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]];
@@ -99,6 +104,10 @@
 
     map.on('error', function () {});   // missing high-zoom tiles are expected
     map.on('zoom', sizeLabels);
+    // DOM labels are moved one by one on every frame over the relief: hide
+    // them while the camera moves and show them again when it stops
+    map.on('movestart', function () { moving = true; showLabels(false); });
+    map.on('moveend', function () { moving = false; sizeLabels(); });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
@@ -154,13 +163,17 @@
     if (!map || !markers.length || !plotw) return;
     var mpp = 78271.517 * Math.cos(labLat * Math.PI / 180) / Math.pow(2, map.getZoom());
     var px = plotw / mpp;
-    var show = px >= 24;
+    var show = px >= 24 && !moving;
     var fs = Math.max(9, Math.min(15, px * 0.34));
     markers.forEach(function (m) {
       var el = m.getElement();
       el.style.display = show ? '' : 'none';
       el.style.fontSize = fs + 'px';
     });
+  }
+
+  function showLabels(on) {
+    markers.forEach(function (m) { m.getElement().style.display = on ? '' : 'none'; });
   }
 
   function apply(d) {
@@ -178,21 +191,29 @@
     }
     ndviLegend(curBase === 'ndvi');
 
-    map.getSource('plots').setData(d.geojson ? JSON.parse(d.geojson) : EMPTY);
+    var geo = d.geojson || '';
+    if (geo !== lastGeo) {
+      lastGeo = geo;
+      map.getSource('plots').setData(geo ? JSON.parse(geo) : EMPTY);
+    }
     map.setLayoutProperty('plots-flat', 'visibility', d.var ? 'none' : 'visible');
     map.setLayoutProperty('plots-3d', 'visibility', d.var ? 'visible' : 'none');
     map.getSource('origin').setData({ type: 'Feature', properties: {},
       geometry: { type: 'Point', coordinates: d.origin } });
 
-    markers.forEach(function (m) { m.remove(); });
-    markers = [];
-    (d.labels || []).forEach(function (txt, i) {
-      var el = document.createElement('div');
-      el.className = 'saywa-3d-label';
-      el.textContent = txt;
-      markers.push(new maplibregl.Marker({ element: el })
-        .setLngLat([d.lng[i], d.lat[i]]).addTo(map));
-    });
+    var labKey = JSON.stringify([d.labels || [], d.lng || [], d.lat || []]);
+    if (labKey !== lastLabels) {
+      lastLabels = labKey;
+      markers.forEach(function (m) { m.remove(); });
+      markers = [];
+      (d.labels || []).forEach(function (txt, i) {
+        var el = document.createElement('div');
+        el.className = 'saywa-3d-label';
+        el.textContent = txt;
+        markers.push(new maplibregl.Marker({ element: el })
+          .setLngLat([d.lng[i], d.lat[i]]).addTo(map));
+      });
+    }
     plotw = d.plotw || null;
     labLat = d.origin[1];
     sizeLabels();
@@ -200,21 +221,36 @@
     // follow the experiment when it moves or its size changes
     if (d.key !== shownKey) {
       shownKey = d.key;
-      if (d.bounds) {
+      var far = km(d.origin, map.getCenter().toArray()) > 2;
+      var pitch = map.getPitch(), bearing = map.getBearing();
+      if (far) {
+        // jump flat (the camera height is right when looking down), let the
+        // new tiles load, then tilt again
+        map.jumpTo({ pitch: 0, bearing: 0 });
+        if (d.bounds) {
+          map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
+                        { padding: 90, maxZoom: 20, animate: false });
+        } else {
+          map.jumpTo({ center: d.origin, zoom: 17 });
+        }
+        origin0 = d.origin;
+        map.once('idle', function () {
+          map.easeTo({ pitch: pitch || 62, bearing: pitch ? bearing : -25, duration: 1500 });
+        });
+      } else if (d.bounds) {
         map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
-                      { padding: 90, maxZoom: 20, pitch: map.getPitch(),
-                        bearing: map.getBearing(), duration: 1200 });
+                      { padding: 90, maxZoom: 20, pitch: pitch,
+                        bearing: bearing, duration: 800 });
       } else {
-        map.easeTo({ center: d.origin, duration: 1200 });
+        map.easeTo({ center: d.origin, duration: 800 });
       }
     }
   }
 
   function update() {
     if (!pending || !visible()) return;
-    // a far jump (another region) builds the map again: flying hundreds of
-    // kilometres over the Andes leaves the camera at a wrong height
-    if (!map || km(pending.origin, origin0) > 30) {
+    // the map is built once; moving to another region is a jump (see apply)
+    if (!map) {
       create(pending);
     } else {
       map.resize();
@@ -227,6 +263,22 @@
     if (!map) return;
     if (mode === 'top') map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
     else map.easeTo({ pitch: 62, bearing: -25, duration: 900 });
+  };
+
+  // PNG of the current 3D view (thesis figures): the canvas is read right
+  // after a frame is drawn, so it is not blank
+  window.saywa3dPhoto = function () {
+    if (!map || !ready) return;
+    map.once('render', function () {
+      var url;
+      try { url = map.getCanvas().toDataURL('image/png'); }
+      catch (e) { console.warn('saywa: no se pudo capturar la vista 3D', e); return; }
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'saywa_vista3d.png';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    map.triggerRepaint();
   };
 
   // Enter in the search box or the coordinates box runs the search

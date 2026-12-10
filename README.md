@@ -32,7 +32,8 @@ saywa::saywa()
 4. **Lámina**: mapa de ubicación A3 (Perú, departamento, provincia, distrito con ríos
    y vías, croquis, cajetín y QR).
 5. **Descarga**: KML, GPX, Shapefile, GeoJSON, tabla de replanteo (Excel) y lámina
-   PNG/PDF en A3 o A4.
+   PNG/PDF en A3 o A4. Para editar la lámina: **SVG editable** (Inkscape, Illustrator,
+   PowerPoint) y **capas en GeoPackage** para terminarla en QGIS o ArcGIS.
 
 ## Desde R
 
@@ -46,6 +47,9 @@ saywa_export(georef, "ensayo", format = "kml")   # Google Earth
 saywa_stakeout(georef)                          # tabla de replanteo
 mapa <- saywa_map(georef, author = "Nombre", institution = "UNTRM")
 saywa_save(mapa, "lamina.pdf", paper = "A3")
+saywa_save(mapa, "lamina.svg")                  # editable: Inkscape, Illustrator
+saywa_layers(mapa, "lamina_capas.gpkg")         # todas las capas para QGIS
+attr(mapa, "saywa_panels")$principal            # cada panel es un ggplot editable
 
 saywa_site(georef)                              # altitud y clima (NASA POWER)
 ```

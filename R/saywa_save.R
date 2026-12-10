@@ -9,7 +9,12 @@
 #' necesita XQuartz), el dispositivo Quartz del sistema.
 #'
 #' @param plot Lámina devuelta por `saywa_map()`.
-#' @param file Ruta del archivo; la extensión (`.png` o `.pdf`) decide el formato.
+#' En SVG (y en PDF A3) la lámina es vectorial y los textos siguen siendo
+#' texto: se abre en Inkscape (gratis), Illustrator, CorelDRAW o PowerPoint
+#' (Insertar > Imagen > "Convertir en forma") para mover recuadros, cambiar
+#' textos, colores o agregar logos.
+#'
+#' @param file Ruta del archivo; la extensión (`.png`, `.pdf` o `.svg`) decide el formato.
 #' @param paper `"A3"` o `"A4"`.
 #' @param dpi Resolución del PNG.
 #'
@@ -19,7 +24,7 @@ saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
 
   paper <- match.arg(paper)
   ext <- tolower(tools::file_ext(file))
-  if(!ext %in% c("png", "pdf")) stop("Usa un archivo .png o .pdf.", call. = FALSE)
+  if(!ext %in% c("png", "pdf", "svg")) stop("Usa un archivo .png, .pdf o .svg.", call. = FALSE)
 
   a3 <- c(42, 29.7)
   a4 <- c(29.7, 21)
@@ -29,6 +34,17 @@ saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
     ggplot2::ggsave(file, plot, width = a3[1], height = a3[2], units = "cm",
                     dpi = if(paper == "A3") dpi else round(dpi * a4[1] / a3[1]),
                     device = "png", bg = "white")
+    return(invisible(file))
+  }
+
+  if(ext == "svg") {
+    if(!requireNamespace("svglite", quietly = TRUE)) {
+      stop("Instala 'svglite' para la l\u00e1mina editable: install.packages(\"svglite\")",
+           call. = FALSE)
+    }
+    # always drawn at A3: the sheet was laid out for that size
+    ggplot2::ggsave(file, plot, width = a3[1], height = a3[2], units = "cm",
+                    device = svglite::svglite, bg = "white")
     return(invisible(file))
   }
 

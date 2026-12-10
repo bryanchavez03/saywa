@@ -5,11 +5,62 @@
 library(shiny)
 library(saywa)
 
+# background process for the map sheet --------------------------------------
+
+use_mirai <- requireNamespace("mirai", quietly = TRUE)
+has_task_button <- utils::packageVersion("bslib") >= "0.7.0"
+sheet_timeout <- getOption("saywa.sheet_timeout", 180)   # seconds
+
+if(use_mirai) {
+  mirai::daemons(1)                      # one worker is enough on shinyapps.io
+  shiny::onStop(function() mirai::daemons(0))
+}
+
+# builds the sheet and a light preview; runs inside the worker, so it only
+# uses saywa:: and returns plain values (plot, preview file, warnings)
+saywa_build_sheet <- function(args) {
+  # The worker is a plain R process: when ggplot/cowplot measure text with no
+  # device open, R opens its default pdf() device, which only knows PostScript
+  # fonts and warns "font family 'Arial' not found in PostScript font
+  # database". A png device knows the system fonts (Arial) and measures right.
+  old_device <- options(device = function(...) grDevices::png(tempfile(fileext = ".png"), ...))
+  grDevices::png(tempfile(fileext = ".png"), width = 42, height = 29.7, units = "cm", res = 72)
+  measuring <- grDevices::dev.cur()
+  on.exit({
+    if(measuring %in% grDevices::dev.list()) grDevices::dev.off(measuring)
+    options(old_device)
+  }, add = TRUE)
+
+  # anything else of this kind is only about text metrics, not the map
+  font_warning <- function(w) grepl("PostScript font database", conditionMessage(w))
+
+  warnings <- character(0)
+  plot <- withCallingHandlers(
+    if(identical(args$tipo, "ndvi")) {
+      x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes)
+      do.call(saywa::saywa_ndvi_map, c(list(x), args$common))
+    } else {
+      do.call(saywa::saywa_map, c(args$map, args$common))
+    },
+    warning = function(w) {
+      if(!font_warning(w)) warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  preview <- tempfile(fileext = ".png")
+  withCallingHandlers(
+    ggplot2::ggsave(preview, plot, width = 42, height = 29.7, units = "cm",
+                    dpi = 72, bg = "white"),
+    warning = function(w) if(font_warning(w)) invokeRestart("muffleWarning"))
+  list(plot = plot, preview = preview, warnings = warnings, tipo = args$tipo)
+}
+# only base R and saywa inside: the worker does not need this file's objects
+environment(saywa_build_sheet) <- globalenv()
+
 function(input, output, session) {
 
   # first zoom where a plot of `lado` metres is ~30 px wide on screen
   label_zoom <- function(lado) {
-    m_px <- function(z) 156543 * cos(input$lat * pi / 180) / 2^z
+    m_px <- function(z) 156543 * cos(isolate(input$lat) * pi / 180) / 2^z
     z <- which(lado / m_px(0:22) >= 30)
     if(length(z)) max(min(z) - 1, 15) else 22
   }
@@ -214,10 +265,15 @@ function(input, output, session) {
                 calle = input$calle)
   })
 
+  # typing a coordinate or moving the angle redrew the 2D and 3D maps on every
+  # keystroke and froze Terreno: wait until the value stops changing
+  pos <- debounce(reactive(list(lon = input$lon, lat = input$lat,
+                                angulo = input$angulo)), 500)
+
   georef <- reactive({
-    req(input$lon, input$lat, abs(input$lat) <= 90, abs(input$lon) <= 180)
-    saywa_georef(plots(), lon = input$lon, lat = input$lat,
-                 angulo = input$angulo)
+    p <- pos()
+    req(is.numeric(p$lon), is.numeric(p$lat), abs(p$lat) <= 90, abs(p$lon) <= 180)
+    saywa_georef(plots(), lon = p$lon, lat = p$lat, angulo = p$angulo)
   })
 
   # treatment colors ---------------------------------------------------------------
@@ -285,7 +341,7 @@ function(input, output, session) {
     g <- tryCatch(georef(), error = function(e) NULL)
     req(g)
     # refit only when the place, the size or the number of plots change
-    key <- paste(input$lat, input$lon, input$ancho, input$largo, input$calle, nrow(g))
+    key <- paste(isolate(input$lat), isolate(input$lon), input$ancho, input$largo, input$calle, nrow(g))
     req(!identical(key, isolate(last_fit())))
     last_fit(key)
     bb <- as.numeric(sf::st_bbox(g))
@@ -379,7 +435,7 @@ function(input, output, session) {
                            color = "#ffffff", weight = 1.2, opacity = 0.85,
                            options = leaflet::pathOptions(className = "saywa-plot-line",
                                                           interactive = FALSE)) |>
-      leaflet::addCircleMarkers(lng = input$lon, lat = input$lat, radius = 5,
+      leaflet::addCircleMarkers(lng = isolate(pos())$lon, lat = isolate(pos())$lat, radius = 5,
                                 color = "white", fillColor = "#C0392B",
                                 fillOpacity = 1, weight = 2, group = "plots")
 
@@ -405,11 +461,12 @@ function(input, output, session) {
   })
 
   observe({
-    req(is.numeric(input$lat), is.numeric(input$lon),
-        abs(input$lat) <= 90, abs(input$lon) <= 180)
-    origin <- c(input$lon, input$lat)
+    p <- pos()
+    req(is.numeric(p$lat), is.numeric(p$lon),
+        abs(p$lat) <= 90, abs(p$lon) <= 180)
+    origin <- c(p$lon, p$lat)
     msg <- list(origin = origin, exag = input$exag3d, base = input$base_map,
-                key = paste(round(input$lon, 5), round(input$lat, 5)),
+                key = paste(round(p$lon, 5), round(p$lat, 5)),
                 labels = character(0), var = "")
 
     # before a fieldbook is loaded the map still shows the place, so the
@@ -488,8 +545,23 @@ function(input, output, session) {
           tags$td(sprintf("%.1f \u00b0C (%.1f a %.1f)", mean(cl$tmed), min(cl$tmin), max(cl$tmax)))),
         if(!is.null(cl)) tags$tr(
           tags$th(span(class = "lang-es", "Precipitaci\u00f3n anual"), span(class = "lang-en", "Annual rainfall")),
-          tags$td(paste(format(sum(cl$pp), big.mark = ","), "mm")))
+          tags$td(paste(format(sum(cl$pp), big.mark = ","), "mm"))),
+        if(!is.null(cl)) {
+          kg <- tryCatch(saywa::saywa_koppen(cl, lat = s$lat), error = function(e) NULL)
+          if(!is.null(kg)) tags$tr(
+            tags$th(span(class = "lang-es", "Clima (K\u00f6ppen)"), span(class = "lang-en", "Climate (K\u00f6ppen)")),
+            tags$td(paste0(kg$codigo, ", ", kg$nombre)))
+        },
+        if(!is.null(cl)) tags$tr(
+          tags$th(span(class = "lang-es", "Meses secos (P < 2T)"), span(class = "lang-en", "Dry months (P < 2T)")),
+          tags$td(sum(cl$pp < 2 * cl$tmed)))
       ),
+      if(!is.null(cl) && saywa:::saywa_climate_warning(attr(cl, "altitud_celda"), s$altitud))
+        div(class = "alert alert-warning py-1 px-2 mt-2 small",
+            sprintf(paste("NASA POWER promedia una celda de ~55 km con altitud media de %s m y el ensayo",
+                          "est\u00e1 a %s m: en la costa o en valles puede sobrestimar la lluvia.",
+                          "Para la tesis, contrasta con una estaci\u00f3n SENAMHI cercana."),
+                    round(attr(cl, "altitud_celda")), s$altitud)),
       if(is.null(cl)) tags$small("NASA POWER no respondi\u00f3; intenta de nuevo.")
     )
   })
@@ -497,7 +569,7 @@ function(input, output, session) {
   output$site_plot <- renderPlot({
     s <- site()
     req(s$clima)
-    saywa::saywa_climate_plot(s$clima)
+    saywa::saywa_climate_plot(s$clima, font = input$font, altitud = s$altitud)
   }, res = 96)
 
   # clima del ensayo (Open-Meteo) ---------------------------------------------------
@@ -552,8 +624,10 @@ function(input, output, session) {
     validate(need(!is.null(x) && !is.null(x$campania) && nrow(x$campania) > 1,
                   "Elige la fecha de siembra y presiona \"Consultar clima\"."))
     f <- tempfile(fileext = ".png")
+    # same size as the download (16 x 20 cm, the text width of an A4 page),
+    # so what is seen is what goes into the thesis
     ggplot2::ggsave(f, saywa::saywa_clima_plot(x, font = input$font),
-                    width = 24, height = 17, units = "cm", dpi = 110, bg = "white")
+                    width = 16, height = 20, units = "cm", dpi = 130, bg = "white")
     list(src = f, contentType = "image/png", alt = "clima de la campa\u00f1a",
          style = "width:100%;height:auto;display:block;")
   }, deleteFile = TRUE)
@@ -563,7 +637,18 @@ function(input, output, session) {
     content = function(file) {
       x <- clima(); req(x, x$campania)
       ggplot2::ggsave(file, saywa::saywa_clima_plot(x, font = input$font),
-                      width = 24, height = 17, units = "cm", dpi = 300, bg = "white")
+                      width = 16, height = 20, units = "cm", dpi = 600, bg = "white")
+    })
+
+  # vector PDF: sharp at any zoom, and editable in Inkscape or Illustrator
+  output$dl_clima_pdf <- downloadHandler(
+    filename = function() paste0(base_name(), "_clima_campania.pdf"),
+    content = function(file) {
+      x <- clima(); req(x, x$campania)
+      p <- saywa::saywa_clima_plot(x, font = input$font)
+      tmp <- tempfile(fileext = ".pdf")
+      saywa:::saywa_pdf_device(tmp, c(16, 20), function() print(p))
+      file.copy(tmp, file, overwrite = TRUE)
     })
 
   output$dl_clima_xlsx <- downloadHandler(
@@ -665,55 +750,87 @@ function(input, output, session) {
     )
   })
 
-  sheet <- eventReactive(input$make, {
+  # The sheet is built in a background R process (mirai), so the app does not
+  # freeze while boundaries, basemap and OpenStreetMap are downloaded, other
+  # users keep working, and a server that never answers is cut at 3 minutes.
+  # Without 'mirai' installed it falls back to the same code in this process.
+  sheet_args <- function() {
+    common <- list(project = input$project, author = input$author,
+                   advisor = input$advisor, institution = input$institution,
+                   style = style())
     if(identical(input$sheet_type, "ndvi")) {
-      return(withProgress(message = "Descargando NDVI de Sentinel-2", value = 0.3, {
-        tryCatch({
-          x <- saywa_ndvi(georef(), radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100)
-          setProgress(0.8, message = "Armando la l\u00e1mina")
-          saywa_ndvi_map(x, project = input$project, author = input$author,
-                         advisor = input$advisor, institution = input$institution,
-                         style = style())
-        }, error = function(e) {
-          if(inherits(e, "shiny.silent.error")) stop(e)
-          validate(need(FALSE, paste("No se pudo generar la l\u00e1mina NDVI:",
-                                     conditionMessage(e))))
-        })
-      }))
+      return(list(tipo = "ndvi", georef = georef(), common = common,
+                  radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100))
     }
-    qr <- switch(input$qr_mode, maps = "maps", url = input$qr_url, none = NULL)
-    withProgress(message = "Generando l\u00e1mina", value = 0.3, {
-      g <- georef()
-      g[[input$col_fill]] <- as.character(g[[input$col_fill]])
-      # warnings (no rivers, no detailed limits...) reach the user as notices
-      tryCatch(
-        withCallingHandlers(
-        saywa_map(
-          g, fill = input$col_fill, label = input$col_label,
-          title = input$title, project = input$project,
-          author = input$author, advisor = input$advisor,
-          institution = input$institution, sheet = input$sheet,
-          date = input$date, qr = qr, fondo = input$fondo,
-          distrito = input$distrito,
-          detalle = input$detalle, capas = input$capas, style = style()
-        ),
-        warning = function(w) {
-          showNotification(conditionMessage(w), type = "warning", duration = 8)
-          invokeRestart("muffleWarning")
-        }
-      ),
-        error = function(e) {
-          if(inherits(e, "shiny.silent.error")) stop(e)   # req()/validate() pass through
-          validate(need(FALSE, paste("No se pudo generar la l\u00e1mina:",
-                                     conditionMessage(e))))
-        }
-      )
+    g <- georef()
+    g[[input$col_fill]] <- as.character(g[[input$col_fill]])
+    list(tipo = "ubicacion", common = common, map = list(
+      georef = g, fill = input$col_fill, label = input$col_label,
+      title = input$title, sheet = input$sheet, date = input$date,
+      qr = switch(input$qr_mode, maps = "maps", url = input$qr_url, none = NULL),
+      fondo = input$fondo, distrito = input$distrito,
+      detalle = input$detalle, capas = input$capas))
+  }
+
+  sheet_task <- ExtendedTask$new(function(args) {
+    if(use_mirai) {
+      mirai::mirai(saywa_build_sheet(args), args = args,
+                   saywa_build_sheet = saywa_build_sheet,
+                   .timeout = sheet_timeout * 1000)
+    } else {
+      promises::promise_resolve(saywa_build_sheet(args))
+    }
+  })
+  if(has_task_button) bslib::bind_task_button(sheet_task, "make")
+
+  observeEvent(input$make, {
+    args <- tryCatch(sheet_args(), error = function(e) NULL)
+    if(is.null(args)) {
+      showNotification("Primero carga el fieldbook y ubica el ensayo en Terreno.",
+                       type = "warning", duration = 6)
+      return()
+    }
+    sheet_task$invoke(args)
+  })
+
+  sheet <- reactive({
+    res <- tryCatch(sheet_task$result(), error = function(e) {
+      if(inherits(e, "shiny.silent.error")) stop(e)
+      msg <- conditionMessage(e)
+      if(grepl("timed out", msg, ignore.case = TRUE)) {
+        msg <- paste("Tardó más de", sheet_timeout / 60, "minutos.",
+                     "Prueba con fondo 'Ninguno' o sin ríos y vías, y vuelve a generar.")
+      }
+      validate(need(FALSE, paste("No se pudo generar la lámina:", msg)))
     })
+    # a mirai error comes back as a value, not as an R error
+    if(inherits(res, "errorValue") || inherits(res, "miraiError")) {
+      validate(need(FALSE, paste("No se pudo generar la lámina:",
+                                 if(inherits(res, "errorValue") && unclass(res) == 5L)
+                                   "el servidor de mapas no respondió a tiempo. Prueba con fondo 'Ninguno'."
+                                 else as.character(res))))
+    }
+    res
+  })
+
+  observeEvent(sheet(), {
+    for(w in unique(sheet()$warnings)) {
+      showNotification(w, type = "warning", duration = 8)
+    }
   })
 
   output$sheet_plot <- renderImage({
-    validate(need(input$make > 0, "Presiona \"Generar l\u00e1mina\"."))
-    sheet_image(sheet(), 42, 29.7, 72, "lamina")
+    validate(need(input$make > 0, "Presiona \"Generar lámina\"."))
+    s <- sheet()
+    f <- tempfile(fileext = ".png")
+    if(!is.null(s$preview) && file.exists(s$preview)) {
+      file.copy(s$preview, f)          # rendered in the background process
+    } else {
+      ggplot2::ggsave(f, s$plot, width = 42, height = 29.7, units = "cm",
+                      dpi = 72, bg = "white")
+    }
+    list(src = f, contentType = "image/png", alt = "lamina",
+         style = "width:100%;height:auto;display:block;")
   }, deleteFile = TRUE)
 
   # descargas -------------------------------------------------------------------------
@@ -766,13 +883,17 @@ function(input, output, session) {
   )
 
   # PNG / PDF in A3 or A4 (A4 is the A3 sheet reduced, like a photocopy)
+  # SVG is always A3 and editable (Inkscape, Illustrator, PowerPoint)
   sheet_file <- function(ext) {
     downloadHandler(
-      filename = function() paste0(base_name(), if(identical(input$sheet_type, "ndvi")) "_lamina_ndvi_" else "_lamina_", input$paper, ".", ext),
+      filename = function() {
+        tipo <- if(identical(sheet()$tipo, "ndvi")) "_lamina_ndvi_" else "_lamina_"
+        paste0(base_name(), tipo, if(ext == "svg") "A3_editable" else input$paper, ".", ext)
+      },
       content = function(file) {
         req(input$make > 0)
         tmp <- tempfile(fileext = paste0(".", ext))
-        saywa::saywa_save(sheet(), tmp, paper = input$paper)
+        saywa::saywa_save(sheet()$plot, tmp, paper = input$paper)
         file.copy(tmp, file, overwrite = TRUE)
       }
     )
@@ -780,4 +901,18 @@ function(input, output, session) {
 
   output$dl_png <- sheet_file("png")
   output$dl_pdf <- sheet_file("pdf")
+  output$dl_svg <- sheet_file("svg")
+
+  # all the layers of the sheet in one GeoPackage, to finish it in QGIS/ArcGIS
+  output$dl_gpkg <- downloadHandler(
+    filename = function() paste0(base_name(), "_lamina_capas.gpkg"),
+    content = function(file) {
+      req(input$make > 0)
+      validate(need(!is.null(attr(sheet()$plot, "saywa_layers")),
+                    "Las capas solo se guardan en la l\u00e1mina de ubicaci\u00f3n."))
+      tmp <- tempfile(fileext = ".gpkg")
+      saywa::saywa_layers(sheet()$plot, tmp)
+      file.copy(tmp, file, overwrite = TRUE)
+    }
+  )
 }

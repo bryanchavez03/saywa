@@ -6,6 +6,10 @@
 
 library(saywa)
 
+# shinyapps.io: sin limite propio la lamina podia quedarse esperando a un
+# servidor de mapas que no responde
+options(saywa.sheet_timeout = 180, saywa.osm_budget = 45)
+
 # paquetes que la app usa por dentro (Suggests de saywa): se listan aqui para que
 # shinyapps.io los instale; este bloque nunca se ejecuta
 if (FALSE) {
@@ -15,6 +19,7 @@ if (FALSE) {
   library(geoperu); library(maptiles); library(terra); library(osmdata)
   library(xml2); library(elevatr); library(nasapower); library(qrcode)
   library(systemfonts); library(png)
+  library(mirai); library(promises); library(svglite)
 }
 
 shiny::shinyAppDir(system.file("saywa", package = "saywa"))

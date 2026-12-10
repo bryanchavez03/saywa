@@ -1,6 +1,6 @@
 Package: saywa
 Title: From the Experimental Design to the Field
-Version: 0.1.0
+Version: 0.1.2
 Authors@R: 
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
            role = c("aut", "cre"))
@@ -28,7 +28,7 @@ Imports:
     tools,
     utils
 Suggests: 
-    bslib (>= 0.5.0),
+    bslib (>= 0.7.0),
     colourpicker,
     curl,
     DT,
@@ -41,15 +41,18 @@ Suggests:
     leaflet,
     lidR,
     maptiles,
+    mirai (>= 1.0.0),
     nasapower,
     osmdata,
     png,
+    promises,
     qrcode,
     RCSF,
     readxl,
     rgl,
-    shiny,
+    shiny (>= 1.8.1),
     shinydashboard,
+    svglite,
     systemfonts,
     terra,
     testthat (>= 3.0.0),

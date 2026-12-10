@@ -340,7 +340,10 @@ navbarPage(
                                 icon("cube"), tr(" Vista 3D", " 3D view")),
                     tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dView('top')",
-                                icon("arrow-down"), tr(" Desde arriba", " Top view"))),
+                                icon("arrow-down"), tr(" Desde arriba", " Top view")),
+                    tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dPhoto()",
+                                icon("camera"), tr(" Foto", " Photo"))),
                 div(class = "saywa-view-opts",
                     selectInput("h3d", tr("Altura de parcelas", "Plot height"),
                                 choices = c("Planas" = "plano"), width = "190px"),
@@ -397,7 +400,8 @@ navbarPage(
                       div(class = "saywa-wx", uiOutput("clima_now"))),
                column(8,
                       div(class = "saywa-preview-bar",
-                          downloadButton("dl_clima_png", "PNG", class = "btn-sm btn-outline-primary"),
+                          downloadButton("dl_clima_png", "PNG 600 dpi", class = "btn-sm btn-outline-primary"),
+                          downloadButton("dl_clima_pdf", "PDF", class = "btn-sm btn-outline-primary"),
                           downloadButton("dl_clima_xlsx", tr("Datos (Excel)", "Data (Excel)"),
                                          class = "btn-sm btn-outline-primary")),
                       div(class = "saywa-sheet-img", imageOutput("clima_plot", height = "auto"))))))
@@ -515,8 +519,17 @@ navbarPage(
                                       choiceNames = list(tr("Ubicaci\u00f3n", "Location"),
                                                          tr("NDVI del campo", "Field NDVI")),
                                       choiceValues = c("ubicacion", "ndvi"))),
-               column(5, div(actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
-                                          icon = icon("rotate"), class = "btn btn-primary saywa-cta"),
+               # with bslib >= 0.7 the button shows "Generando..." and stays
+               # disabled while the sheet is built in the background
+               column(5, div(if(utils::packageVersion("bslib") >= "0.7.0") {
+                               bslib::input_task_button("make", tr("Generar l\u00e1mina", "Build map sheet"),
+                                                        icon = icon("rotate"),
+                                                        label_busy = tr("Generando...", "Building..."),
+                                                        class = "btn btn-primary saywa-cta")
+                             } else {
+                               actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
+                                            icon = icon("rotate"), class = "btn btn-primary saywa-cta")
+                             },
                              align = "right"))),
              conditionalPanel("input.sheet_type == 'ndvi'",
                fluidRow(
@@ -526,8 +539,8 @@ navbarPage(
                                         10, min = 1, max = 100, step = 5))),
                tags$small(tr("Sentinel-2 (ESA), 10 m, la escena m\u00e1s reciente con pocas nubes.",
                              "Sentinel-2 (ESA), 10 m, the latest scene with few clouds."))),
-             tags$small(tr("La primera vez descarga l\u00edmites, fondo y capas (1-2 min).",
-                           "The first time it downloads boundaries, basemap and layers (1-2 min).")),
+             tags$small(tr("La primera vez descarga l\u00edmites, fondo y capas (1-2 min); mientras tanto puedes seguir usando la app. Si tarda m\u00e1s de 3 min se cancela: prueba con fondo 'Ninguno'.",
+                           "The first time it downloads boundaries, basemap and layers (1-2 min); you can keep using the app meanwhile. After 3 min it is cancelled: try basemap 'None'.")),
              div(class = "saywa-sheet-img", imageOutput("sheet_plot", height = "auto")))
       )
     )
@@ -556,7 +569,17 @@ navbarPage(
                                                      tr("A4 (reducida)", "A4 (reduced)")),
                                   choiceValues = c("A3", "A4")),
                      downloadButton("dl_png", "PNG (300 dpi)", class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_pdf", "PDF", class = "saywa-btn btn-outline-primary")))
+                     downloadButton("dl_pdf", "PDF", class = "saywa-btn btn-outline-primary"),
+                     tags$hr(),
+                     tags$strong(tr("Para editar la l\u00e1mina", "To edit the map sheet")),
+                     downloadButton("dl_svg", tr("SVG editable A3 (Inkscape, Illustrator, PowerPoint)",
+                                                 "Editable SVG A3 (Inkscape, Illustrator, PowerPoint)"),
+                                    class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_gpkg", tr("Capas de la l\u00e1mina (QGIS / ArcGIS, .gpkg)",
+                                                  "Sheet layers (QGIS / ArcGIS, .gpkg)"),
+                                    class = "saywa-btn btn-outline-primary"),
+                     tags$small(tr("En el SVG los textos siguen siendo texto: mueve recuadros, cambia t\u00edtulos o agrega logos. El PDF A3 tambi\u00e9n es vectorial.",
+                                   "In the SVG the texts stay as text: move boxes, change titles or add logos. The A3 PDF is vector too."))))
     ),
     fluidRow(
       column(12, card(tr(" Tabla de replanteo", " Stake-out table"), "table-list",
