@@ -16,8 +16,13 @@ saywa_map(
   institution = NULL,
   sheet = "L-01",
   date = format(Sys.Date(), "\%d/\%m/\%Y"),
-  fondo = c("topografico", "relieve", "satelital", "ndvi", "ninguno"),
+  fondo = c("topografico", "relieve", "satelital", "altitud", "ndvi", "ndre", "ndmi",
+    "ndwi", "vhi", "ninguno"),
   distrito = NULL,
+  provincia = NULL,
+  departamento = NULL,
+  foto = NULL,
+  foto_pos = "auto",
   detalle = TRUE,
   capas = TRUE,
   qr = "maps",
@@ -54,14 +59,27 @@ del area de estudio" (with accents) is used.}
 \item{date}{Character scalar. Date shown in the title block.}
 
 \item{fondo}{Character scalar. Background of the main map: \code{"topografico"}
-(default), \code{"relieve"} or \code{"satelital"} (Esri), \code{"ndvi"} (vegetation index
-of Sentinel-2, 10 m, latest images, Esri/ESA) or \code{"ninguno"}. Requires
-internet; Esri basemaps also need the \code{maptiles} and \code{terra} packages and
-NDVI needs \code{curl} and \code{png}.}
+(default), \code{"relieve"} or \code{"satelital"} (Esri); \code{"altitud"} (elevation
+coloured with hill shading, inside the district, needs \code{elevatr}); a
+Sentinel-2 index \code{"ndvi"}, \code{"ndre"}, \code{"ndmi"} or \code{"ndwi"}; \code{"vhi"}
+(drought, NOAA 4 km); or \code{"ninguno"}. See \code{\link[=saywa_indices]{saywa_indices()}}. Requires
+internet and the \code{terra} package; Esri basemaps also need \code{maptiles}.}
 
 \item{distrito}{Character scalar. Name of the district shown in the sheet,
 to correct the name found in the INEI limits (default = \code{NULL}, keep it).
 Only the text changes; the boundary drawn is still the INEI one.}
+
+\item{provincia, departamento}{Character scalars. Names shown on the sheet,
+to correct the INEI ones (default = \code{NULL}, keep them). Only the text
+changes.}
+
+\item{foto}{Character scalar. Path of a photo of the trial (\code{.jpg} or
+\code{.png}) pasted on the main map with a line to the study area, as in
+ArcGIS layouts (default = \code{NULL}, no photo).}
+
+\item{foto_pos}{Character scalar. Corner of the photo: \code{"auto"} (the
+farthest from the study area), \code{"arriba_izq"}, \code{"arriba_der"},
+\code{"abajo_izq"} or \code{"abajo_der"}.}
 
 \item{detalle}{Logical. When \code{TRUE} (default), download the complete INEI
 boundaries of the department (not simplified) with \code{geoperu}.}

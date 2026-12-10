@@ -2,19 +2,27 @@
 % Please edit documentation in R/saywa_site.R
 \name{saywa_climate_plot}
 \alias{saywa_climate_plot}
-\title{Climograma del sitio}
+\title{Climograma del sitio (Walter-Lieth)}
 \usage{
-saywa_climate_plot(clima, font = "Arial")
+saywa_climate_plot(clima, font = "Arial", altitud = NA)
 }
 \arguments{
 \item{clima}{data.frame devuelto en \code{saywa_site()$clima}.}
 
 \item{font}{Fuente del gráfico.}
+
+\item{altitud}{Altitud del ensayo (m s.n.m.), para el subtítulo y el
+aviso de representatividad. Opcional.}
 }
 \value{
 Un objeto ggplot.
 }
 \description{
-Barras de precipitación mensual y líneas de temperatura máxima, media y
-mínima, a partir de \code{saywa_site()$clima}.
+Climograma en la escala de Walter y Lieth, la usada en tesis y estudios de
+suelos: 10 °C de temperatura equivalen a 20 mm de precipitación
+(P = 2T), así que un mes es seco cuando su barra queda por debajo de la
+línea de temperatura media; esos meses se pintan en naranja. Sobre
+100 mm la escala de lluvia se comprime (1:10), como en el diagrama
+original, para que los meses muy lluviosos de la selva no aplasten el
+resto. La banda gris va de la mínima a la máxima media mensual.
 }

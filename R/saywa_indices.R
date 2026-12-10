@@ -28,19 +28,19 @@ saywa_indices <- function() {
   s2 <- "Sentinel-2 (ESA Copernicus), servicio Sentinel-2 Views de Esri"
   list(
     ndvi = list(
-      sigla = "NDVI", nombre = "Índice de vegetación de diferencia normalizada",
-      que = "vigor de la vegetación",
-      formula = "NDVI = (NIR − Rojo) / (NIR + Rojo)", bandas = "B8 y B4", res = "10 m",
+      sigla = "NDVI", nombre = "\u00cdndice de vegetaci\u00f3n de diferencia normalizada",
+      que = "vigor de la vegetaci\u00f3n",
+      formula = "NDVI = (NIR \u2212 Rojo) / (NIR + Rojo)", bandas = "B8 y B4", res = "10 m",
       regla = '{"rasterFunction":"NDVI Raw"}', rango = c(-1, 1), limites = c(-0.1, 0.9),
       fuente = s2,
       clases = cls(c(-1, 0, 0.2, 0.4, 0.6), c(0, 0.2, 0.4, 0.6, 1),
-                   c("Agua o sin vegetación", "Suelo desnudo", "Vegetación escasa",
-                     "Vegetación moderada", "Vegetación densa"),
+                   c("Agua o sin vegetaci\u00f3n", "Suelo desnudo", "Vegetaci\u00f3n escasa",
+                     "Vegetaci\u00f3n moderada", "Vegetaci\u00f3n densa"),
                    c("#a50026", "#f46d43", "#fee08b", "#a6d96a", "#1a9850"))),
     ndre = list(
-      sigla = "NDRE", nombre = "Índice de borde rojo",
-      que = "clorofila y nitrógeno del cultivo",
-      formula = "NDRE = (NIR₂ − Borde rojo) / (NIR₂ + Borde rojo)",
+      sigla = "NDRE", nombre = "\u00cdndice de borde rojo",
+      que = "clorofila y nitr\u00f3geno del cultivo",
+      formula = "NDRE = (NIR\u2082 \u2212 Borde rojo) / (NIR\u2082 + Borde rojo)",
       bandas = "B8A y B5", res = "20 m",
       regla = arith("(B9-B5)/(B9+B5)"), rango = c(-1, 1), limites = c(0, 0.6),
       fuente = s2,
@@ -49,34 +49,34 @@ saywa_indices <- function() {
                      "Clorofila alta", "Clorofila muy alta"),
                    c("#8c510a", "#d8b365", "#f6e8c3", "#5ab4ac", "#01665e"))),
     ndmi = list(
-      sigla = "NDMI", nombre = "Índice de humedad de la vegetación",
-      que = "humedad de la vegetación (estrés hídrico)",
-      formula = "NDMI = (NIR − SWIR) / (NIR + SWIR)", bandas = "B8 y B11", res = "20 m",
+      sigla = "NDMI", nombre = "\u00cdndice de humedad de la vegetaci\u00f3n",
+      que = "humedad de la vegetaci\u00f3n (estr\u00e9s h\u00eddrico)",
+      formula = "NDMI = (NIR \u2212 SWIR) / (NIR + SWIR)", bandas = "B8 y B11", res = "20 m",
       regla = arith("(B8-B12)/(B8+B12)"), rango = c(-1, 1), limites = c(-0.4, 0.6),
       fuente = s2,
       clases = cls(c(-1, -0.2, 0, 0.2, 0.4), c(-0.2, 0, 0.2, 0.4, 1),
-                   c("Suelo seco o sin vegetación", "Estrés hídrico alto",
-                     "Humedad media", "Humedad alta", "Sin estrés hídrico"),
+                   c("Suelo seco o sin vegetaci\u00f3n", "Estr\u00e9s h\u00eddrico alto",
+                     "Humedad media", "Humedad alta", "Sin estr\u00e9s h\u00eddrico"),
                    c("#8c510a", "#dfc27d", "#c7eae5", "#5ab4ac", "#2166ac"))),
     ndwi = list(
-      sigla = "NDWI", nombre = "Índice de agua (McFeeters)",
+      sigla = "NDWI", nombre = "\u00cdndice de agua (McFeeters)",
       que = "agua libre y encharcamiento",
-      formula = "NDWI = (Verde − NIR) / (Verde + NIR)", bandas = "B3 y B8", res = "10 m",
+      formula = "NDWI = (Verde \u2212 NIR) / (Verde + NIR)", bandas = "B3 y B8", res = "10 m",
       regla = '{"rasterFunction":"NDWI Raw"}', rango = c(-1, 1), limites = c(-0.7, 0.5),
       fuente = s2,
       clases = cls(c(-1, -0.3, 0, 0.2), c(-0.3, 0, 0.2, 1),
-                   c("Vegetación", "Suelo o vegetación rala", "Suelo húmedo o encharcado",
+                   c("Vegetaci\u00f3n", "Suelo o vegetaci\u00f3n rala", "Suelo h\u00famedo o encharcado",
                      "Agua libre"),
                    c("#1a9850", "#d9ef8b", "#92c5de", "#2166ac"))),
     vhi = list(
-      sigla = "VHI", nombre = "Índice de salud de la vegetación",
-      que = "sequía agrícola",
+      sigla = "VHI", nombre = "\u00cdndice de salud de la vegetaci\u00f3n",
+      que = "sequ\u00eda agr\u00edcola",
       formula = "VHI = 0.5 VCI + 0.5 TCI (NDVI y temperatura frente a su historia)",
       bandas = "VIIRS", res = "4 km", regla = NULL, rango = c(0, 100), limites = c(0, 100),
       fuente = "NOAA STAR, Blended VHP 4 km (Kogan)",
       clases = cls(c(0, 10, 20, 30, 40), c(10, 20, 30, 40, 100),
-                   c("Sequía extrema", "Sequía severa", "Sequía moderada",
-                     "Sequía leve", "Sin sequía"),
+                   c("Sequ\u00eda extrema", "Sequ\u00eda severa", "Sequ\u00eda moderada",
+                     "Sequ\u00eda leve", "Sin sequ\u00eda"),
                    c("#7f0000", "#d7301f", "#fc8d59", "#fdcc8a", "#1a9850")))
   )
 }
@@ -85,7 +85,7 @@ saywa_index_info <- function(indice) {
   indice <- tolower(indice)
   info <- saywa_indices()[[indice]]
   if(is.null(info)) {
-    stop("Índice desconocido: '", indice, "'. Usa: ",
+    stop("\u00cdndice desconocido: '", indice, "'. Usa: ",
          paste(names(saywa_indices()), collapse = ", "), ".", call. = FALSE)
   }
   info$id <- indice
@@ -112,7 +112,7 @@ saywa_s2_download <- function(bb, epsg, w, h, info, mosaic, interp = "RSP_Biline
   r <- terra::rast(v, extent = terra::ext(bb[1], bb[3], bb[2], bb[4]),
                    crs = paste0("EPSG:", epsg))
   r[r < info$rango[1] | r > info$rango[2]] <- NA
-  if(all(is.na(terra::values(r)))) stop("la imagen llegó vacía")
+  if(all(is.na(terra::values(r)))) stop("la imagen lleg\u00f3 vac\u00eda")
   r
 }
 
@@ -123,7 +123,7 @@ saywa_vhi_raster <- function(extent) {
   h <- curl::new_handle(timeout = 60, connecttimeout = 15)
   html <- rawToChar(curl::curl_fetch_memory(base, handle = h)$content)
   files <- unique(regmatches(html, gregexpr("VHP\\.G04\\.C07\\.[A-Za-z0-9]+\\.P[0-9]{7}\\.VH\\.VHI\\.tif", html))[[1]])
-  if(!length(files)) stop("no se encontró el VHI de NOAA")
+  if(!length(files)) stop("no se encontr\u00f3 el VHI de NOAA")
   per <- sub(".*\\.P([0-9]{7})\\..*", "\\1", files)
   f <- files[which.max(as.numeric(per))]
   p <- max(as.numeric(per))

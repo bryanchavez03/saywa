@@ -11,9 +11,9 @@ saywa_ndvi_map(
   author = NULL,
   advisor = NULL,
   institution = NULL,
-  suave = TRUE,
+  suave = FALSE,
   imagen = TRUE,
-  opacidad = 0.75,
+  opacidad = 0.85,
   style = saywa_style()
 )
 }
@@ -24,14 +24,15 @@ saywa_ndvi_map(
 the sheet (optional). \code{title = NULL} uses "Índice de vegetación (NDVI) del
 área de estudio".}
 
-\item{suave}{Logical. Bilinear resampling of the 10 m pixels for display, as
-ArcGIS does (default = \code{TRUE}). It removes the blocks; it adds no detail.}
+\item{suave}{Logical. Bilinear resampling of the pixels before classing
+(default = \code{FALSE}: each Sentinel-2 pixel in the colour of its class, as
+ArcGIS shows a classified index).}
 
 \item{imagen}{Logical. High resolution Esri imagery under the index
 (default = \code{TRUE}; needs \code{maptiles} and internet).}
 
 \item{opacidad}{Numeric scalar. Opacity of the index over the imagery
-(default = 0.75).}
+(default = 0.85).}
 
 \item{style}{Output of \code{\link[=saywa_style]{saywa_style()}}.}
 }

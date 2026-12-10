@@ -87,7 +87,7 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
 
   sea <- if(isTRUE(sea_label)) {
     ggplot2::annotate("text", x = xlim[[1]] + 0.14 * diff(xlim), y = ylim[[1]] + 0.30 * diff(ylim),
-                      label = "OCÉANO\nPACÍFICO", size = 1.9, colour = "#3E7CB1",
+                      label = "OC\u00c9ANO\nPAC\u00cdFICO", size = 1.9, colour = "#3E7CB1",
                       fontface = "italic", family = font_family, lineheight = 0.9)
   }
 

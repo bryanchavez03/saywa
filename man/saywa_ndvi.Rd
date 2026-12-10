@@ -4,7 +4,7 @@
 \alias{saywa_ndvi}
 \title{NDVI of the trial area from Sentinel-2}
 \usage{
-saywa_ndvi(georef, radio = 300, nubes = 0.1)
+saywa_ndvi(georef, radio = 300, nubes = 0.1, indice = "ndvi")
 }
 \arguments{
 \item{georef}{\code{sf} object returned by \code{\link[=saywa_georef]{saywa_georef()}}.}
@@ -14,6 +14,10 @@ saywa_ndvi(georef, radio = 300, nubes = 0.1)
 
 \item{nubes}{Numeric scalar. Maximum cloud cover of the scene, from 0 to 1
 (default = 0.1).}
+
+\item{indice}{Character. Sentinel-2 index: \code{"ndvi"} (default), \code{"ndre"}
+(chlorophyll), \code{"ndmi"} (vegetation moisture) or \code{"ndwi"} (water). See
+\code{\link[=saywa_indices]{saywa_indices()}}.}
 }
 \value{
 A list of class \code{saywa_ndvi} with \code{ndvi} (\code{SpatRaster}, UTM),

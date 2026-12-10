@@ -7,9 +7,13 @@
 saywa_save(plot, file, paper = c("A3", "A4"), dpi = 300)
 }
 \arguments{
-\item{plot}{Lámina devuelta por \code{saywa_map()}.}
+\item{plot}{Lámina devuelta por \code{saywa_map()}.
+En SVG (y en PDF A3) la lámina es vectorial y los textos siguen siendo
+texto: se abre en Inkscape (gratis), Illustrator, CorelDRAW o PowerPoint
+(Insertar > Imagen > "Convertir en forma") para mover recuadros, cambiar
+textos, colores o agregar logos.}
 
-\item{file}{Ruta del archivo; la extensión (\code{.png}, \code{.pdf} o \code{.svg}) decide el formato. En SVG la lámina es vectorial y editable (Inkscape, Illustrator, PowerPoint).}
+\item{file}{Ruta del archivo; la extensión (\code{.png}, \code{.pdf} o \code{.svg}) decide el formato.}
 
 \item{paper}{\code{"A3"} o \code{"A4"}.}
 

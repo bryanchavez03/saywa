@@ -15,11 +15,24 @@ saywa_layers(mapa, file = NULL)
 La ruta del archivo (invisible) o una lista de objetos \code{sf}.
 }
 \description{
-Guarda en un GeoPackage (\code{.gpkg}) todas las capas que usó
-\code{\link[=saywa_map]{saywa_map()}}: Perú, departamento, provincia,
-distrito, ríos, vías, parcelas y el punto del área de estudio.
+Guarda en un GeoPackage (\code{.gpkg}) todas las capas que usó \code{\link[=saywa_map]{saywa_map()}}:
+Perú, departamento, provincia, distrito, ríos, vías, parcelas y el punto del
+área de estudio. Un solo archivo que QGIS y ArcGIS Pro abren con todas sus
+capas, para armar o retocar la lámina con sus propias herramientas.
 }
 \details{
-Sin \code{file}, devuelve la lista de capas (\code{sf}). Los paneles de la
-lámina se guardan como \code{ggplot} en \code{attr(mapa, "saywa_panels")}.
+Sin \code{file}, devuelve la lista de capas (\code{sf}) para usarlas en R. Los paneles
+de la lámina también se guardan por separado como \code{ggplot} en
+\code{attr(mapa, "saywa_panels")} (principal, leyenda, peru, departamento,
+provincia, croquis, cajetin), para cambiar uno y volver a armar la lámina.
+}
+\examples{
+\dontrun{
+mapa <- saywa_map(georef)
+saywa_layers(mapa, "lamina_capas.gpkg")   # abrir en QGIS
+
+# cambiar solo el panel principal
+paneles <- attr(mapa, "saywa_panels")
+paneles$principal + ggplot2::labs(title = "Distrito de Lonya Chico")
+}
 }

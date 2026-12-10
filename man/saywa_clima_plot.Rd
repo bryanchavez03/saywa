@@ -2,19 +2,29 @@
 % Please edit documentation in R/saywa_clima.R
 \name{saywa_clima_plot}
 \alias{saywa_clima_plot}
-\title{Gráfico del clima de la campaña}
+\title{Gráfico del clima de la campaña (figura para tesis)}
 \usage{
-saywa_clima_plot(x, font = "sans")
+saywa_clima_plot(x, font = "sans", resumen = TRUE)
 }
 \arguments{
 \item{x}{Objeto de \code{\link[=saywa_clima]{saywa_clima()}} con campaña (\code{siembra} indicada).}
 
 \item{font}{Fuente.}
+
+\item{resumen}{Lógico. Línea con el resumen de la campaña arriba de la
+figura (\code{TRUE}). Usa \code{FALSE} si el título va en el texto de la tesis.}
 }
 \value{
-Un objeto ggplot (cowplot).
+Un objeto ggplot (cowplot). Guárdalo a 16 x 20 cm, por ejemplo
+\code{ggplot2::ggsave("clima.png", p, width = 16, height = 20, units = "cm", dpi = 600)}.
 }
 \description{
-Temperatura diaria (rango y media), lluvia diaria y grados-día
-acumulados desde la siembra, listo para la tesis.
+Figura de varios paneles con el formato de un artículo científico,
+pensada para el ancho de una página A4 (16 cm):
+(a) temperatura diaria (rango, media y temperatura base),
+(b) precipitación y evapotranspiración de referencia (ET0) diarias,
+(c) balance hídrico acumulado (lluvia frente a ET0; el área naranja es el
+déficit que tuvo que cubrir el riego) y
+(d) grados-día acumulados. El eje X marca la fecha y los días después de
+la siembra (dds).
 }
