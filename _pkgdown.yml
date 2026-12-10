@@ -5,14 +5,37 @@ template:
     primary: "#C0392B"
 reference:
   - title: "App"
-    contents: [saywa]
+    contents:
+      - saywa
+  - title: "Del diseño al campo"
+    contents:
+      - saywa_plots
+      - saywa_georef
+      - saywa_export
+      - saywa_stakeout
+      - fieldbook_demo
   - title: "Lámina de ubicación"
-    contents: [saywa_map, saywa_layers, saywa_save]
+    contents:
+      - saywa_map
+      - saywa_layers
+      - saywa_save
+      - saywa_style
   - title: "Índices satelitales"
-    contents: [saywa_indices, saywa_ndvi, saywa_ndvi_map]
+    contents:
+      - saywa_indices
+      - saywa_ndvi
+      - saywa_ndvi_map
   - title: "Clima y sitio"
-    contents: [saywa_site, saywa_climate_plot, saywa_koppen, saywa_clima, saywa_clima_plot]
+    contents:
+      - saywa_site
+      - saywa_climate_plot
+      - saywa_koppen
+      - saywa_clima
+      - saywa_clima_plot
   - title: "Laboratorio, invernadero y vivero"
-    contents: [starts_with("saywa_lab")]
-  - title: "Del diseño al campo y otros"
-    contents: [everything()]
+    contents:
+      - saywa_lab
+      - saywa_lab_plot
+  - title: "Dron"
+    contents:
+      - starts_with("saywa_dron")
