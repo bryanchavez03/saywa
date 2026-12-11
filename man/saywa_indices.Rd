@@ -17,11 +17,11 @@ sus clases de interpretación y su fuente, para citarlos en la tesis.
 }
 \details{
 \itemize{
-\item \code{ndvi}: vigor de la vegetación, (B8 − B4) / (B8 + B4).
-\item \code{ndre}: clorofila y nitrógeno del cultivo (borde rojo), (B8A − B5) / (B8A + B5);
+\item \code{ndvi}: vigor de la vegetación, (B8 - B4) / (B8 + B4).
+\item \code{ndre}: clorofila y nitrógeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
 se satura menos que el NDVI en cultivos densos.
-\item \code{ndmi}: humedad de la vegetación (estrés hídrico), (B8 − B11) / (B8 + B11).
-\item \code{ndwi}: agua y encharcamiento (McFeeters), (B3 − B8) / (B3 + B8).
+\item \code{ndmi}: humedad de la vegetación (estrés hídrico), (B8 - B11) / (B8 + B11).
+\item \code{ndwi}: agua y encharcamiento (McFeeters), (B3 - B8) / (B3 + B8).
 \item \code{vhi}: índice de salud de la vegetación (Kogan), combina la condición
 del NDVI y de la temperatura frente a su historia: menos de 40 es sequía.
 }

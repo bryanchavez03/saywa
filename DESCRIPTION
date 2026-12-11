@@ -4,16 +4,16 @@ Version: 0.2.2
 Authors@R: 
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
            role = c("aut", "cre"))
-Description: Places the fieldbook of an agricultural experiment, as designed
+Description: Places the field book of an agricultural experiment, as designed
     with 'tarpuy' and 'inti', on the real field. It builds the plots in metres,
-    georeferences and rotates them, exports KML, GPX, GeoJSON and Shapefile
-    files, makes a stake-out table to lay out the plots with a measuring tape
-    and an A3 location map sheet for theses. For laboratory, greenhouse and
-    nursery trials it draws sketches of pots, Petri dishes and germination
-    trays. Includes a 'shiny' application that works with the same fieldbook
-    used by 'huito' for labels.
+    gives them map coordinates and rotates them, exports 'Google Earth', GPS,
+    'GeoJSON' and 'Shapefile' files, makes a stake-out table to lay out the
+    plots with a measuring tape and an A3 location map sheet for theses. For
+    laboratory, greenhouse and nursery trials it draws sketches of pots, Petri
+    dishes and germination trays. Includes a 'shiny' application that works
+    with the same field book used by 'huito' for labels.
 License: GPL (>= 3)
-URL: URL: https://bryanchavez03.github.io/saywa/, https://github.com/bryanchavez03/saywa
+URL: https://bryanchavez03.github.io/saywa/, https://github.com/bryanchavez03/saywa
 BugReports: https://github.com/bryanchavez03/saywa/issues
 Depends: 
     R (>= 4.1.0)

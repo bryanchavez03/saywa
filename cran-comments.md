@@ -1,3 +1,11 @@
+## Resubmission
+
+This is a resubmission. In this version I have:
+
+* Replaced a Unicode minus sign in the documentation that broke the PDF manual.
+* Fixed the URL field in DESCRIPTION.
+* Reworded the Description to avoid technical abbreviations.
+
 ## R CMD check results
 
 0 errors | 0 warnings | 1 note
