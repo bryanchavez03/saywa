@@ -9,13 +9,7 @@ library(shinydashboard)
 
 # text in two languages ---------------------------------------------------
 
-tr <- function(es, en) {
-  tagList(span(class = "lang-es", es), span(class = "lang-en", en))
-}
-
-tr_html <- function(es, en) {
-  tagList(div(class = "lang-es", HTML(es)), div(class = "lang-en", HTML(en)))
-}
+# tr() and tr_html() are in global.R, shared by ui.R and server.R
 
 logo <- function(img, link, label, height = "80px") {
   HTML(paste0(
@@ -83,14 +77,36 @@ navbarPage(
               href = paste0("saywa.css?v=", as.integer(file.mtime(file.path("www", "saywa.css"))))),
     tags$script(HTML(lang_js)),
     # 3D view (Google Earth style): MapLibre GL with terrain
+    # it comes from a CDN; if unpkg is blocked (university or company networks)
+    # it is loaded from jsDelivr, and if both fail Terreno uses the 2D map
+    tags$script(HTML("
+      window.saywaMl = { failed: false };
+      window.saywaMlFallback = function () {
+        var css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+        document.head.appendChild(css);
+        var js = document.createElement('script');
+        js.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+        js.onload = function () { if (window.saywa3dRetry) window.saywa3dRetry(); };
+        js.onerror = function () {
+          window.saywaMl.failed = true;
+          if (window.saywa3dFallback) window.saywa3dFallback();
+        };
+        document.head.appendChild(js);
+      };
+    ")),
     tags$link(rel = "stylesheet",
               href = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"),
-    tags$script(src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"),
-    tags$script(src = paste0("saywa3d.js?v=", as.integer(file.mtime(file.path("www", "saywa3d.js")))))
+    tags$script(src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+                onerror = "saywaMlFallback()"),
+    tags$script(src = paste0("saywa3d.js?v=", as.integer(file.mtime(file.path("www", "saywa3d.js"))))),
+    tags$script(src = paste0("saywa_ui.js?v=", as.integer(file.mtime(file.path("www", "saywa_ui.js")))))
   ),
 
+
   # -------------------------------------------------------------------------
-  # Panel intro
+  # Panel inicio: que es SAYWA, tutorial, accesos, recientes, novedades
   # -------------------------------------------------------------------------
 
   tabPanel(
@@ -112,123 +128,93 @@ navbarPage(
       column(
         width = 10,
 
-        # 1. fieldbook: lo primero y lo que mas importa -------------------------
-
         fluidRow(
           box(
-            title = div(h4(icon("google"), "Fieldbook (Google Sheets / Excel)"),
-                        align = "center"),
-            width = 12,
-            solidHeader = TRUE,
-            status = "primary",
-            radioButtons("source", NULL, inline = TRUE, width = "100%",
-                         choices = c("Google Sheets" = "gsheet", "Excel" = "excel")),
-            conditionalPanel(
-              "input.source == 'gsheet'",
-              textInput("gsheet_url", NULL, width = "100%",
-                        placeholder = "https://docs.google.com/spreadsheets/...")
-            ),
-            conditionalPanel(
-              "input.source == 'excel'",
-              fileInput("file", NULL, width = "100%",
-                        accept = c(".xlsx", ".xls", ".csv"),
-                        buttonLabel = "Excel", placeholder = "fieldbook.xlsx")
-            ),
-            textInput("gsheet_tab", tr("Hoja del fieldbook", "Fieldbook sheet"),
-                      value = "fb", width = "50%", placeholder = "fb")
-          )
-        ),
-
-        fluidRow(
-          box(title = h5(tr("Filas", "Rows")), width = 2, solidHeader = TRUE,
-              selectInput("col_rows", NULL, NULL)),
-          box(title = h5(tr("Columnas", "Columns")), width = 2, solidHeader = TRUE,
-              selectInput("col_cols", NULL, NULL)),
-          box(title = h5(tr("Parcela", "Plot")), width = 2, solidHeader = TRUE,
-              selectInput("col_label", NULL, NULL)),
-          box(title = h5(tr("Color por", "Colour by")), width = 3, solidHeader = TRUE,
-              selectInput("col_fill", NULL, NULL)),
-          box(title = div(h5(tr("Ubicar en", "Place in")), align = "center"), width = 3,
-              solidHeader = TRUE,
-              div(class = "saywa-go",
-                  actionButton("go_field", tr("Campo", "Field"), icon = icon("map-location-dot"),
-                               class = "btn btn-primary saywa-cta"),
-                  actionButton("go_lab", tr("Laboratorio", "Lab"), icon = icon("flask"),
-                               class = "btn btn-primary saywa-cta")))
-        ),
-
-        fluidRow(
-          box(title = tr("Vista previa del fieldbook", "Fieldbook preview"),
-              width = 12, solidHeader = TRUE, status = "primary",
-              conditionalPanel(
-                "input.source == 'gsheet' && input.gsheet_url.trim() !== ''",
-                div(class = "saywa-preview-bar",
-                    uiOutput("fb_open", inline = TRUE),
-                    actionButton("fb_reload", tr("Actualizar", "Reload"),
-                                 icon = icon("rotate"), class = "btn-sm btn-outline-primary"))
-              ),
-              uiOutput("fb_empty"),
-              DT::DTOutput("fb_table"))
-        ),
-
-        # 2. como usar ----------------------------------------------------------
-
-        fluidRow(
-          box(
-            title = tr("\u00bfC\u00f3mo usar Saywa?", "How to use Saywa?"),
+            title = "SAYWA",
             width = 6,
             solidHeader = TRUE,
             status = "primary",
-            tr_html(
-              '<ol>
-               <li>Pega el link de tu Google Sheet de tarpuy (hoja "fb") o sube un Excel.
-               <li>Indica qu\u00e9 columnas son filas, columnas, parcela y tratamiento.
-               <li>En <strong>Terreno</strong>, haz clic en la esquina de la parcela 1
-               (fila 1, columna 1) y ajusta medidas y \u00e1ngulo.
-               <li>En <strong>L\u00e1mina</strong>, edita textos y colores y genera el mapa.
-               <li>En <strong>Descarga</strong>, obt\u00e9n los archivos para campo y SIG.
-               </ol>
-               <p>Problemas o sugerencias:
-               <a target="_blank" href="https://github.com/bryanchavez03/saywa/issues">GitHub issues</a></p>',
-              '<ol>
-               <li>Paste the link of your tarpuy Google Sheet ("fb" sheet) or upload an Excel file.
-               <li>Tell which columns are rows, columns, plot and treatment.
-               <li>In <strong>Field</strong>, click on the corner of plot 1
-               (row 1, column 1) and adjust size and angle.
-               <li>In <strong>Map sheet</strong>, edit texts and colours and build the map.
-               <li>In <strong>Download</strong>, get the files for the field and GIS.
-               </ol>
-               <p>Issues or ideas:
-               <a target="_blank" href="https://github.com/bryanchavez03/saywa/issues">GitHub issues</a></p>'
+            div(class = "saywa-about",
+                tags$img(src = "saywa_hex.png", class = "saywa-about-logo", alt = "SAYWA"),
+                tr_html(
+                  "<p><strong>SAYWA</strong> es una plataforma abierta, hecha en R, para
+                   la investigaci\u00f3n agr\u00edcola y la agricultura de precisi\u00f3n:
+                   lleva el dise\u00f1o experimental al terreno real.</p>
+                   <p>Ubica y georreferencia las parcelas del fieldbook, las muestra en
+                   relieve 3D, calcula \u00edndices satelitales (NDVI, NDRE, NDMI, NDWI,
+                   VHI), consulta el clima, arma la l\u00e1mina de ubicaci\u00f3n para la
+                   tesis y exporta los archivos para el campo y los SIG.</p>
+                   <p>Para estudiantes, investigadores, t\u00e9cnicos y agricultores.</p>",
+                  "<p><strong>SAYWA</strong> is an open platform, built in R, for
+                   agricultural research and precision agriculture: it takes the
+                   experimental design to the real field.</p>
+                   <p>It places and georeferences the plots of the fieldbook, shows them
+                   in 3D relief, computes satellite indices (NDVI, NDRE, NDMI, NDWI,
+                   VHI), queries the weather, builds the location map sheet for the
+                   thesis and exports the files for the field and GIS.</p>
+                   <p>For students, researchers, technicians and farmers.</p>")
             )
           ),
           box(
-            title = tr("Recomendaciones", "Recommendations"),
+            title = tr("Tutorial: \u00bfC\u00f3mo usar SAYWA?", "Tutorial: How to use SAYWA?"),
             width = 6,
             solidHeader = TRUE,
             status = "primary",
-            tr_html(
-              '<ul>
-               <li>El GPS del celular tiene 3 a 5 m de error. \u00dasalo solo para la
-               esquina de origen y la <em>tabla de replanteo</em> con wincha para el resto.
-               <li>Toma la esquina de origen en campo con Google Maps
-               (mant\u00e9n presionado el punto y copia las coordenadas).
-               <li>La imagen satelital puede tener varios a\u00f1os; c\u00edtala con su fuente.
-               <li>Para dise\u00f1ar el experimento usa Tarpuy y para analizarlo, Yupana.
-               </ul>',
-              '<ul>
-               <li>A phone GPS has 3 to 5 m of error. Use it only for the
-               origin corner and the <em>stake-out table</em> with a tape for the rest.
-               <li>Take the origin corner in the field with Google Maps
-               (long press on the point and copy the coordinates).
-               <li>The satellite image can be several years old; cite its source.
-               <li>Design the experiment with Tarpuy and analyse it with Yupana.
-               </ul>'
-            )
+            uiOutput("tutorial_video")
           )
         ),
 
-        # 3. que es una saywa (al final) -----------------------------------------
+        fluidRow(
+          box(
+            title = tr("Proyectos recientes", "Recent projects"),
+            width = 4,
+            solidHeader = TRUE,
+            status = "primary",
+            # filled by saywa_ui.js from this browser's history
+            div(id = "saywa-recent", class = "saywa-recent",
+                tags$small(class = "text-muted",
+                           tr("Aqu\u00ed aparecer\u00e1n los fieldbooks que abras.",
+                              "The fieldbooks you open will appear here.")))
+          ),
+          box(
+            title = tr("Instrucciones b\u00e1sicas", "Basic steps"),
+            width = 4,
+            solidHeader = TRUE,
+            status = "primary",
+            tr_html(
+              '<ol>
+               <li>En <strong>Dise\u00f1o experimental</strong>, pega el link de tu
+               Google Sheet de tarpuy (hoja "fb") o sube un Excel, e indica las columnas.
+               <li>En <strong>Terreno</strong>, haz clic en la esquina de la parcela 1
+               y ajusta medidas y \u00e1ngulo.
+               <li>En <strong>Mapa terreno</strong>, genera la l\u00e1mina y descarga
+               los archivos para campo y SIG.
+               <li>En <strong>Clima</strong> y <strong>Riego</strong>, consulta el
+               clima del ensayo y la necesidad de agua.
+               </ol>
+               <p>El GPS del celular tiene 3 a 5 m de error: \u00fasalo para la esquina de
+               origen y la tabla de replanteo con wincha para el resto.</p>',
+              '<ol>
+               <li>In <strong>Experimental design</strong>, paste the link of your tarpuy
+               Google Sheet ("fb" sheet) or upload an Excel file, and set the columns.
+               <li>In <strong>Field</strong>, click on the corner of plot 1
+               and adjust size and angle.
+               <li>In <strong>Field map</strong>, build the map sheet and download
+               the files for the field and GIS.
+               <li>In <strong>Weather</strong> and <strong>Irrigation</strong>, check the
+               weather of the trial and its water needs.
+               </ol>
+               <p>A phone GPS has 3 to 5 m of error: use it for the origin corner and
+               the stake-out table with a tape for the rest.</p>')
+          ),
+          box(
+            title = tr("Novedades", "What's new"),
+            width = 4,
+            solidHeader = TRUE,
+            status = "primary",
+            div(class = "saywa-news", uiOutput("news"))
+          )
+        ),
 
         div(
           class = "saywa-info saywa-hero",
@@ -306,20 +292,42 @@ navbarPage(
              tags$small(tr("Busca el lugar, pega las coordenadas de Google Maps o haz clic en el mapa en la esquina de la parcela 1.",
                            "Search the place, paste the Google Maps coordinates or click on the map at the corner of plot 1.")),
              div(class = "saywa-inline",
-                 textInput("place", NULL, placeholder = "Chachapoyas, Amazonas"),
+                 textInput("place", NULL, placeholder = "Neshuya, Chachapoyas, Madrid..."),
                  actionButton("place_go", NULL, icon = icon("magnifying-glass"))),
+             # one field for the coordinates (latitude, longitude, as Google Maps
+             # copies them); it also shows the point chosen with search or click
+             tags$label(class = "control-label", `for` = "coords_paste",
+                        tr("Latitud, longitud", "Latitude, longitude")),
              div(class = "saywa-inline",
-                 textInput("coords_paste", NULL, placeholder = "-6.2318, -77.8712"),
-                 actionButton("coords_go", NULL, icon = icon("check"))),
-             fluidRow(
-               column(6, numericInput("lat", tr("Latitud", "Latitude"), -6.2318, step = 0.0001)),
-               column(6, numericInput("lon", tr("Longitud", "Longitude"), -77.8712, step = 0.0001))
-             ),
+                 textInput("coords_paste", NULL,
+                           value = "-6.2318, -77.8712", placeholder = "-6.2318, -77.8712"),
+                 actionButton("coords_go", NULL, icon = icon("location-arrow"),
+                              title = "Ir al lugar")),
+             # the values the rest of the app reads (hidden: no second entry)
+             div(style = "display:none;",
+                 numericInput("lat", NULL, -6.2318, step = 0.0001),
+                 numericInput("lon", NULL, -77.8712, step = 0.0001)),
              radioButtons("base_map", tr("Fondo", "Basemap"), inline = TRUE,
                           choiceNames = list(tr("Sat\u00e9lite", "Satellite"),
                                              tr("Topogr\u00e1fico", "Topographic"),
                                              tr("NDVI", "NDVI")),
                           choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI"))),
+        # the field from corners taken on the ground or from a file
+        card(tr(" Mi terreno", " My field"), "draw-polygon",
+             tags$p(class = "text-muted",
+                    tr("Dib\u00fajalo en el mapa (\"Dibujar terreno\"), pega las esquinas o sube un archivo.",
+                       "Draw it on the map (\"Draw field\"), paste the corners or upload a file.")),
+             textAreaInput("esquinas", tr("Esquinas (una por l\u00ednea: lat, lon)", "Corners (one per line: lat, lon)"),
+                           rows = 4, placeholder = "-6.231512, -77.871603\n-6.231498, -77.870981\n-6.232105, -77.870962\n-6.232120, -77.871590"),
+             actionButton("esquinas_go", tr("Dibujar con estos puntos", "Draw from these points"),
+                          icon = icon("location-dot"), class = "btn btn-primary btn-sm"),
+             div(class = "saywa-section",
+                 fileInput("terreno_file", tr("O sube un archivo", "Or upload a file"),
+                           accept = c(".kml", ".gpx", ".geojson", ".json", ".gpkg", ".zip"),
+                           buttonLabel = tr("Elegir", "Browse"), placeholder = "KML, GPX, GeoJSON, GPKG, SHP (.zip)")),
+             tags$small(class = "text-muted",
+                        tr("Copia cada esquina de Google Maps (mant\u00e9n presionado el punto) o usa el KML de una app de medici\u00f3n de terrenos.",
+                           "Copy each corner from Google Maps (long-press the spot) or use the KML of a field measuring app."))),
         card(tr(" Parcelas", " Plots"), "pen-ruler",
              fluidRow(
                column(4, numericInput("ancho", tr("Ancho (m)", "Width (m)"), 3, min = 0.1, step = 0.5)),
@@ -328,7 +336,10 @@ navbarPage(
              ),
              sliderInput("angulo", tr("\u00c1ngulo respecto al norte (\u00b0)", "Angle from north (\u00b0)"),
                          min = -180, max = 180, value = 0, step = 1),
-             checkboxInput("show_labels", tr("Mostrar n\u00famero de parcela", "Show plot number"), TRUE))
+             checkboxInput("show_labels", tr("Mostrar n\u00famero de parcela", "Show plot number"), TRUE),
+             tags$small(class = "text-muted",
+                        tr("Sin fieldbook, saywa usa un solo rect\u00e1ngulo: el \u00e1rea de estudio, con este ancho y largo desde la esquina de las coordenadas.",
+                           "Without a fieldbook, saywa uses one rectangle: the study area, with this width and length from the corner at the coordinates.")))
       ),
       column(
         width = 9,
@@ -341,22 +352,280 @@ navbarPage(
                     tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dView('top')",
                                 icon("arrow-down"), tr(" Desde arriba", " Top view")),
+                    tags$button(type = "button", id = "saywa3d-measure",
+                                class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dMeasure()",
+                                icon("ruler"), tr(" Medir", " Measure")),
+                    tags$button(type = "button", id = "saywa3d-draw",
+                                class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dDraw()",
+                                icon("draw-polygon"), tr(" Dibujar terreno", " Draw field")),
                     tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dPhoto()",
-                                icon("camera"), tr(" Foto", " Photo"))),
+                                icon("camera"), tr(" Foto", " Photo")),
+                    # light mode for slower computers (saywa3d.js turns it on by itself)
+                    tags$button(type = "button", id = "saywa3d-light",
+                                class = "btn btn-outline-primary btn-sm saywa-light-btn",
+                                onclick = "saywa3dLight()",
+                                title = "Menos detalle y sin efectos: m\u00e1s r\u00e1pido en computadoras con pocos recursos",
+                                icon("feather"), tr(" Liviano", " Light"))),
                 div(class = "saywa-view-opts",
                     selectInput("h3d", tr("Altura de parcelas", "Plot height"),
                                 choices = c("Planas" = "plano"), width = "190px"),
                     sliderInput("exag3d", tr("Relieve \u00d7", "Relief \u00d7"),
                                 min = 1, max = 3, value = 1.5, step = 0.5,
                                 width = "150px"))),
+            # image of another date (Esri Wayback), to compare with the current one
+            div(class = "saywa-wayback",
+                tags$label(`for` = "saywa3d-wayback", tr("Imagen:", "Image:")),
+                tags$select(id = "saywa3d-wayback", class = "form-select form-select-sm",
+                            onfocus = "saywa3dWaybackLoad()", onmousedown = "saywa3dWaybackLoad()",
+                            onchange = "saywa3dWaybackSet(this.value)",
+                            tags$option(value = "", "Imagen actual (elige otra fecha)")),
+                tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
+                            title = "Alternar con la imagen actual", onclick = "saywa3dWaybackSwap()",
+                            HTML("&#8644;"))),
             div(id = "map3d", class = "saywa-map3d"),
+            uiOutput("dibujo_info"),
+            # 2D map (leaflet, comes with R): used when the 3D view cannot load
+            div(id = "map2d", class = "saywa-map2d", style = "display:none;",
+                div(class = "saywa-map2d-note",
+                    tr("No se pudo cargar la vista 3D (sin WebGL o la red bloquea el servidor del mapa). Se muestra el mapa 2D.",
+                       "The 3D view could not load (no WebGL or the network blocks the map server). Showing the 2D map.")),
+                leaflet::leafletOutput("map", height = "640px")),
             tags$small(class = "saywa-map3d-note",
                        tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: Mapterhorn (Copernicus DEM, ~30 m); imagen: Esri.",
                           "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: Mapterhorn (Copernicus DEM, ~30 m); imagery: Esri."))
         )
       )
     ),
+  ),
+
+  # -------------------------------------------------------------------------
+  # Panel mapa terreno: la lamina (editor cartografico) y todas las descargas
+  # -------------------------------------------------------------------------
+
+  tabPanel(
+    title = tr("Mapa terreno", "Field map"),
+    value = "Lamina",
+    icon = icon("map"),
+    fluidRow(
+      column(
+        width = 3,
+        card(tr(" Textos", " Texts"), "pen",
+             textInput("title", tr("T\u00edtulo", "Title"), "Mapa de ubicaci\u00f3n del \u00e1rea de estudio"),
+             textAreaInput("project", tr("Proyecto", "Project"), "", rows = 2),
+             textInput("institution", tr("Instituci\u00f3n", "Institution"), ""),
+             textInput("author", tr("Tesista / autor", "Author"), ""),
+             textInput("advisor", tr("Asesor", "Advisor"), ""),
+             # names shown on the sheet; empty = INEI name. The boundaries and
+             # the highlighted units do not change
+             tags$strong(tr("Nombres en la l\u00e1mina", "Names on the sheet")),
+             tags$small(class = "d-block text-muted mb-1",
+                        tr("Vac\u00edo = nombre oficial (INEI en el Per\u00fa). Solo cambia el texto, no los l\u00edmites.",
+                           "Empty = official name (INEI in Peru). Only the text changes, not the boundaries.")),
+             textInput("distrito", tr("Distrito", "District"), "",
+                       placeholder = "vac\u00edo = nombre oficial"),
+             textInput("provincia", tr("Provincia", "Province"), "",
+                       placeholder = "vac\u00edo = nombre oficial"),
+             textInput("departamento", tr("Departamento", "Department"), "",
+                       placeholder = "vac\u00edo = nombre oficial"),
+             # photo of the trial pasted on the main map, as in ArcGIS layouts
+             fileInput("foto", tr("Foto del ensayo (opcional)", "Trial photo (optional)"),
+                       accept = c(".jpg", ".jpeg", ".png", "image/jpeg", "image/png"),
+                       buttonLabel = tr("Elegir foto", "Choose photo"),
+                       placeholder = "JPG o PNG"),
+             selectInput("foto_pos", tr("Posici\u00f3n de la foto", "Photo position"),
+                         choices = c("Autom\u00e1tica (lejos del ensayo)" = "auto",
+                                     "Arriba a la izquierda" = "arriba_izq",
+                                     "Arriba a la derecha" = "arriba_der",
+                                     "Abajo a la izquierda" = "abajo_izq",
+                                     "Abajo a la derecha" = "abajo_der")),
+             fluidRow(
+               column(6, textInput("sheet", tr("L\u00e1mina", "Sheet"), "L-01")),
+               column(6, textInput("date", tr("Fecha", "Date"), hoy))
+             )),
+        card(tr(" C\u00f3digo QR", " QR code"), "qrcode",
+             radioButtons("qr_mode", NULL,
+                          choiceNames = list(tr("Ubicaci\u00f3n (Google Maps)", "Location (Google Maps)"),
+                                             tr("Enlace propio", "Custom link"),
+                                             tr("Sin QR", "No QR")),
+                          choiceValues = c("maps", "url", "none")),
+             conditionalPanel("input.qr_mode == 'url'",
+                              textInput("qr_url", NULL, placeholder = "https://")))
+      ),
+      column(
+        width = 3,
+        # sheet builder: template, panels and zoom circles
+        card(tr(" Dise\u00f1o de la l\u00e1mina", " Sheet layout"), "table-cells-large",
+             selectInput("plantilla", tr("Plantilla", "Template"),
+                         choices = c("Cl\u00e1sica (mapas en dos columnas)" = "clasica",
+                                     "Columna (mapa grande + columna a la derecha)" = "columna",
+                                     "C\u00edrculos de zoom (lupas y foto)" = "circulos",
+                                     "Solo mapa (por ejemplo solo el NDVI)" = "solo_mapa"),
+                         width = "100%"),
+             checkboxGroupInput("paneles", tr("Paneles", "Panels"),
+                                choiceNames = list(tr("Pa\u00eds", "Country"),
+                                                   tr("Departamento / nivel 1", "Department / level 1"),
+                                                   tr("Provincia / nivel 2", "Province / level 2"),
+                                                   tr("Croquis del ensayo", "Trial layout"),
+                                                   tr("Leyenda", "Legend"),
+                                                   tr("Cajet\u00edn", "Title block")),
+                                choiceValues = c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin"),
+                                selected = c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin")),
+             selectInput("voltear", tr("Posici\u00f3n de los mapas de ubicaci\u00f3n", "Location maps position"),
+                         choices = c("Derecha (normal)" = "no", "Izquierda" = "horizontal",
+                                     "Abajo (cajet\u00edn arriba)" = "vertical", "Izquierda y abajo" = "ambos"),
+                         width = "100%"),
+             conditionalPanel("input.plantilla == 'circulos'",
+               textAreaInput("lupas", tr("Lupas (una por l\u00ednea: lat, lon, radio en m, t\u00edtulo)",
+                                         "Zoom circles (one per line: lat, lon, radius m, title)"),
+                             rows = 2, placeholder = "-6.2318, -77.8712, 150, Parcela A"),
+               tags$small(class = "text-muted",
+                          tr("Vac\u00edo = una lupa sobre el ensayo. Hasta 2 lupas; la foto del ensayo va en un c\u00edrculo.",
+                             "Empty = one zoom on the trial. Up to 2; the trial photo goes in a circle.")))),
+        card(tr(" Mapa", " Map"), "layer-group",
+             radioButtons("fondo", tr("Fondo", "Basemap"),
+                          choiceNames = list(tr("Topogr\u00e1fico", "Topographic"),
+                                             tr("Relieve", "Relief"),
+                                             tr("Sat\u00e9lite", "Satellite"),
+                                             tr("Altitud (colores + sombreado)", "Altitude (colours + shading)"),
+                                             tr("Pendiente (8 clases, %)", "Slope (8 classes, %)"),
+                                             tr("NDVI: vigor (Sentinel-2)", "NDVI: vigour (Sentinel-2)"),
+                                             tr("NDRE: clorofila (Sentinel-2)", "NDRE: chlorophyll (Sentinel-2)"),
+                                             tr("NDMI: humedad de la vegetaci\u00f3n", "NDMI: vegetation moisture"),
+                                             tr("NDWI: agua y encharcamiento", "NDWI: water"),
+                                             tr("VHI: sequ\u00eda (NOAA, 4 km)", "VHI: drought (NOAA, 4 km)"),
+                                             tr("Ninguno", "None")),
+                          choiceValues = c("topografico", "relieve", "satelital", "altitud", "pendiente",
+                                           "ndvi", "ndre", "ndmi", "ndwi", "vhi", "ninguno")),
+             conditionalPanel("['ndvi','ndre','ndmi','ndwi'].indexOf(input.fondo) >= 0",
+               radioButtons("indice_estilo", tr("Estilo del \u00edndice", "Index style"), inline = TRUE,
+                            choiceNames = list(tr("Continuo (degradado)", "Stretched (ramp)"),
+                                               tr("Clases", "Classes")),
+                            choiceValues = c("continuo", "clases"))),
+             radioButtons("insets_estilo", tr("Mapas de ubicaci\u00f3n", "Location maps"), inline = TRUE,
+                          choiceNames = list(tr("Atlas (colores)", "Atlas (colours)"),
+                                             tr("Gris", "Grey")),
+                          choiceValues = c("atlas", "gris")),
+             checkboxInput("detalle", tr("L\u00edmites completos del INEI (solo Per\u00fa)", "Full INEI boundaries (Peru only)"), TRUE),
+             checkboxInput("capas", tr("R\u00edos y v\u00edas (OpenStreetMap)", "Rivers and roads (OpenStreetMap)"), TRUE),
+             textInput("font", tr("Fuente", "Font"), "Arial")),
+        card(tr(" Colores", " Colours"), "palette",
+             fluidRow(
+               column(6, colourpicker::colourInput("accent", tr("Acento", "Accent"), "#C0392B")),
+               column(6, colourpicker::colourInput("site", tr("\u00c1rea de estudio", "Study area"), "#FE6673")),
+               column(6, colourpicker::colourInput("focus", tr("Resaltado", "Highlight"), "#F3BB00")),
+               column(6, colourpicker::colourInput("river", tr("R\u00edos", "Rivers"), "#3B8BD0")),
+               column(4, colourpicker::colourInput("road_n", tr("V\u00eda nac.", "Nat. road"), "#E4572E")),
+               column(4, colourpicker::colourInput("road_d", tr("V\u00eda dep.", "Reg. road"), "#F2C14E")),
+               column(4, colourpicker::colourInput("road_v", tr("V\u00eda vec.", "Local road"), "#595959"))
+             ),
+             tags$strong(tr("Tratamientos", "Treatments")),
+             uiOutput("palette_ui")),
+        card(tr(" Capas y elementos", " Layers and elements"), "layer-group",
+             checkboxGroupInput("elementos", tr("Elementos del mapa", "Map elements"),
+                                choiceNames = list(tr("Flecha norte", "North arrow"),
+                                                   tr("Escala", "Scale bar"),
+                                                   tr("Cuadr\u00edcula de coordenadas", "Coordinate grid"),
+                                                   tr("Etiqueta del \u00e1rea de estudio", "Study area label")),
+                                choiceValues = c("norte", "escala", "cuadricula", "etiqueta"),
+                                selected = c("norte", "escala", "cuadricula", "etiqueta")),
+             fileInput("capas_files", tr("Capas propias", "Own layers"), multiple = TRUE,
+                       accept = c(".zip", ".shp", ".gpkg", ".geojson", ".json", ".kml"),
+                       buttonLabel = tr("Importar", "Import"),
+                       placeholder = "SHP (.zip), GPKG, GeoJSON, KML"),
+             uiOutput("capas_ui"),
+             textAreaInput("anotaciones", tr("Anotaciones (lat, lon, texto)", "Notes (lat, lon, text)"),
+                           rows = 3, placeholder = "-6.2318, -77.8712, Pozo de agua"),
+             tags$small(class = "text-muted",
+                        tr("Una anotaci\u00f3n por l\u00ednea. Las capas propias tambi\u00e9n se guardan en el .gpkg de la l\u00e1mina.",
+                           "One note per line. Own layers are also saved in the .gpkg of the sheet.")))
+      ),
+      column(
+        width = 6,
+        card(tr(" Vista previa", " Preview"), "eye",
+             fluidRow(
+               # kind of sheet (the seed of the sheet templates): the location
+               # sheet, or a close-up map of the field with a satellite index
+               column(7, selectInput("sheet_type", tr("Tipo de l\u00e1mina", "Sheet type"),
+                                     choices = c("L\u00e1mina de ubicaci\u00f3n (pa\u00eds, regi\u00f3n, distrito)" = "ubicacion",
+                                                 "Mapa del campo con un \u00edndice (NDVI, NDRE, NDMI, NDWI)" = "ndvi"),
+                                     width = "100%")),
+               # with bslib >= 0.7 the button shows "Generando..." and stays
+               # disabled while the sheet is built in the background
+               column(5, div(if(utils::packageVersion("bslib") >= "0.7.0") {
+                               bslib::input_task_button("make", tr("Generar l\u00e1mina", "Build map sheet"),
+                                                        icon = icon("rotate"),
+                                                        label_busy = tr("Generando...", "Building..."),
+                                                        class = "btn btn-primary saywa-cta")
+                             } else {
+                               actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
+                                            icon = icon("rotate"), class = "btn btn-primary saywa-cta")
+                             },
+                             align = "right"))),
+             conditionalPanel("input.sheet_type == 'ndvi'",
+               selectInput("indice", tr("\u00cdndice", "Index"),
+                           choices = c("NDVI \u2013 vigor de la vegetaci\u00f3n" = "ndvi",
+                                       "NDRE \u2013 clorofila y nitr\u00f3geno" = "ndre",
+                                       "NDMI \u2013 humedad de la vegetaci\u00f3n" = "ndmi",
+                                       "NDWI \u2013 agua y encharcamiento" = "ndwi")),
+               fluidRow(
+                 column(6, numericInput("ndvi_radio", tr("Metros alrededor del ensayo", "Meters around the trial"),
+                                        500, min = 200, max = 5000, step = 100)),
+                 column(6, numericInput("ndvi_nubes", tr("Nubes m\u00e1ximas (%)", "Max. clouds (%)"),
+                                        10, min = 1, max = 100, step = 5))),
+               tags$small(tr("Sentinel-2 (ESA), 10-20 m, la escena m\u00e1s reciente con pocas nubes.",
+                             "Sentinel-2 (ESA), 10-20 m, the latest scene with few clouds."))),
+             tags$small(tr("Mientras tanto puedes seguir usando la app.",
+                           "Meanwhile you can keep using the app.")),
+             uiOutput("sheet_progress"),
+             div(class = "saywa-sheet-img", imageOutput("sheet_plot", height = "auto")))
+      )
+    ),
+    tags$h4(class = "saywa-section", icon("download"), tr(" Descargas", " Downloads")),
+    fluidRow(
+      column(4, card(tr(" Para el campo", " For the field"), "mobile-screen-button",
+                     downloadButton("dl_kml", "KML (Google Earth)", class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_gpx", "GPX (GPS)", class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_stake", tr("Tabla de replanteo (Excel)", "Stake-out table (Excel)"),
+                                    class = "saywa-btn btn-outline-primary"))),
+      column(4, card(tr(" Para SIG", " For GIS"), "globe",
+                     downloadButton("dl_shp", "Shapefile (QGIS / ArcGIS)", class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_geojson", "GeoJSON (web)", class = "saywa-btn btn-outline-primary"))),
+      column(4, card(tr(" L\u00e1mina", " Map sheet"), "file-image",
+                     radioButtons("paper", tr("Tama\u00f1o", "Paper size"), inline = TRUE,
+                                  choiceNames = list(tr("A3 (original)", "A3 (original)"),
+                                                     tr("A4 (reducida)", "A4 (reduced)")),
+                                  choiceValues = c("A3", "A4")),
+                     downloadButton("dl_png", "PNG (300 dpi)", class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_pdf", "PDF", class = "saywa-btn btn-outline-primary"),
+                     tags$hr(),
+                     tags$strong(tr("Para editar la l\u00e1mina", "To edit the map sheet")),
+                     downloadButton("dl_svg", tr("SVG editable A3 (Inkscape, Illustrator, PowerPoint)",
+                                                 "Editable SVG A3 (Inkscape, Illustrator, PowerPoint)"),
+                                    class = "saywa-btn btn-outline-primary"),
+                     downloadButton("dl_gpkg", tr("Capas de la l\u00e1mina (QGIS / ArcGIS, .gpkg)",
+                                                  "Sheet layers (QGIS / ArcGIS, .gpkg)"),
+                                    class = "saywa-btn btn-outline-primary"),
+                     tags$small(tr("En el SVG los textos siguen siendo texto: mueve recuadros, cambia t\u00edtulos o agrega logos. El PDF A3 tambi\u00e9n es vectorial.",
+                                   "In the SVG the texts stay as text: move boxes, change titles or add logos. The A3 PDF is vector too."))))
+    ),
+    fluidRow(
+      column(12, card(tr(" Tabla de replanteo", " Stake-out table"), "table-list",
+                      DT::DTOutput("stake_table")))
+    )
+  ),
+
+  # -------------------------------------------------------------------------
+  # Panel clima: historico de referencia (NASA POWER) y tiempo de la campana
+  # (Open-Meteo: observado, reanalisis y pronostico)
+  # -------------------------------------------------------------------------
+
+  tabPanel(
+    title = tr("Clima", "Weather"),
+    value = "Clima",
+    icon = icon("cloud-sun-rain"),
     fluidRow(
       column(
         width = 12,
@@ -369,7 +638,16 @@ navbarPage(
                       actionButton("site_go", tr("Consultar sitio", "Query site"),
                                    icon = icon("cloud-sun"), class = "btn btn-primary saywa-cta"),
                       div(class = "saywa-site-table", uiOutput("site_info"))),
-               column(8, plotOutput("site_plot", height = "340px"))))
+               column(8, plotOutput("site_plot", height = "340px"))),
+             fluidRow(
+               column(4,
+                      tags$p(class = "text-muted",
+                             tr("Balance h\u00eddrico y clasificaci\u00f3n clim\u00e1tica de Thornthwaite (1948) con las mismas normales de NASA POWER. El mapa del SENAMHI usa una adaptaci\u00f3n propia del m\u00e9todo.",
+                                "Water balance and Thornthwaite (1948) climate classification with the same NASA POWER normals.")),
+                      downloadButton("thorn_png", "PNG 600 dpi", class = "btn btn-outline-primary btn-sm"),
+                      downloadButton("thorn_xlsx", tr("Balance (Excel)", "Balance (Excel)"),
+                                     class = "btn btn-outline-primary btn-sm")),
+               column(8, plotOutput("thorn_plot", height = "320px"))))
       )
     ),
     fluidRow(
@@ -404,218 +682,263 @@ navbarPage(
                           downloadButton("dl_clima_pdf", "PDF", class = "btn-sm btn-outline-primary"),
                           downloadButton("dl_clima_xlsx", tr("Datos (Excel)", "Data (Excel)"),
                                          class = "btn-sm btn-outline-primary")),
-                      div(class = "saywa-sheet-img", imageOutput("clima_plot", height = "auto"))))))
+                      div(class = "saywa-sheet-img", imageOutput("clima_plot", height = "auto")),
+                      tags$h6(class = "saywa-wx-h", tr("Humedad, radiaci\u00f3n, viento y presi\u00f3n",
+                                                       "Humidity, radiation, wind and pressure")),
+                      div(class = "saywa-preview-bar",
+                          downloadButton("dl_extra_png", "PNG 600 dpi", class = "btn-sm btn-outline-primary")),
+                      plotOutput("clima_extra_plot", height = "380px")))))
     )
   ),
 
   # -------------------------------------------------------------------------
-  # Panel laboratorio / invernadero / vivero
+  # Panel suelo: SoilGrids, analisis de laboratorio y agua del suelo
   # -------------------------------------------------------------------------
 
   tabPanel(
-    title = tr("Laboratorio", "Lab"),
-    value = "Laboratorio",
-    icon = icon("flask"),
+    title = tr("Suelo", "Soil"),
+    value = "Suelo",
+    icon = icon("mountain"),
+    fluidRow(
+      column(
+        width = 4,
+        card(tr(" Suelo del lugar (SoilGrids)", " Soil of the site (SoilGrids)"), "earth-americas",
+             tags$p(class = "text-muted",
+                    tr("Estimaci\u00f3n de SoilGrids 2.0 (ISRIC, 250 m) en el punto del ensayo. Es un modelo global: para decidir usa tu an\u00e1lisis de laboratorio.",
+                       "SoilGrids 2.0 estimate (ISRIC, 250 m) at the trial point. A global model: decide with your lab analysis.")),
+            actionButton("suelo_go", tr("Consultar SoilGrids", "Query SoilGrids"),
+                          icon = icon("magnifying-glass"), class = "btn btn-primary saywa-cta")),
+        card(tr(" An\u00e1lisis de laboratorio", " Lab analysis"), "flask",
+             tags$p(class = "text-muted",
+                    tr("Con los campos del informe de tu laboratorio. Llena lo que tengas; usa punto decimal (4.07).",
+                       "With the fields of your lab report. Fill in what you have; use a decimal point (4.07).")),
+             selectInput("lab_tabla", tr("Tabla de interpretaci\u00f3n", "Interpretation table"),
+                         choices = c("Solo tablas internacionales (USDA)" = "usda",
+                                     "LABISAG - UNTRM (Chachapoyas)" = "labisag"), width = "100%"),
+             tags$h6(class = "saywa-wx-h", tr("Qu\u00edmica", "Chemistry")),
+             fluidRow(
+               column(4, numericInput("lab_ph", "pH", NA, min = 0, max = 14, step = 0.01)),
+               column(4, numericInput("lab_ce", "CE", NA, min = 0, step = 0.01)),
+               column(4, selectInput("lab_ce_u", tr("Unidad CE", "EC unit"), c("dS/m", "mS/m")))),
+             fluidRow(
+               column(4, numericInput("lab_mo", "MO (%)", NA, min = 0, step = 0.01)),
+               column(4, numericInput("lab_c", tr("C org. (%)", "Org. C (%)"), NA, min = 0, step = 0.001)),
+               column(4, numericInput("lab_n", "N", NA, min = 0, step = 0.001))),
+             fluidRow(
+               column(4, selectInput("lab_n_u", tr("Unidad N", "N unit"), c("%", "mg/g"))),
+               column(4, numericInput("lab_p", "P (ppm)", NA, min = 0, step = 0.01)),
+               column(4, numericInput("lab_k2o", "K\u2082O (ppm)", NA, min = 0, step = 0.01))),
+             fluidRow(
+               column(4, numericInput("lab_kppm", "K (ppm)", NA, min = 0, step = 0.01)),
+               column(4, numericInput("lab_cic", tr("CIC", "CEC"), NA, min = 0, step = 0.01))),
+             tags$h6(class = "saywa-wx-h", tr("Cationes cambiables (meq/100 g)", "Exchangeable cations (meq/100 g)")),
+             fluidRow(
+               column(4, numericInput("lab_ca", "Ca", NA, min = 0, step = 0.001)),
+               column(4, numericInput("lab_mg", "Mg", NA, min = 0, step = 0.001)),
+               column(4, numericInput("lab_kc", "K", NA, min = 0, step = 0.001))),
+             fluidRow(
+               column(4, numericInput("lab_na", "Na", NA, min = 0, step = 0.001)),
+               column(4, numericInput("lab_al", "Al", NA, min = 0, step = 0.001)),
+               column(4, numericInput("lab_h", "H", NA, min = 0, step = 0.001))),
+             fluidRow(
+               column(6, numericInput("lab_cice", tr("CICe (vac\u00edo = suma)", "ECEC (empty = sum)"),
+                                      NA, min = 0, step = 0.001))),
+             tags$h6(class = "saywa-wx-h", tr("Textura (si tu informe la trae)", "Texture (if your report has it)")),
+             fluidRow(
+               column(4, numericInput("lab_arena", tr("Arena (%)", "Sand (%)"), NA, min = 0, max = 100, step = 1)),
+               column(4, numericInput("lab_limo", tr("Limo (%)", "Silt (%)"), NA, min = 0, max = 100, step = 1)),
+               column(4, numericInput("lab_arcilla", tr("Arcilla (%)", "Clay (%)"), NA, min = 0, max = 100, step = 1))),
+             tags$small(class = "text-muted",
+                        tr("La app calcula CICe, % de bases, % de acidez y % de saturaci\u00f3n de aluminio como tu laboratorio. Sin textura, el agua del suelo usa la textura de SoilGrids con tu MO.",
+                           "The app computes ECEC, % bases, % acidity and % Al saturation as your lab does. Without texture, soil water uses SoilGrids texture with your OM.")))),
+      column(
+        width = 8,
+        # several samples (one per row, as reports with several zones)
+        card(tr(" Varias muestras (Excel)", " Several samples (Excel)"), "table-list",
+             tags$p(class = "text-muted",
+                    tr("Una muestra por fila (zonas, parcelas). Usa la tabla de interpretaci\u00f3n y las unidades elegidas en el an\u00e1lisis de laboratorio.",
+                       "One sample per row. Uses the interpretation table and units chosen in the lab analysis.")),
+             fluidRow(
+               column(7, fileInput("lote_file", NULL, accept = c(".xlsx", ".xls", ".csv"),
+                                   buttonLabel = tr("Subir Excel", "Upload Excel"),
+                                   placeholder = ".xlsx o .csv")),
+               column(5, downloadButton("lote_plantilla", tr("Plantilla", "Template"),
+                                        class = "btn btn-outline-primary btn-sm"),
+                      downloadButton("lote_xlsx", tr("Resultados", "Results"),
+                                     class = "btn btn-outline-primary btn-sm"))),
+             uiOutput("lote_nota"),
+             DT::DTOutput("lote_tabla")),
+        card(tr(" Resultados", " Results"), "table",
+             uiOutput("suelo_resumen"),
+             DT::DTOutput("suelo_tabla"),
+             uiOutput("suelo_lab"),
+             div(class = "saywa-section",
+                 downloadButton("suelo_xlsx", tr("Datos (Excel)", "Data (Excel)"),
+                                class = "btn btn-outline-primary btn-sm"))))
+    )
+  ),
+
+  # -------------------------------------------------------------------------
+  # Panel riego: planificacion hidrica con FAO-56
+  # -------------------------------------------------------------------------
+
+  tabPanel(
+    title = tr("Riego", "Irrigation"),
+    value = "Riego",
+    icon = icon("droplet"),
     fluidRow(
       column(
         width = 3,
-        card(tr(" Unidad experimental", " Experimental unit"), "flask",
-             radioButtons("lab_unit", NULL,
-                          choiceNames = list(tr("Macetas (invernadero)", "Pots (greenhouse)"),
-                                             tr("Placas Petri (incubadora)", "Petri dishes (incubator)"),
-                                             tr("Bandejas de germinaci\u00f3n", "Germination trays")),
-                          choiceValues = c("maceta", "placa", "bandeja")),
+        card(tr(" Cultivo", " Crop"), "seedling",
+             selectInput("riego_cultivo", tr("Cultivo (Kc de FAO-56)", "Crop (FAO-56 Kc)"),
+                         choices = c(saywa::saywa_kc_fao()$cultivo, "Personalizado")),
+             dateInput("riego_siembra", tr("Siembra o trasplante", "Sowing or transplant"),
+                       value = Sys.Date() - 30, format = "dd/mm/yyyy", language = "es"),
+             numericInput("riego_ciclo", tr("Duraci\u00f3n del ciclo (d\u00edas, opcional)",
+                                            "Cycle length (days, optional)"), NA, min = 20, max = 400, step = 1),
+             tags$small(class = "text-muted",
+                        tr("Con la duraci\u00f3n, el plan llega a la cosecha: despu\u00e9s del pron\u00f3stico usa el promedio de los \u00faltimos 10 a\u00f1os (ERA5). Con la curva de Kc, se usa la suma de las etapas.",
+                           "With the length the plan reaches harvest: after the forecast it uses the last 10-year average (ERA5). With the Kc curve, the sum of the stages.")),
+             radioButtons("riego_modo", NULL,
+                          choiceNames = list(tr("Kc de la etapa actual", "Kc of the current stage"),
+                                             tr("Curva de Kc por etapas", "Kc curve by stages")),
+                          choiceValues = c("etapa", "curva")),
+             conditionalPanel("input.riego_modo == 'etapa'",
+               fluidRow(
+                 column(7, selectInput("riego_etapa", tr("Etapa", "Stage"),
+                                       choices = c("Inicial" = "ini", "Desarrollo" = "dev",
+                                                   "Mediados" = "med", "Final" = "fin"))),
+                 column(5, numericInput("riego_kc", "Kc", 0.3, min = 0.1, max = 1.5, step = 0.05)))),
+             conditionalPanel("input.riego_modo == 'curva'",
+               fluidRow(
+                 column(4, numericInput("riego_kc_ini", "Kc ini", 0.3, min = 0.1, max = 1.5, step = 0.05)),
+                 column(4, numericInput("riego_kc_med", "Kc med", 1.2, min = 0.1, max = 1.5, step = 0.05)),
+                 column(4, numericInput("riego_kc_fin", "Kc fin", 0.6, min = 0.1, max = 1.5, step = 0.05))),
+               tags$small(class = "text-muted",
+                          tr("Duraci\u00f3n de cada etapa en d\u00edas (FAO-56, Cuadro 11, o la de tu variedad):",
+                             "Length of each stage in days (FAO-56, Table 11, or your variety's):")),
+               fluidRow(
+                 column(3, numericInput("riego_l1", tr("Ini", "Ini"), NA, min = 1)),
+                 column(3, numericInput("riego_l2", tr("Des", "Dev"), NA, min = 1)),
+                 column(3, numericInput("riego_l3", tr("Med", "Mid"), NA, min = 1)),
+                 column(3, numericInput("riego_l4", tr("Fin", "Late"), NA, min = 1)))),
+             uiOutput("riego_kc_nota")),
+        card(tr(" Suelo", " Soil"), "layer-group",
+             selectInput("riego_textura", tr("Textura (FAO-56, Cuadro 19)", "Texture (FAO-56, Table 19)"),
+                         choices = c(saywa::saywa_suelos_fao()$textura, "Mis datos de laboratorio",
+                                     "Desde la pesta\u00f1a Suelo")),
              fluidRow(
-               column(4, numericInput("lab_w", tr("\u00d8 / ancho (cm)", "\u00d8 / width (cm)"), 20, min = 1, step = 1)),
-               column(4, conditionalPanel("input.lab_unit == 'bandeja'",
-                                          numericInput("lab_l", tr("Largo (cm)", "Length (cm)"), 54, min = 1, step = 1))),
-               column(4, numericInput("lab_s", tr("Separaci\u00f3n (cm)", "Spacing (cm)"), 10, min = 0, step = 1))
-             ),
-             checkboxInput("lab_by_block", tr("Separar por bloque (mesa o repisa)", "Split by block (bench or shelf)"), TRUE),
-             conditionalPanel("input.lab_by_block", selectInput("lab_block", tr("Columna de bloque", "Block column"), NULL))),
-        card(tr(" Textos", " Texts"), "pen",
-             textInput("lab_title", tr("T\u00edtulo", "Title"), ""),
-             textInput("lab_place", tr("Lugar", "Place"), "",
-                       placeholder = "Invernadero UNTRM, mesa 2"),
-             tags$small(tr("Los n\u00fameros del croquis son los mismos de las etiquetas de huito: cada etiqueta va en su posici\u00f3n.",
-                           "The numbers in the sketch are the same as the huito labels: each label goes in its position.")))
+               column(6, numericInput("riego_cc", tr("Cap. de campo (m\u00b3/m\u00b3)", "Field cap. (m\u00b3/m\u00b3)"),
+                                      0.25, min = 0.01, max = 0.8, step = 0.01)),
+               column(6, numericInput("riego_pmp", tr("P. marchitez (m\u00b3/m\u00b3)", "Wilting p. (m\u00b3/m\u00b3)"),
+                                      0.12, min = 0, max = 0.6, step = 0.01))),
+             fluidRow(
+               column(6, numericInput("riego_zr", tr("Ra\u00edces (m)", "Roots (m)"), NA, min = 0.05, step = 0.05)),
+               column(6, numericInput("riego_p", tr("Fracci\u00f3n p", "Fraction p"), 0.5, min = 0.1, max = 0.9, step = 0.05))),
+             tags$small(class = "text-muted",
+                        tr("Profundidad de ra\u00edces y p: FAO-56, Cuadro 22, o medidas en tu campo.",
+                           "Root depth and p: FAO-56, Table 22, or measured in your field."))),
+        card(tr(" Sistema de riego", " Irrigation system"), "faucet-drip",
+             selectInput("riego_sistema", tr("Sistema", "System"),
+                         choices = c("Goteo" = "goteo", "Aspersi\u00f3n" = "aspersion",
+                                     "Gravedad (surcos)" = "gravedad", "Otro" = "otro")),
+             fluidRow(
+               column(6, numericInput("riego_ef", tr("Eficiencia (0-1)", "Efficiency (0-1)"),
+                                      0.9, min = 0.3, max = 1, step = 0.05)),
+               column(6, numericInput("riego_area", tr("\u00c1rea (ha)", "Area (ha)"), NA, min = 0, step = 0.1))),
+             numericInput("riego_caudal", tr("Caudal del sistema (m\u00b3/h, opcional)", "System flow (m\u00b3/h, optional)"),
+                          NA, min = 0, step = 1),
+             tags$small(class = "text-muted",
+                        tr("Eficiencias de referencia: goteo 0.90, aspersi\u00f3n 0.75, gravedad 0.60. Usa la de tu sistema si la mediste.",
+                           "Reference efficiencies: drip 0.90, sprinkler 0.75, surface 0.60. Use yours if measured.")),
+             div(style = "margin-top:10px",
+                 actionButton("riego_go", tr("Calcular riego", "Compute irrigation"),
+                              icon = icon("droplet"), class = "btn btn-primary saywa-cta")))
       ),
       column(
         width = 9,
-        card(tr(" Croquis", " Sketch"), "table-cells",
+        card(tr(" Necesidad de riego", " Irrigation need"), "chart-column",
+             tags$p(class = "text-muted",
+                    tr("ETo diaria de Open-Meteo en la ubicaci\u00f3n de Terreno: rean\u00e1lisis ERA5 para los d\u00edas pasados y pron\u00f3stico para los pr\u00f3ximos 16 d\u00edas (sombreado). No son mediciones de una estaci\u00f3n.",
+                       "Daily ETo from Open-Meteo at the Field location: ERA5 reanalysis for past days and forecast for the next 16 days (shaded). They are not station measurements.")),
+             uiOutput("riego_resumen"),
              div(class = "saywa-preview-bar",
-                 downloadButton("dl_lab_pdf", "PDF A4", class = "btn-sm btn-outline-primary"),
-                 downloadButton("dl_lab_png", "PNG A4", class = "btn-sm btn-outline-primary"),
-                 downloadButton("dl_lab_xlsx", tr("Tabla de ubicaci\u00f3n", "Position table"),
+                 downloadButton("dl_riego_png", "PNG 600 dpi", class = "btn-sm btn-outline-primary"),
+                 downloadButton("dl_riego_xlsx", tr("Balance y calendario (Excel)", "Balance and schedule (Excel)"),
                                 class = "btn-sm btn-outline-primary")),
-             div(class = "saywa-sheet-img", imageOutput("lab_plot", height = "auto")))
+             div(class = "saywa-sheet-img", imageOutput("riego_plot", height = "auto"))),
+        card(tr(" Calendario de riego", " Irrigation schedule"), "calendar-days",
+             DT::DTOutput("riego_cal"))
       )
     )
   ),
 
   # -------------------------------------------------------------------------
-  # Panel lamina
+  # Panel diseno experimental: fieldbook (Google Sheets / Excel) y columnas
   # -------------------------------------------------------------------------
 
   tabPanel(
-    title = tr("L\u00e1mina", "Map sheet"),
-    value = "Lamina",
-    icon = icon("map"),
+    title = tr("Dise\u00f1o experimental", "Experimental design"),
+    value = "Diseno",
+    icon = icon("table-cells"),
     fluidRow(
       column(
-        width = 3,
-        card(tr(" Textos", " Texts"), "pen",
-             textInput("title", tr("T\u00edtulo", "Title"), "Mapa de ubicaci\u00f3n del \u00e1rea de estudio"),
-             textAreaInput("project", tr("Proyecto", "Project"), "", rows = 2),
-             textInput("institution", tr("Instituci\u00f3n", "Institution"), ""),
-             textInput("author", tr("Tesista / autor", "Author"), ""),
-             textInput("advisor", tr("Asesor", "Advisor"), ""),
-             # names shown on the sheet; empty = INEI name. The boundaries and
-             # the highlighted units do not change
-             tags$strong(tr("Nombres en la l\u00e1mina", "Names on the sheet")),
-             tags$small(class = "d-block text-muted mb-1",
-                        tr("Vac\u00edo = nombre del INEI. Solo cambia el texto, no los l\u00edmites.",
-                           "Empty = INEI name. Only the text changes, not the boundaries.")),
-             textInput("distrito", tr("Distrito", "District"), "",
-                       placeholder = "vac\u00edo = nombre del INEI"),
-             textInput("provincia", tr("Provincia", "Province"), "",
-                       placeholder = "vac\u00edo = nombre del INEI"),
-             textInput("departamento", tr("Departamento", "Department"), "",
-                       placeholder = "vac\u00edo = nombre del INEI"),
-             # photo of the trial pasted on the main map, as in ArcGIS layouts
-             fileInput("foto", tr("Foto del ensayo (opcional)", "Trial photo (optional)"),
-                       accept = c(".jpg", ".jpeg", ".png", "image/jpeg", "image/png"),
-                       buttonLabel = tr("Elegir foto", "Choose photo"),
-                       placeholder = "JPG o PNG"),
-             selectInput("foto_pos", tr("Posici\u00f3n de la foto", "Photo position"),
-                         choices = c("Autom\u00e1tica (lejos del ensayo)" = "auto",
-                                     "Arriba a la izquierda" = "arriba_izq",
-                                     "Arriba a la derecha" = "arriba_der",
-                                     "Abajo a la izquierda" = "abajo_izq",
-                                     "Abajo a la derecha" = "abajo_der")),
-             fluidRow(
-               column(6, textInput("sheet", tr("L\u00e1mina", "Sheet"), "L-01")),
-               column(6, textInput("date", tr("Fecha", "Date"), hoy))
-             )),
-        card(tr(" C\u00f3digo QR", " QR code"), "qrcode",
-             radioButtons("qr_mode", NULL,
-                          choiceNames = list(tr("Ubicaci\u00f3n (Google Maps)", "Location (Google Maps)"),
-                                             tr("Enlace propio", "Custom link"),
-                                             tr("Sin QR", "No QR")),
-                          choiceValues = c("maps", "url", "none")),
-             conditionalPanel("input.qr_mode == 'url'",
-                              textInput("qr_url", NULL, placeholder = "https://")))
-      ),
-      column(
-        width = 3,
-        card(tr(" Mapa", " Map"), "layer-group",
-             radioButtons("fondo", tr("Fondo", "Basemap"),
-                          choiceNames = list(tr("Topogr\u00e1fico", "Topographic"),
-                                             tr("Relieve", "Relief"),
-                                             tr("Sat\u00e9lite", "Satellite"),
-                                             tr("Altitud (colores + sombreado)", "Altitude (colours + shading)"),
-                                             tr("NDVI: vigor (Sentinel-2)", "NDVI: vigour (Sentinel-2)"),
-                                             tr("NDRE: clorofila (Sentinel-2)", "NDRE: chlorophyll (Sentinel-2)"),
-                                             tr("NDMI: humedad de la vegetaci\u00f3n", "NDMI: vegetation moisture"),
-                                             tr("NDWI: agua y encharcamiento", "NDWI: water"),
-                                             tr("VHI: sequ\u00eda (NOAA, 4 km)", "VHI: drought (NOAA, 4 km)"),
-                                             tr("Ninguno", "None")),
-                          choiceValues = c("topografico", "relieve", "satelital", "altitud", "ndvi",
-                                           "ndre", "ndmi", "ndwi", "vhi", "ninguno")),
-             checkboxInput("detalle", tr("L\u00edmites completos del INEI", "Full INEI boundaries"), TRUE),
-             checkboxInput("capas", tr("R\u00edos y v\u00edas (OpenStreetMap)", "Rivers and roads (OpenStreetMap)"), TRUE),
-             textInput("font", tr("Fuente", "Font"), "Arial")),
-        card(tr(" Colores", " Colours"), "palette",
-             fluidRow(
-               column(6, colourpicker::colourInput("accent", tr("Acento", "Accent"), "#C0392B")),
-               column(6, colourpicker::colourInput("site", tr("\u00c1rea de estudio", "Study area"), "#FE6673")),
-               column(6, colourpicker::colourInput("focus", tr("Resaltado", "Highlight"), "#F3BB00")),
-               column(6, colourpicker::colourInput("river", tr("R\u00edos", "Rivers"), "#3B8BD0")),
-               column(4, colourpicker::colourInput("road_n", tr("V\u00eda nac.", "Nat. road"), "#E4572E")),
-               column(4, colourpicker::colourInput("road_d", tr("V\u00eda dep.", "Reg. road"), "#F2C14E")),
-               column(4, colourpicker::colourInput("road_v", tr("V\u00eda vec.", "Local road"), "#595959"))
-             ),
-             tags$strong(tr("Tratamientos", "Treatments")),
-             uiOutput("palette_ui"))
-      ),
-      column(
-        width = 6,
-        card(tr(" Vista previa", " Preview"), "eye",
-             fluidRow(
-               column(7, radioButtons("sheet_type", NULL, inline = TRUE,
-                                      choiceNames = list(tr("Ubicaci\u00f3n", "Location"),
-                                                         tr("\u00cdndice del campo", "Field index")),
-                                      choiceValues = c("ubicacion", "ndvi"))),
-               # with bslib >= 0.7 the button shows "Generando..." and stays
-               # disabled while the sheet is built in the background
-               column(5, div(if(utils::packageVersion("bslib") >= "0.7.0") {
-                               bslib::input_task_button("make", tr("Generar l\u00e1mina", "Build map sheet"),
-                                                        icon = icon("rotate"),
-                                                        label_busy = tr("Generando...", "Building..."),
-                                                        class = "btn btn-primary saywa-cta")
-                             } else {
-                               actionButton("make", tr("Generar l\u00e1mina", "Build map sheet"),
-                                            icon = icon("rotate"), class = "btn btn-primary saywa-cta")
-                             },
-                             align = "right"))),
-             conditionalPanel("input.sheet_type == 'ndvi'",
-               selectInput("indice", tr("\u00cdndice", "Index"),
-                           choices = c("NDVI \u2013 vigor de la vegetaci\u00f3n" = "ndvi",
-                                       "NDRE \u2013 clorofila y nitr\u00f3geno" = "ndre",
-                                       "NDMI \u2013 humedad de la vegetaci\u00f3n" = "ndmi",
-                                       "NDWI \u2013 agua y encharcamiento" = "ndwi")),
-               fluidRow(
-                 column(6, numericInput("ndvi_radio", tr("Metros alrededor del ensayo", "Meters around the trial"),
-                                        500, min = 200, max = 5000, step = 100)),
-                 column(6, numericInput("ndvi_nubes", tr("Nubes m\u00e1ximas (%)", "Max. clouds (%)"),
-                                        10, min = 1, max = 100, step = 5))),
-               tags$small(tr("Sentinel-2 (ESA), 10-20 m, la escena m\u00e1s reciente con pocas nubes.",
-                             "Sentinel-2 (ESA), 10-20 m, the latest scene with few clouds."))),
-             tags$small(tr("La primera vez descarga l\u00edmites, fondo y capas (1-2 min); mientras tanto puedes seguir usando la app. Si tarda m\u00e1s de 3 min se cancela: prueba con fondo 'Ninguno'.",
-                           "The first time it downloads boundaries, basemap and layers (1-2 min); you can keep using the app meanwhile. After 3 min it is cancelled: try basemap 'None'.")),
-             div(class = "saywa-sheet-img", imageOutput("sheet_plot", height = "auto")))
+        width = 12,
+        fluidRow(
+          box(
+            title = div(h4(icon("google"), "Fieldbook (Google Sheets / Excel)"),
+                        align = "center"),
+            width = 12,
+            solidHeader = TRUE,
+            status = "primary",
+            radioButtons("source", NULL, inline = TRUE, width = "100%",
+                         choices = c("Google Sheets" = "gsheet", "Excel" = "excel")),
+            conditionalPanel(
+              "input.source == 'gsheet'",
+              textInput("gsheet_url", NULL, width = "100%",
+                        placeholder = "https://docs.google.com/spreadsheets/...")
+            ),
+            conditionalPanel(
+              "input.source == 'excel'",
+              fileInput("file", NULL, width = "100%",
+                        accept = c(".xlsx", ".xls", ".csv"),
+                        buttonLabel = "Excel", placeholder = "fieldbook.xlsx")
+            ),
+            textInput("gsheet_tab", tr("Hoja del fieldbook", "Fieldbook sheet"),
+                      value = "fb", width = "50%", placeholder = "fb")
+          )
+        ),
+
+        fluidRow(
+          box(title = h5(tr("Filas", "Rows")), width = 2, solidHeader = TRUE,
+              selectInput("col_rows", NULL, NULL)),
+          box(title = h5(tr("Columnas", "Columns")), width = 2, solidHeader = TRUE,
+              selectInput("col_cols", NULL, NULL)),
+          box(title = h5(tr("Parcela", "Plot")), width = 2, solidHeader = TRUE,
+              selectInput("col_label", NULL, NULL)),
+          box(title = h5(tr("Color por", "Colour by")), width = 3, solidHeader = TRUE,
+              selectInput("col_fill", NULL, NULL)),
+          box(title = div(h5(tr("Ubicar en", "Place in")), align = "center"), width = 3,
+              solidHeader = TRUE,
+              div(class = "saywa-go",
+                  actionButton("go_field", tr("Campo", "Field"), icon = icon("map-location-dot"),
+                               class = "btn btn-primary saywa-cta")))
+        ),
+
+        fluidRow(
+          box(title = tr("Vista previa del fieldbook", "Fieldbook preview"),
+              width = 12, solidHeader = TRUE, status = "primary",
+              conditionalPanel(
+                "input.source == 'gsheet' && input.gsheet_url.trim() !== ''",
+                div(class = "saywa-preview-bar",
+                    uiOutput("fb_open", inline = TRUE),
+                    actionButton("fb_reload", tr("Actualizar", "Reload"),
+                                 icon = icon("rotate"), class = "btn-sm btn-outline-primary"))
+              ),
+              uiOutput("fb_empty"),
+              DT::DTOutput("fb_table"))
+        ),
       )
-    )
-  ),
-
-  # -------------------------------------------------------------------------
-  # Panel descarga
-  # -------------------------------------------------------------------------
-
-  tabPanel(
-    title = tr("Descarga", "Download"),
-    value = "Descarga",
-    icon = icon("download"),
-    fluidRow(
-      column(4, card(tr(" Para el campo", " For the field"), "mobile-screen-button",
-                     downloadButton("dl_kml", "KML (Google Earth)", class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_gpx", "GPX (GPS)", class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_stake", tr("Tabla de replanteo (Excel)", "Stake-out table (Excel)"),
-                                    class = "saywa-btn btn-outline-primary"))),
-      column(4, card(tr(" Para SIG", " For GIS"), "globe",
-                     downloadButton("dl_shp", "Shapefile (QGIS / ArcGIS)", class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_geojson", "GeoJSON (web)", class = "saywa-btn btn-outline-primary"))),
-      column(4, card(tr(" L\u00e1mina", " Map sheet"), "file-image",
-                     radioButtons("paper", tr("Tama\u00f1o", "Paper size"), inline = TRUE,
-                                  choiceNames = list(tr("A3 (original)", "A3 (original)"),
-                                                     tr("A4 (reducida)", "A4 (reduced)")),
-                                  choiceValues = c("A3", "A4")),
-                     downloadButton("dl_png", "PNG (300 dpi)", class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_pdf", "PDF", class = "saywa-btn btn-outline-primary"),
-                     tags$hr(),
-                     tags$strong(tr("Para editar la l\u00e1mina", "To edit the map sheet")),
-                     downloadButton("dl_svg", tr("SVG editable A3 (Inkscape, Illustrator, PowerPoint)",
-                                                 "Editable SVG A3 (Inkscape, Illustrator, PowerPoint)"),
-                                    class = "saywa-btn btn-outline-primary"),
-                     downloadButton("dl_gpkg", tr("Capas de la l\u00e1mina (QGIS / ArcGIS, .gpkg)",
-                                                  "Sheet layers (QGIS / ArcGIS, .gpkg)"),
-                                    class = "saywa-btn btn-outline-primary"),
-                     tags$small(tr("En el SVG los textos siguen siendo texto: mueve recuadros, cambia t\u00edtulos o agrega logos. El PDF A3 tambi\u00e9n es vectorial.",
-                                   "In the SVG the texts stay as text: move boxes, change titles or add logos. The A3 PDF is vector too."))))
-    ),
-    fluidRow(
-      column(12, card(tr(" Tabla de replanteo", " Stake-out table"), "table-list",
-                      DT::DTOutput("stake_table")))
     )
   ),
 

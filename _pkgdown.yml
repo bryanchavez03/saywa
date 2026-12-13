@@ -23,6 +23,21 @@ reference:
   - title: "Índices satelitales"
     contents:
       - saywa_indices
+      - saywa_pendiente_clases
+      - saywa_limites
+      - saywa_suelo
+      - saywa_suelo_resumen
+      - saywa_analisis
+      - saywa_textura
+      - saywa_agua_suelo
+      - saywa_tabla_labisag
+      - saywa_terreno
+      - saywa_analisis_lote
+      - saywa_plantilla_suelo
+      - saywa_thornthwaite
+      - saywa_thornthwaite_plot
+      - saywa_clima_extra_plot
+      - saywa_clima_normal
       - saywa_ndvi
       - saywa_ndvi_map
   - title: "Clima y sitio"

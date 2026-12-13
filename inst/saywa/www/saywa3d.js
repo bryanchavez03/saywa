@@ -8,6 +8,56 @@
   var map = null, ready = false, pending = null, markers = [];
   var shownKey = null, curExag = null, curBase = null, origin0 = null;
   var lastGeo = null, lastLabels = null, moving = false;
+  var lastData = null, watchdog = null;
+
+  // Light mode for slower computers: half the image tiles, no extra-sharp
+  // layer, no sky or fog, normal pixel density and a lower tilt. On by itself
+  // when the computer looks slow; the "Liviano" button keeps the choice.
+  function webglInfo() {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return { ok: false, soft: true };
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      var name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      return { ok: true, soft: /swiftshader|llvmpipe|software|basic render/i.test(name) };
+    } catch (e) { return { ok: false, soft: true }; }
+  }
+  var GL = webglInfo();
+  function lightMode() {
+    try {
+      var v = localStorage.getItem('saywa-liviano');
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch (e) {}
+    var cores = navigator.hardwareConcurrency || 8, mem = navigator.deviceMemory || 8;
+    var save = navigator.connection && navigator.connection.saveData;
+    return GL.soft || save || (cores <= 4 && mem <= 4);
+  }
+  function lightButton() {
+    var b = document.getElementById('saywa3d-light');
+    if (b) b.classList.toggle('active', lightMode());
+  }
+  window.saywa3dLight = function () {
+    try { localStorage.setItem('saywa-liviano', lightMode() ? '0' : '1'); } catch (e) {}
+    lightButton();
+    if (map && lastData) { create(lastData); }
+  };
+
+  // a message over the map (no WebGL, or tiles that never arrive)
+  function mapNote(text) {
+    var el = document.getElementById('map3d');
+    if (!el) return;
+    var box = document.getElementById('saywa3d-note');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'saywa3d-note';
+      box.className = 'saywa3d-note';
+      el.appendChild(box);
+    }
+    box.textContent = text || '';
+    box.style.display = text ? '' : 'none';
+  }
 
   var TILES = {
     sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -16,7 +66,10 @@
     ndvi: 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage' +
           '?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image' +
           '&interpolation=RSP_BilinearInterpolation' +
-          '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}') +
+          // least cloudy images (the service keeps the last 14 months), one over
+          // the other until the view is covered: the latest image alone is a
+          // strip and left half the map without NDVI
+          '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}') +
           '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
   };
   var EMPTY = { type: 'FeatureCollection', features: [] };
@@ -51,8 +104,16 @@
   }
 
   function create(d) {
+    lastData = d;
+    if (!GL.ok) {
+      // without WebGL there is no 3D: the 2D map does the same work
+      window.saywa3dFallback();
+      return;
+    }
     if (map) { map.remove(); map = null; }
-    ready = false; markers = []; shownKey = null;
+    ready = false; markers = []; shownKey = null; lastGeo = null; lastLabels = null;
+    var light = lightMode();
+    lightButton();
     curExag = d.exag || 1.5; curBase = baseKey(d.base); origin0 = d.origin;
 
     var opts = {
@@ -63,7 +124,7 @@
           // zoom 17 exists everywhere; above it MapLibre enlarges it
           // tileSize 128: each 256 px Esri tile is drawn at half size, so MapLibre asks
           // for one zoom level more detail (sharper image when the view is tilted)
-          sat: { type: 'raster', tileSize: 128, maxzoom: 17, tiles: [TILES[curBase === 'topo' ? 'topo' : 'sat']],
+          sat: { type: 'raster', tileSize: light ? 256 : 128, maxzoom: 17, tiles: [TILES[curBase === 'topo' ? 'topo' : 'sat']],
                  attribution: 'Esri, Maxar, Earthstar Geographics, ESA Sentinel-2' },
           // sharper tiles only where Esri has them; missing ones fail quietly
           sathi: { type: 'raster', tileSize: 256, minzoom: 18, maxzoom: 19,
@@ -82,7 +143,7 @@
         },
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
-                   layout: { visibility: curBase === 'topo' ? 'none' : 'visible' } },
+                   layout: { visibility: (curBase !== 'sat' || light) ? 'none' : 'visible' } },
                  { id: 'ndvi', type: 'raster', source: 'ndvi',
                    layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
                    paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
@@ -90,20 +151,48 @@
       },
       // 75 deg instead of 85: near the horizon MapLibre asked for hundreds of
       // far tiles (image + relief) at every move, and that was the lag
-      maxPitch: 75, maxZoom: 21, pitch: 0,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-      maxTileCacheSize: 400, fadeDuration: 0, refreshExpiredTiles: false
+      // zoom 19.5 at most: Esri has no sharper imagery, and closer than that the
+      // tilted camera on steep relief (Andes) ends up inside the hill and the
+      // view goes white
+      maxPitch: light ? 60 : 75, maxZoom: 19.5, pitch: 0,
+      pixelRatio: light ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+      maxTileCacheSize: light ? 150 : 400, fadeDuration: 0, refreshExpiredTiles: false,
+      antialias: !light
     };
     if (d.bounds) {
       opts.bounds = [[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]];
-      opts.fitBoundsOptions = { padding: 90, maxZoom: 20 };
+      opts.fitBoundsOptions = { padding: 90, maxZoom: 18.5 };
     } else {
       opts.center = d.origin; opts.zoom = 17;
     }
-    map = new maplibregl.Map(opts);
+    try {
+      map = new maplibregl.Map(opts);
+      window.saywa3dMap = map;   // for tests and the browser console
+    } catch (e) {
+      console.warn('saywa: 3D no disponible', e);
+      map = null;
+      window.saywa3dFallback();
+      return;
+    }
+    // tiles that never arrive (slow network, a blocking VPN): say so instead
+    // of leaving a blank map
+    mapNote('');
+    clearTimeout(watchdog);
+    watchdog = setTimeout(function () {
+      if (map && !map.loaded()) {
+        mapNote('El mapa tarda en cargar. Revisa la conexi\u00f3n (o la VPN) y prueba el modo liviano.');
+      }
+    }, 15000);
+    map.once('idle', function () { clearTimeout(watchdog); mapNote(''); });
 
     map.on('error', function () {});   // missing high-zoom tiles are expected
     map.on('zoom', sizeLabels);
+    // very close to the ground the tilt is limited for the same reason
+    var basePitch = light ? 60 : 75;
+    map.on('zoom', function () {
+      var mp = map.getZoom() > 18 ? 50 : basePitch;
+      if (map.getMaxPitch() !== mp) map.setMaxPitch(mp);
+    });
     // DOM labels are moved one by one on every frame over the relief: hide
     // them while the camera moves and show them again when it stops
     map.on('movestart', function () { moving = true; showLabels(false); });
@@ -124,12 +213,30 @@
                  'fill-extrusion-opacity': 0.9, 'fill-extrusion-vertical-gradient': true } });
       map.addLayer({ id: 'plots-line', type: 'line', source: 'plots',
         paint: { 'line-color': '#ffffff', 'line-width': 1.4, 'line-opacity': 0.9 } });
+      // the field drawn by the user (draw mode)
+      map.addSource('draw', { type: 'geojson', data: EMPTY });
+      map.addLayer({ id: 'draw-fill', type: 'fill', source: 'draw',
+        filter: ['==', '$type', 'Polygon'],
+        paint: { 'fill-color': '#F3BB00', 'fill-opacity': 0.25 } });
+      map.addLayer({ id: 'draw-line', type: 'line', source: 'draw',
+        paint: { 'line-color': '#F3BB00', 'line-width': 2.5 } });
+      map.addLayer({ id: 'draw-pts', type: 'circle', source: 'draw',
+        filter: ['==', '$type', 'Point'],
+        paint: { 'circle-radius': 5, 'circle-color': '#ffffff',
+                 'circle-stroke-color': '#C0392B', 'circle-stroke-width': 2 } });
+      map.addSource('measure', { type: 'geojson', data: EMPTY });
+      map.addLayer({ id: 'measure-line', type: 'line', source: 'measure',
+        paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-dasharray': [2, 1] } });
+      map.addLayer({ id: 'measure-pts', type: 'circle', source: 'measure',
+        filter: ['==', '$type', 'Point'],
+        paint: { 'circle-radius': 4, 'circle-color': '#325d88',
+                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
       map.addSource('origin', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'origin', type: 'circle', source: 'origin',
         paint: { 'circle-radius': 6, 'circle-color': '#C0392B',
                  'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
 
-      if (map.setSky) {
+      if (map.setSky && !light) {
         try {
           map.setSky({ 'sky-color': '#8db8e8', 'horizon-color': '#dfe9f3',
                        'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.4,
@@ -138,11 +245,13 @@
       }
 
       map.on('click', function (e) {
+        if (drawing) { drawClick(e); return; }
+        if (measuring) { measureClick(e); return; }
         var f = map.queryRenderedFeatures(e.point, { layers: ['plots-flat', 'plots-3d'] });
         if (f.length) {
           var p = f[0].properties;
           new maplibregl.Popup({ closeButton: false })
-            .setLngLat(e.lngLat).setText(p.label + (p.value ? ' • ' + p.value : '')).addTo(map);
+            .setLngLat(e.lngLat).setText(p.label + (p.value ? ' \u2022 ' + p.value : '')).addTo(map);
         } else if (window.Shiny) {
           // a click outside the plots sets the corner of plot 1
           Shiny.setInputValue('map3d_click', { lat: e.lngLat.lat, lng: e.lngLat.lng },
@@ -152,7 +261,7 @@
 
       ready = true;
       apply(pending || d);
-      map.easeTo({ pitch: 62, bearing: -25, duration: 2200 });
+      map.easeTo({ pitch: light ? 45 : 62, bearing: -25, duration: light ? 0 : 2200 });
     });
   }
 
@@ -184,9 +293,15 @@
     }
     var b = baseKey(d.base);
     if (b !== curBase) {
+      // the image under the NDVI is the same satellite image: only a change
+      // between satellite and topographic reloads it (a reload of every tile
+      // at once, plus the NDVI ones, froze slower computers)
+      var wasTopo = curBase === 'topo', isTopo = b === 'topo';
       curBase = b;
-      map.getSource('sat').setTiles([TILES[b === 'topo' ? 'topo' : 'sat']]);
-      map.setLayoutProperty('sathi', 'visibility', b === 'topo' ? 'none' : 'visible');
+      if (wasTopo !== isTopo) map.getSource('sat').setTiles([TILES[isTopo ? 'topo' : 'sat']]);
+      // sharp zoom 18-19 tiles only for the plain satellite view and never in
+      // light mode (under the NDVI they are hardly seen and cost many requests)
+      map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
       map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
     }
     ndviLegend(curBase === 'ndvi');
@@ -229,7 +344,7 @@
         map.jumpTo({ pitch: 0, bearing: 0 });
         if (d.bounds) {
           map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
-                        { padding: 90, maxZoom: 20, animate: false });
+                        { padding: 90, maxZoom: 18.5, animate: false });
         } else {
           map.jumpTo({ center: d.origin, zoom: 17 });
         }
@@ -239,7 +354,7 @@
         });
       } else if (d.bounds) {
         map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
-                      { padding: 90, maxZoom: 20, pitch: pitch,
+                      { padding: 90, maxZoom: 18.5, pitch: pitch,
                         bearing: bearing, duration: 800 });
       } else {
         map.easeTo({ center: d.origin, duration: 800 });
@@ -248,7 +363,7 @@
   }
 
   function update() {
-    if (!pending || !visible()) return;
+    if (in2d || !pending || !visible()) return;
     // the map is built once; moving to another region is a jump (see apply)
     if (!map) {
       create(pending);
@@ -259,6 +374,186 @@
   }
 
   // buttons of the map bar
+  // 2D map when the 3D view is not possible: the MapLibre library did not
+  // load (blocked CDN) or the browser has no WebGL
+  var in2d = false;
+  window.saywa3dFallback = function () {
+    if (in2d) return;
+    in2d = true;
+    var m3 = document.getElementById('map3d'), m2 = document.getElementById('map2d');
+    if (!m2) return;
+    if (m3) m3.style.display = 'none';
+    m2.style.display = '';
+    // the 3D controls (tilt, photo, light, relief) do nothing in 2D
+    var bar = document.querySelector('.saywa-view-bar');
+    if (bar) bar.style.display = 'none';
+    $(m2).trigger('shown');
+    window.dispatchEvent(new Event('resize'));
+    if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('map_mode', '2d');
+  };
+  window.saywa3dRetry = function () { update(); };
+  // the library has 20 s to arrive; without it, the 2D map
+  setTimeout(function () {
+    if (!window.maplibregl) window.saywa3dFallback();
+  }, 20000);
+  $(function () {
+    if (window.saywaMl && window.saywaMl.failed) window.saywa3dFallback();
+  });
+
+  // draw the field on the image ------------------------------------------------
+  // click on each corner; double click, or a click on the first point,
+  // closes it; Esc cancels. The polygon goes to R (input$terreno_dibujo).
+  var drawing = false, drawPts = [];
+  function drawRender() {
+    if (!map || !map.getSource('draw')) return;
+    var feats = drawPts.map(function (p) {
+      return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } };
+    });
+    if (drawPts.length >= 2) feats.push({ type: 'Feature', properties: {},
+      geometry: { type: 'LineString', coordinates: drawPts } });
+    if (drawPts.length >= 3) feats.push({ type: 'Feature', properties: {},
+      geometry: { type: 'Polygon', coordinates: [drawPts.concat([drawPts[0]])] } });
+    map.getSource('draw').setData({ type: 'FeatureCollection', features: feats });
+  }
+  function drawFinish() {
+    if (drawPts.length < 3) return;
+    var pts = drawPts.slice();
+    drawStop();
+    if (window.Shiny) Shiny.setInputValue('terreno_dibujo', { coords: pts }, { priority: 'event' });
+  }
+  function drawStop() {
+    drawing = false; drawPts = []; drawRender();
+    if (map) { map.getCanvas().style.cursor = ''; map.doubleClickZoom.enable(); }
+    mapNote('');
+    $('#saywa3d-draw').removeClass('active');
+  }
+  function drawClick(e) {
+    if (drawPts.length >= 3) {
+      var first = map.project(drawPts[0]);
+      if (Math.hypot(first.x - e.point.x, first.y - e.point.y) < 12) { drawFinish(); return; }
+    }
+    // a double click also sends two clicks on the same spot: not new corners
+    if (drawPts.length) {
+      var last = map.project(drawPts[drawPts.length - 1]);
+      if (Math.hypot(last.x - e.point.x, last.y - e.point.y) < 5) return;
+    }
+    drawPts.push([e.lngLat.lng, e.lngLat.lat]);
+    drawRender();
+  }
+  window.saywa3dDraw = function () {
+    if (!map || !ready) return;
+    if (drawing) { drawStop(); return; }
+    drawing = true; drawPts = [];
+    // from above, so every click lands where it is seen
+    map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
+    map.doubleClickZoom.disable();
+    map.getCanvas().style.cursor = 'crosshair';
+    $('#saywa3d-draw').addClass('active');
+    mapNote('Dibuja tu terreno: clic en cada esquina; doble clic o clic en el primer punto para cerrar. Esc cancela.');
+    map.once('dblclick', function () { if (drawing) drawFinish(); });
+  };
+  window.saywa3dDrawClear = function () {
+    drawStop();
+    if (window.Shiny) Shiny.setInputValue('terreno_dibujo', { coords: [] }, { priority: 'event' });
+  };
+  $(document).on('keydown', function (e) { if (e.key === 'Escape' && drawing) drawStop(); });
+
+  // measure distances ---------------------------------------------------------
+  var measuring = false, measPts = [];
+  function hav(a, b) {
+    var R = 6371008.8, r = Math.PI / 180;
+    var dl = (b[1] - a[1]) * r, dn = (b[0] - a[0]) * r;
+    var h = Math.sin(dl / 2) * Math.sin(dl / 2) +
+      Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) * Math.sin(dn / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function fmtLen(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : m.toFixed(1) + ' m'; }
+  function measureRender() {
+    if (!map || !map.getSource('measure')) return;
+    var f = measPts.map(function (p) {
+      return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } };
+    });
+    if (measPts.length >= 2) f.push({ type: 'Feature', properties: {},
+      geometry: { type: 'LineString', coordinates: measPts } });
+    map.getSource('measure').setData({ type: 'FeatureCollection', features: f });
+    var tot = 0, last = 0;
+    for (var i = 1; i < measPts.length; i++) { last = hav(measPts[i - 1], measPts[i]); tot += last; }
+    mapNote(measPts.length < 2 ? 'Medir: clic en el primer punto y en los siguientes. Doble clic termina; Esc borra.' :
+      'Distancia total: ' + fmtLen(tot) + ' \u00b7 \u00faltimo tramo: ' + fmtLen(last) +
+      ' \u00b7 ' + (measPts.length - 1) + ' tramo(s). Doble clic termina; Esc borra.');
+  }
+  function measureClick(e) {
+    if (measPts.length) {
+      var lp = map.project(measPts[measPts.length - 1]);
+      if (Math.hypot(lp.x - e.point.x, lp.y - e.point.y) < 5) return;
+    }
+    measPts.push([e.lngLat.lng, e.lngLat.lat]);
+    measureRender();
+  }
+  function measureStop(keep) {
+    measuring = false;
+    if (!keep) { measPts = []; if (map && map.getSource('measure')) map.getSource('measure').setData(EMPTY); mapNote(''); }
+    if (map) { map.getCanvas().style.cursor = ''; map.doubleClickZoom.enable(); }
+    $('#saywa3d-measure').removeClass('active');
+  }
+  window.saywa3dMeasure = function () {
+    if (!map || !ready) return;
+    if (measuring) { measureStop(false); return; }
+    if (drawing) drawStop();
+    measuring = true; measPts = [];
+    map.doubleClickZoom.disable();
+    map.getCanvas().style.cursor = 'crosshair';
+    $('#saywa3d-measure').addClass('active');
+    measureRender();
+    map.once('dblclick', function () { if (measuring) measureStop(true); });
+  };
+  $(document).on('keydown', function (e) { if (e.key === 'Escape' && measuring) measureStop(false); });
+
+  // older images (Esri World Imagery Wayback) to compare dates ------------------
+  var wayback = null, wbCurrent = '', wbOther = '';
+  function setSat(url) {
+    if (!map || !map.getSource('sat')) return;
+    map.getSource('sat').setTiles([url || TILES.sat]);
+    map.setLayoutProperty('sathi', 'visibility', (!url && curBase === 'sat' && !lightMode()) ? 'visible' : 'none');
+  }
+  window.saywa3dWaybackLoad = function () {
+    var sel = document.getElementById('saywa3d-wayback');
+    if (!sel || wayback) return;
+    sel.innerHTML = '<option value="">Cargando fechas...</option>';
+    fetch('https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json')
+      .then(function (r) { return r.json(); })
+      .then(function (cfg) {
+        wayback = Object.keys(cfg).map(function (k) {
+          var t = cfg[k].itemTitle || '', m = t.match(/(\d{4}-\d{2}-\d{2})/);
+          return { url: (cfg[k].itemURL || '').replace('{level}', '{z}').replace('{row}', '{y}').replace('{col}', '{x}'),
+                   date: m ? m[1] : t };
+        }).filter(function (w) { return w.url; })
+          .sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+        sel.innerHTML = '<option value="">Imagen actual</option>' + wayback.map(function (w) {
+          return '<option value="' + w.url + '">' + w.date + '</option>';
+        }).join('');
+      })
+      .catch(function () {
+        sel.innerHTML = '<option value="">Sin archivo de fechas (red)</option>';
+        wayback = null;
+      });
+  };
+  window.saywa3dWaybackSet = function (url) {
+    wbCurrent = url || '';
+    if (wbCurrent) wbOther = wbCurrent;
+    setSat(wbCurrent);
+    mapNote(wbCurrent ? 'Imagen de ' + $('#saywa3d-wayback option:selected').text() +
+            ' (Esri Wayback). \u21c4 alterna con la actual.' : '');
+  };
+  window.saywa3dWaybackSwap = function () {
+    if (!wbOther) { mapNote('Elige primero una fecha en "Imagen".'); return; }
+    var sel = document.getElementById('saywa3d-wayback');
+    var next = wbCurrent ? '' : wbOther;
+    if (sel) sel.value = next;
+    window.saywa3dWaybackSet(next);
+    if (!next) wbOther = wbOther;
+  };
+
   window.saywa3dView = function (mode) {
     if (!map) return;
     if (mode === 'top') map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
@@ -295,6 +590,21 @@
     Shiny.addCustomMessageHandler('saywa3d', function (d) {
       pending = d;
       update();
+    });
+    // a place was searched, pasted or typed: go there at once, from top view
+    // (the tilt comes back when the plots arrive and the camera fits them)
+    Shiny.addCustomMessageHandler('saywa3dfly', function (d) {
+      var c = [Number(d.lon), Number(d.lat)];
+      if (!isFinite(c[0]) || !isFinite(c[1])) return;
+      if (pending) pending.origin = c;
+      if (map && ready) {
+        map.stop();
+        map.jumpTo({ center: c, zoom: d.zoom || 17, pitch: 0, bearing: 0 });
+        map.once('idle', function () {
+          var lt = lightMode();
+          map.easeTo({ pitch: lt ? 45 : 62, bearing: -25, duration: lt ? 0 : 1200 });
+        });
+      }
     });
   });
   // the Terreno tab was hidden when the data arrived: build the map once it shows

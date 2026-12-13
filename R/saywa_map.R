@@ -23,7 +23,8 @@
 #' @param date Character scalar. Date shown in the title block.
 #' @param fondo Character scalar. Background of the main map: `"topografico"`
 #'   (default), `"relieve"` or `"satelital"` (Esri); `"altitud"` (elevation
-#'   coloured with hill shading, inside the district, needs `elevatr`); a
+#'   coloured with hill shading, inside the district, needs `elevatr`);
+#'   `"pendiente"` (slope classes in %, see [saywa_pendiente_clases()]); a
 #'   Sentinel-2 index `"ndvi"`, `"ndre"`, `"ndmi"` or `"ndwi"`; `"vhi"`
 #'   (drought, NOAA 4 km); or `"ninguno"`. See [saywa_indices()]. Requires
 #'   internet and the `terra` package; Esri basemaps also need `maptiles`.
@@ -39,6 +40,50 @@
 #' @param foto_pos Character scalar. Corner of the photo: `"auto"` (the
 #'   farthest from the study area), `"arriba_izq"`, `"arriba_der"`,
 #'   `"abajo_izq"` or `"abajo_der"`.
+#' @param capas_extra List of the user's own layers drawn on the main map,
+#'   each a list with `data` (an `sf` object, any CRS) and optionally
+#'   `nombre`, `color` (line), `relleno` (fill), `opacidad` (0 to 1),
+#'   `grosor` (line width) and `etiqueta` (column with the labels). See
+#'   [saywa_read_layer()] to read Shapefile, GeoPackage, GeoJSON or KML files.
+#' @param anotaciones `data.frame` with columns `lon`, `lat` and `texto`:
+#'   notes written on the main map (default = `NULL`).
+#' @param indice_estilo Character scalar. How a satellite index background is
+#'   drawn: `"continuo"` (default; a red-yellow-green ramp stretched between the
+#'   2 \% and 98 \% of the values of the district, smooth, with its high and
+#'   low values, as the "stretched" symbology of ArcGIS) or `"clases"` (five
+#'   classes with the share of the district in each one). VHI always uses
+#'   classes.
+#' @param insets_estilo Character scalar. Style of the location maps (country,
+#'   first and second level): `"atlas"` (default; green units, lilac
+#'   neighbouring countries with their names, cyan sea, degrees on the four
+#'   sides and a thick frame, as the printed atlas maps) or `"gris"` (soft grey).
+#' @param plantilla Character scalar. Layout of the sheet: `"clasica"` (main
+#'   map, location maps in two columns, title block), `"columna"` (bigger main
+#'   map and one column at the right with the location maps and the title
+#'   block), `"circulos"` (circular zoom insets of the main map joined by dotted
+#'   lines, and the photo in a circle) or `"solo_mapa"` (only the main map, for
+#'   example the NDVI alone).
+#' @param paneles Character vector. Panels to draw: any of `"pais"`,
+#'   `"nivel1"` (department), `"nivel2"` (province), `"croquis"`, `"leyenda"`,
+#'   `"cajetin"`. `NULL` (default) uses the ones of each template.
+#' @param lupas `data.frame` with `lat`, `lon`, `radio` (m) and `titulo`: the
+#'   places shown in the circular zoom insets (template `"circulos"`, at most
+#'   2). `NULL` puts one on the study area.
+#' @param marcos Named list to move or resize panels: each element
+#'   `c(x =, y =, w =, h =)` in fractions of the sheet (lower left corner),
+#'   named `principal`, `leyenda`, `pais`, `nivel1`, `nivel2`, `croquis`,
+#'   `cajetin`, `lupa1`, `lupa2` or `foto`. Example: `list(pais = c(x = 0.61,
+#'   y = 0.03, w = 0.18, h = 0.41))` puts the country map below.
+#' @param voltear Character scalar. Mirror the layout of the sheet:
+#'   `"horizontal"` puts the location maps on the left, `"vertical"` puts them
+#'   below (and the title block on top), `"ambos"` both. Default `"no"`.
+#' @param croquis Logical. Draw the "Croquis del ensayo" panel (layout of the
+#'   plots of the experimental design). `NULL` (default) draws it only when
+#'   `georef` has more than one plot, that is, when there is a design; with only
+#'   the study area the province map takes its place.
+#' @param elementos Character vector. Map elements to draw on the main map:
+#'   any of `"norte"` (north arrow), `"escala"` (scale bar), `"cuadricula"`
+#'   (coordinate grid) and `"etiqueta"` (label of the study area).
 #' @param detalle Logical. When `TRUE` (default), download the complete INEI
 #'   boundaries of the department (not simplified) with `geoperu`.
 #' @param capas Logical. When `TRUE` (default), download rivers and roads of
@@ -86,13 +131,24 @@ saywa_map <- function(georef,
                       institution = NULL,
                       sheet = "L-01",
                       date = format(Sys.Date(), "%d/%m/%Y"),
-                      fondo = c("topografico", "relieve", "satelital", "altitud", "ndvi", "ndre",
-                                "ndmi", "ndwi", "vhi", "ninguno"),
+                      fondo = c("topografico", "relieve", "satelital", "altitud", "pendiente",
+                                "ndvi", "ndre", "ndmi", "ndwi", "vhi", "ninguno"),
                       distrito = NULL,
                       provincia = NULL,
                       departamento = NULL,
                       foto = NULL,
                       foto_pos = "auto",
+                      capas_extra = NULL,
+                      anotaciones = NULL,
+                      elementos = c("norte", "escala", "cuadricula", "etiqueta"),
+                      croquis = NULL,
+                      plantilla = c("clasica", "columna", "circulos", "solo_mapa"),
+                      paneles = NULL,
+                      lupas = NULL,
+                      marcos = NULL,
+                      voltear = c("no", "horizontal", "vertical", "ambos"),
+                      indice_estilo = c("continuo", "clases"),
+                      insets_estilo = c("atlas", "gris"),
                       detalle = TRUE,
                       capas = TRUE,
                       qr = "maps",
@@ -106,12 +162,37 @@ saywa_map <- function(georef,
          call. = FALSE)
   }
 
+  # country of the experiment: INEI boundaries in Peru, geoBoundaries elsewhere
+  pais <- list(admin = "Peru", nombre = "Per\u00fa", iso3 = "PER",
+               niveles = saywa_admin_levels("PER"), fuente = "INEI (geoperu)")
   if(is.null(limits)) {
-    if(!requireNamespace("geoperu", quietly = TRUE)) {
-      stop("Install 'geoperu' to use the INEI boundaries: ",
-           "install.packages(\"geoperu\")", call. = FALSE)
+    g_c <- sf::st_coordinates(suppressWarnings(sf::st_centroid(sf::st_union(
+      sf::st_transform(georef, 4326)))))
+    at <- saywa_country_at(g_c[1, 1], g_c[1, 2])
+    if(!is.null(at) && at$iso3 != "PER") {
+      saywa_progress(0.10, paste("Descargando l\u00edmites de", at$nombre, "(geoBoundaries)"))
+      limits <- saywa_limites(at$iso3)
+      if(is.null(limits)) {
+        stop("No se pudieron descargar los l\u00edmites de ", at$nombre,
+             " (geoBoundaries). Revisa la conexi\u00f3n a internet.", call. = FALSE)
+      }
+      pais <- list(admin = at$admin, nombre = enc2utf8(at$nombre), iso3 = at$iso3,
+                   niveles = attr(limits, "niveles"), fuente = attr(limits, "fuente"))
+      detalle <- FALSE
+    } else {
+      if(!requireNamespace("geoperu", quietly = TRUE)) {
+        stop("Para la l\u00e1mina en el Per\u00fa instala 'geoperu' (l\u00edmites del INEI): ",
+             "install.packages(\"geoperu\")", call. = FALSE)
+      }
+      limits <- geoperu::peru
     }
-    limits <- geoperu::peru
+  } else if(!is.null(attr(limits, "niveles"))) {
+    pais <- list(admin = NA_character_, nombre = attr(limits, "pais"), iso3 = attr(limits, "iso3"),
+                 niveles = attr(limits, "niveles"), fuente = attr(limits, "fuente"))
+    w <- saywa_countries()
+    if(!is.null(w) && "iso3" %in% names(w) && pais$iso3 %in% w$iso3)
+      pais$admin <- w$admin[match(pais$iso3, w$iso3)]
+    detalle <- FALSE
   }
 
   needed <- c("departamento", "provincia", "distrito")
@@ -125,6 +206,8 @@ saywa_map <- function(georef,
 
   font_family <- saywa_font(style$font)
   fondo <- match.arg(fondo)
+  indice_estilo <- match.arg(indice_estilo)
+  insets_estilo <- match.arg(insets_estilo)
 
   if(is.null(title) || !nzchar(title)) {
     title <- "Mapa de ubicaci\u00f3n del \u00e1rea de estudio"
@@ -174,6 +257,7 @@ saywa_map <- function(georef,
   in_prov <- in_dep & limits$provincia == place$provincia
 
   # dissolving all of Peru takes many seconds: done once per R session
+  saywa_progress(0.15, paste("Calculando mapas de", pais$nombre))
   country <- saywa_memo(c("pais", nrow(limits), round(sum(sf::st_bbox(limits)), 4)),
                         dissolve(limits, "departamento"))
   department <- saywa_memo(c("dep", place$departamento, sum(in_dep)),
@@ -181,9 +265,10 @@ saywa_map <- function(georef,
   province <- limits[in_prov, ]
   district <- limits[in_prov & limits$distrito == place$distrito, ]
 
-  sources <- "INEI (geoperu)"
+  sources <- pais$fuente
 
   if(isTRUE(detalle)) {
+    saywa_progress(0.30, "Descargando l\u00edmites del INEI")
     detail <- saywa_detail_limits(place$departamento)
     if(!is.null(detail)) {
       # the simplified boundaries can put a point near a border in the
@@ -204,7 +289,8 @@ saywa_map <- function(georef,
     }
   }
 
-  nice <- saywa_nice_name
+  # INEI names come in capitals without accents; other sources keep theirs
+  nice <- if(identical(pais$iso3, "PER")) saywa_nice_name else function(x) as.character(x)
   # the user can correct the names shown on the sheet; the INEI boundaries
   # (and the unit highlighted in each inset) stay the ones found by the point
   fix <- function(x, found) {
@@ -223,15 +309,36 @@ saywa_map <- function(georef,
 
   height <- width * 29.7 / 42
 
-  frames <- list(
-    main     = c(x = 0.015, y = 0.215, w = 0.585, h = 0.765),
-    legend   = c(x = 0.015, y = 0.025, w = 0.585, h = 0.175),
-    country  = c(x = 0.610, y = 0.565, w = 0.185, h = 0.415),
-    dep      = c(x = 0.805, y = 0.565, w = 0.180, h = 0.415),
-    province = c(x = 0.610, y = 0.315, w = 0.185, h = 0.240),
-    layout   = c(x = 0.805, y = 0.315, w = 0.180, h = 0.240),
-    cajetin  = c(x = 0.610, y = 0.025, w = 0.375, h = 0.275)
-  )
+  # template, panels and where each one goes
+  plantilla <- match.arg(plantilla)
+  if(is.null(paneles)) paneles <- saywa_paneles_default(plantilla)
+  paneles <- intersect(paneles, c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin"))
+  # without an experimental design (only the study area) there is no croquis
+  if(is.null(croquis)) croquis <- nrow(georef) > 1
+  croquis <- isTRUE(croquis) && "croquis" %in% paneles && plantilla == "clasica"
+  if(!is.null(lupas) && !is.data.frame(lupas)) lupas <- as.data.frame(lupas)
+  n_lupas <- if(is.null(lupas) || !nrow(lupas)) 1 else min(2, nrow(lupas))
+  con_foto <- !is.null(foto) && length(foto) == 1 && file.exists(foto)
+  # two administrative levels only (e.g. Mexico: state and municipality): the
+  # second-level map would repeat the main one
+  if(!is.null(limits$provincia) && !is.null(limits$distrito) &&
+     isTRUE(all(as.character(limits$provincia) == as.character(limits$distrito), na.rm = TRUE))) {
+    paneles <- setdiff(paneles, "nivel2")
+  }
+  voltear <- match.arg(voltear)
+  frames <- saywa_plantilla_frames(plantilla, paneles, croquis, n_lupas,
+                                   foto = plantilla == "circulos" && con_foto)
+  if(length(marcos)) {
+    for(nm in intersect(names(marcos), names(saywa_panel_names))) {
+      v <- marcos[[nm]]
+      frames[[saywa_panel_names[[nm]]]] <- c(x = v[["x"]], y = v[["y"]], w = v[["w"]], h = v[["h"]])
+    }
+  }
+  if(voltear %in% c("horizontal", "ambos"))
+    frames <- lapply(frames, function(f) { f[["x"]] <- 1 - f[["x"]] - f[["w"]]; f })
+  if(voltear %in% c("vertical", "ambos"))
+    frames <- lapply(frames, function(f) { f[["y"]] <- 1 - f[["y"]] - f[["h"]]; f })
+  show_panel <- function(p) p %in% paneles
 
   scale_of <- function(data_utm, frame) {
     bb <- sf::st_bbox(data_utm)
@@ -251,27 +358,49 @@ saywa_map <- function(georef,
   # small maps ------------------------------------------------------------------
 
   sub_scale <- function(base, frame) {
+    if(is.null(frame)) frame <- c(x = 0, y = 0, w = 0.18, h = 0.30)
     paste0("Escala 1:", saywa_format_scale(scale_of(sf::st_transform(base, epsg_utm), frame)))
   }
   inset <- function(...) saywa_inset(..., epsg = epsg_utm, site = site, nice = nice,
+                                     country_admin = pais$admin, estilo = insets_estilo,
                                      col_focus = col_focus, col_site = col_site,
                                      font_family = font_family)
 
-  # Peru: departments with their boundaries, neighbouring countries and sea
-  p_country <- inset(country, country[country$name == place$departamento, ],
-                     "Per\u00fa", sub_scale(country, frames$country),
-                     label_units = FALSE, label_countries = TRUE, sea_label = TRUE)
+  # country map: far islands (Canarias, Galapagos, Hawaii...) would make the
+  # mainland tiny, so the map shows the part of the country with the site
+  country_view <- tryCatch(local({
+    parts <- suppressWarnings(sf::st_cast(sf::st_union(country), "POLYGON"))
+    k <- suppressMessages(sf::st_intersects(site, parts)[[1]])
+    k <- if(length(k)) k[1] else which.max(as.numeric(sf::st_area(parts)))
+    bb_all <- sf::st_bbox(country); bb <- sf::st_bbox(parts[k])
+    if((bb[["xmax"]] - bb[["xmin"]]) * (bb[["ymax"]] - bb[["ymin"]]) <
+       0.6 * (bb_all[["xmax"]] - bb_all[["xmin"]]) * (bb_all[["ymax"]] - bb_all[["ymin"]])) {
+      m <- 0.05 * max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]])
+      suppressWarnings(suppressMessages(sf::st_crop(country, c(
+        xmin = bb[["xmin"]] - m, ymin = bb[["ymin"]] - m,
+        xmax = bb[["xmax"]] + m, ymax = bb[["ymax"]] + m))))
+    } else country
+  }), error = function(e) country)
+
+  # country: first-level units, neighbouring countries and sea
+  p_country <- inset(country_view, country_view[country_view$name == place$departamento, ],
+                     pais$nombre, sub_scale(country_view, frames$country),
+                     label_units = FALSE, label_countries = TRUE,
+                     sea_label = identical(pais$iso3, "PER"))
   # department: its provinces with names, the other departments around
   p_department <- inset(department, department[department$name == place$provincia, ],
-                        paste("Departamento de", show$departamento),
+                        saywa_titulo(pais$niveles[1], show$departamento),
                         sub_scale(department, frames$dep),
                         context = country[country$name != place$departamento, ])
   # province: its districts with names, the other provinces around
   p_province <- inset(province, province[province$distrito == place$distrito, ],
-                      paste("Provincia de", show$provincia),
+                      saywa_titulo(pais$niveles[2], show$provincia),
                       sub_scale(province, frames$province),
                       names_col = "distrito",
-                      context = department[department$name != place$provincia, ])
+                      # the other provinces and, beyond them, the other
+                      # first-level units (land, not sea, around the province)
+                      context = c(sf::st_geometry(department[department$name != place$provincia, ]),
+                                  sf::st_geometry(country[country$name != place$departamento, ])))
 
   # experimental layout -------------------------------------------------------
 
@@ -314,7 +443,8 @@ saywa_map <- function(georef,
     ggplot2::labs(
       title = "Croquis del ensayo",
       subtitle = paste0(nrow(layout_utm), " unidades experimentales \u00b7 Escala 1:",
-                        saywa_format_scale(scale_of(layout_utm, frames$layout)))
+                        saywa_format_scale(scale_of(layout_utm,
+                          if(is.null(frames$layout)) c(x = 0, y = 0, w = 0.18, h = 0.24) else frames$layout)))
     ) +
     saywa_theme_panel(font_family) +
     ggplot2::theme(
@@ -343,22 +473,27 @@ saywa_map <- function(georef,
   # optional online layers ----------------------------------------------------
 
   es_indice <- fondo %in% names(saywa_indices())
+  saywa_progress(0.45, "Descargando el fondo del mapa")
   ndvi_layer <- if(es_indice) {
-    saywa_ndvi_fondo(extent, district_utm, font_family, indice = fondo)
+    saywa_ndvi_fondo(extent, district_utm, font_family, indice = fondo, estilo = indice_estilo)
   } else if(fondo == "altitud") {
     saywa_dem_fondo(extent, district_utm, font_family)
+  } else if(fondo == "pendiente") {
+    saywa_slope_fondo(extent, district_utm, font_family)
   }
-  if(fondo == "altitud" && !is.null(ndvi_layer)) sources <- c(sources, "Altitud AWS Terrain Tiles (SRTM, Copernicus DEM)")
+  if(fondo %in% c("altitud", "pendiente") && !is.null(ndvi_layer))
+    sources <- c(sources, "Elevaci\u00f3n AWS Terrain Tiles (SRTM, Copernicus DEM)")
   # the index goes over the satellite image, as in ArcGIS maps; the altitude
   # goes alone, on white, as in the printed location figures
   tiles <- if(es_indice) saywa_tiles(extent, "satelital") else
-    if(!fondo %in% c("ninguno", "altitud")) saywa_tiles(extent, fondo) else NULL
+    if(!fondo %in% c("ninguno", "altitud", "pendiente")) saywa_tiles(extent, fondo) else NULL
   if(!is.null(tiles)) sources <- c(sources, "Esri")
   if(!is.null(ndvi_layer)) {
     info <- saywa_index_info(fondo)
     sources <- c(sources, paste(info$sigla, info$fuente))
   }
 
+  saywa_progress(0.65, "Descargando r\u00edos y v\u00edas (OpenStreetMap)")
   layers <- if(isTRUE(capas)) saywa_osm(district, epsg_utm) else list()
   if(length(layers) > 0) sources <- c(sources, "OpenStreetMap")
 
@@ -375,9 +510,14 @@ saywa_map <- function(georef,
 
   bb_main <- sf::st_bbox(extent)
 
+  # user's layers and notes, as added in an ArcGIS layout
+  extra_layer <- saywa_extra_layers(capas_extra, epsg_utm, font_family)
+  notes_layer <- saywa_notes_layer(anotaciones, epsg_utm, font_family)
+
   # photo of the trial, as pasted in ArcGIS layouts
   photo_layer <- NULL
-  if(!is.null(foto) && length(foto) == 1 && file.exists(foto)) {
+  # (in the "circulos" template the photo goes in its own circle)
+  if(con_foto && !(plantilla == "circulos" && !is.null(frames$foto))) {
     photo_layer <- tryCatch(saywa_photo_layer(foto, bb_main, site_xy, foto_pos),
                             error = function(e) {
                               warning("No se pudo usar la foto: ", conditionMessage(e), call. = FALSE)
@@ -385,6 +525,7 @@ saywa_map <- function(georef,
                             })
   }
 
+  saywa_progress(0.80, "Armando la l\u00e1mina")
   p_main <- ggplot2::ggplot() +
     tiles +
     ggplot2::geom_sf(data = mask, fill = "white",
@@ -403,19 +544,22 @@ saywa_map <- function(georef,
     layer(road("departamental"), color = style$roads[["departamental"]], linewidth = 0.8) +
     layer(road("nacional"), color = "grey20", linewidth = 1.7) +
     layer(road("nacional"), color = style$roads[["nacional"]], linewidth = 1.1) +
+    extra_layer +
     ggplot2::geom_sf(data = district, fill = NA, color = "white",
                      linewidth = 2.2) +
     ggplot2::geom_sf(data = district, fill = NA, color = "grey10",
                      linewidth = 0.8, linetype = "4212") +
     ggplot2::geom_sf(data = site, shape = 21, fill = col_site,
                      color = "white", size = 4.5, stroke = 1) +
-    saywa_annotate_label(x = site_xy[1], y = site_xy[2],
-                         label = "\u00c1rea de estudio",
-                         family = font_family, fontface = "bold", size = 3.4,
-                         vjust = -0.8, fill = "white", border = 0.25) +
+    {if("etiqueta" %in% elementos)
+      saywa_annotate_label(x = site_xy[1], y = site_xy[2],
+                           label = "\u00c1rea de estudio",
+                           family = font_family, fontface = "bold", size = 3.4,
+                           vjust = -0.8, fill = "white", border = 0.25)} +
+    notes_layer +
     photo_layer +
-    saywa_scalebar(district_utm, font_family) +
-    saywa_north(district_utm) +
+    {if("escala" %in% elementos) saywa_scalebar(district_utm, font_family)} +
+    {if("norte" %in% elementos) saywa_north(district_utm)} +
     ggplot2::coord_sf(
       crs = epsg_utm,
       datum = sf::st_crs(epsg_utm),
@@ -427,7 +571,7 @@ saywa_map <- function(georef,
     ggplot2::scale_x_continuous(labels = function(x) saywa_utm_label(x, "E")) +
     ggplot2::scale_y_continuous(labels = function(x) saywa_utm_label(x, "N")) +
     ggplot2::labs(
-      title = paste("Distrito de", show$distrito),
+      title = saywa_titulo(pais$niveles[3], show$distrito),
       subtitle = paste0("Escala 1:", saywa_format_scale(main_scale)),
       x = NULL, y = NULL
     ) +
@@ -435,7 +579,8 @@ saywa_map <- function(georef,
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", size = 12),
       plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30"),
-      panel.grid = ggplot2::element_line(color = "grey55", linewidth = 0.12),
+      panel.grid = if("cuadricula" %in% elementos)
+        ggplot2::element_line(color = "grey55", linewidth = 0.12) else ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(fill = NA, color = "black",
                                            linewidth = 0.8),
       panel.ontop = TRUE,
@@ -444,6 +589,42 @@ saywa_map <- function(georef,
       axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
       axis.ticks.length = ggplot2::unit(-0.12, "cm")
     )
+
+  # circular zoom insets ("circulos") ------------------------------------------
+
+  lupa_list <- list(); p_lupas <- list(); p_foto <- NULL
+  if(plantilla == "circulos") {
+    lupa_list <- saywa_lupas_prepare(lupas, georef, site_xy, epsg_utm, extent)
+    georef_utm <- sf::st_transform(georef, epsg_utm)
+    # the zoom shows the place itself: the satellite image (sharp up close) and
+    # the field, not the index of the main map (10-20 m pixels, a blur at
+    # that scale)
+    lupa_layers <- list(
+      layer(layers$rios, color = style$river, linewidth = 0.8),
+      layer(road("vecinal"), color = style$roads[["vecinal"]], linewidth = 0.6, linetype = "22"),
+      layer(road("departamental"), color = style$roads[["departamental"]], linewidth = 1.2),
+      layer(road("nacional"), color = style$roads[["nacional"]], linewidth = 1.6),
+      extra_layer,
+      ggplot2::geom_sf(data = district, fill = NA, color = "grey10", linewidth = 0.8, linetype = "4212"),
+      ggplot2::geom_sf(data = georef_utm, fill = col_site, colour = "white", linewidth = 0.6, alpha = 0.45),
+      ggplot2::geom_sf(data = site, shape = 21, fill = col_site, color = "white", size = 3, stroke = 0.8)
+    )
+    fondo_tiles <- if(identical(fondo, "topografico")) "topografico" else "satelital"
+    for(i in seq_along(lupa_list)) {
+      lp <- lupa_list[[i]]
+      p_lupas[[i]] <- saywa_lupa_panel(lp$center, lp$radio, epsg_utm, lupa_layers,
+                                       fondo_tiles, lp$titulo, col_arrow, font_family)
+      # the same circle on the main map
+      th <- seq(0, 2 * pi, length.out = 121)
+      cx <- lp$center[1] + lp$radio * cos(th); cy <- lp$center[2] + lp$radio * sin(th)
+      p_main <- p_main +
+        ggplot2::annotate("path", x = cx, y = cy, colour = "white", linewidth = 1.6) +
+        ggplot2::annotate("path", x = cx, y = cy, colour = col_arrow, linewidth = 0.8)
+    }
+    if(!is.null(frames$foto)) {
+      p_foto <- tryCatch(saywa_foto_circulo(foto, col_arrow, font_family), error = function(e) NULL)
+    }
+  }
 
   # legend ----------------------------------------------------------------------
 
@@ -499,15 +680,82 @@ saywa_map <- function(georef,
 
   # sheet -------------------------------------------------------------------------
 
+  # left edge of the province map when it is centred in the wide frame (no
+  # croquis), so the arrow to the main map starts on it
+  prov_left <- if(is.null(frames$province)) NA else local({
+    bb <- sf::st_bbox(province)
+    asp <- (bb[["xmax"]] - bb[["xmin"]]) / (bb[["ymax"]] - bb[["ymin"]]) *
+      cos(mean(c(bb[["ymin"]], bb[["ymax"]])) * pi / 180)
+    f <- frames$province
+    w_img <- min(f[["w"]], f[["h"]] * height * 0.85 * asp / width + 0.02)
+    f[["x"]] + (f[["w"]] - w_img) / 2
+  })
+
   draw <- function(plot, frame) {
     cowplot::draw_plot(plot, x = frame[["x"]], y = frame[["y"]],
                        width = frame[["w"]], height = frame[["h"]])
   }
 
-  arrow <- function(x, y) {
-    cowplot::draw_line(x = x, y = y, color = col_arrow, size = 0.9,
-                       arrow = grid::arrow(length = grid::unit(0.25, "cm"),
-                                           type = "closed"))
+  # curved arrow that gets thicker towards its head, as in printed location
+  # maps; `bend` > 0 curves it to the left of its direction
+  arrow <- function(x, y, bend = 0.25) {
+    saywa_curved_arrow(x, y, bend = bend, colour = col_arrow, width = width, height = height)
+  }
+  prov_right <- if(!is.null(frames$province)) frames$province[["x"]] + frames$province[["w"]] -
+    (prov_left - frames$province[["x"]]) else NA
+
+  # boxes of the maps on the sheet, for the arrows and the zoom lines
+  utm_bb <- function(x) sf::st_bbox(sf::st_transform(x, epsg_utm))
+  box_of <- function(frame, data, plot = NULL) {
+    if(is.null(frame)) return(NULL)
+    saywa_img_box(frame, utm_bb(data), width, height,
+                  margins = if(!is.null(plot)) saywa_panel_margins(plot))
+  }
+  link <- function(a, b, bend = 0.25) {
+    if(is.null(a) || is.null(b)) return(NULL)
+    pt <- saywa_link_points(a, b)
+    arrow(pt$x, pt$y, bend = bend)
+  }
+  # the fixed arrows of the classic sheet fit only its normal layout
+  links <- if(plantilla == "clasica" && voltear == "no" && show_panel("nivel2")) {
+    list(if(show_panel("pais") && show_panel("nivel1")) arrow(c(0.770, 0.832), c(0.735, 0.770), bend = 0.30),
+         if(show_panel("nivel1") && show_panel("nivel2")) arrow(c(0.900, prov_right + 0.006), c(0.562, 0.440), bend = 0.35),
+         if(show_panel("nivel2")) arrow(c(prov_left - 0.006, 0.604), c(0.400, 0.455), bend = -0.25))
+  } else if(plantilla != "solo_mapa") {
+    b_country <- if(show_panel("pais")) box_of(frames$country, country_view, p_country)
+    b_dep <- if(show_panel("nivel1")) box_of(frames$dep, department, p_department)
+    b_prov <- if(show_panel("nivel2")) box_of(frames$province, province, p_province)
+    b_main <- box_of(frames$main, extent, p_main)
+    last <- Filter(Negate(is.null), list(b_country, b_dep, b_prov))
+    list(link(b_country, b_dep, 0.3), link(b_dep, b_prov, -0.3),
+         if(length(last)) link(last[[length(last)]], b_main, 0.25))
+  }
+
+  # zoom lines: from the circle on the main map to its circular inset
+  zoom_lines <- NULL
+  if(length(lupa_list)) {
+    b_main <- box_of(frames$main, extent, p_main)
+    bbm <- sf::st_bbox(extent)
+    to_sheet <- function(xy) c(b_main[["x0"]] + (xy[1] - bbm[["xmin"]]) / (bbm[["xmax"]] - bbm[["xmin"]]) *
+                                 (b_main[["x1"]] - b_main[["x0"]]),
+                               b_main[["y0"]] + (xy[2] - bbm[["ymin"]]) / (bbm[["ymax"]] - bbm[["ymin"]]) *
+                                 (b_main[["y1"]] - b_main[["y0"]]))
+    zoom_lines <- lapply(seq_along(lupa_list), function(i) {
+      lp <- lupa_list[[i]]; fr <- frames[[paste0("lupa", i)]]
+      if(is.null(fr)) return(NULL)
+      sq <- c(xmin = 0, xmax = 1, ymin = 0, ymax = 1)
+      bz <- saywa_img_box(fr, sq, width, height, margins = saywa_panel_margins(p_lupas[[i]]))
+      cz <- c((bz[["x0"]] + bz[["x1"]]) / 2, (bz[["y0"]] + bz[["y1"]]) / 2)
+      rz <- c((bz[["x1"]] - bz[["x0"]]) / 2, (bz[["y1"]] - bz[["y0"]]) / 2)
+      cm <- to_sheet(lp$center)
+      rm <- lp$radio / (bbm[["xmax"]] - bbm[["xmin"]]) * (b_main[["x1"]] - b_main[["x0"]])
+      rm <- c(rm, rm * width / height)
+      # the two lines tangent-like: top and bottom of both circles
+      list(ggplot2::annotate("segment", x = cm[1], y = cm[2] + rm[2], xend = cz[1], yend = cz[2] + rz[2],
+                             colour = col_arrow, linewidth = 0.45, linetype = "22"),
+           ggplot2::annotate("segment", x = cm[1], y = cm[2] - rm[2], xend = cz[1], yend = cz[2] - rz[2],
+                             colour = col_arrow, linewidth = 0.45, linetype = "22"))
+    })
   }
 
   sheet_plot <- cowplot::ggdraw() +
@@ -518,26 +766,36 @@ saywa_map <- function(georef,
                       ymax = 0.988, fill = NA, color = "grey15",
                       linewidth = 0.3) +
     draw(p_main, frames$main) +
-    draw(p_legend, frames$legend) +
-    draw(p_country, frames$country) +
-    draw(p_department, frames$dep) +
-    draw(p_province, frames$province) +
-    draw(p_layout, frames$layout) +
-    draw(p_cajetin, frames$cajetin) +
-    arrow(c(0.765, 0.835), c(0.770, 0.770)) +
-    arrow(c(0.895, 0.770), c(0.585, 0.540)) +
-    arrow(c(0.645, 0.607), c(0.440, 0.470)) +
+    zoom_lines +
+    (if(show_panel("leyenda")) draw(p_legend, frames$legend)) +
+    # in "solo_mapa" the country is a small inset inside the map, on white
+    (if(show_panel("pais") && plantilla == "solo_mapa")
+      ggplot2::annotate("rect", xmin = frames$country[["x"]], xmax = frames$country[["x"]] + frames$country[["w"]],
+                        ymin = frames$country[["y"]], ymax = frames$country[["y"]] + frames$country[["h"]],
+                        fill = "white", colour = "grey20", linewidth = 0.4)) +
+    (if(show_panel("pais")) draw(p_country, frames$country)) +
+    (if(show_panel("nivel1") && !is.null(frames$dep)) draw(p_department, frames$dep)) +
+    (if(show_panel("nivel2") && !is.null(frames$province)) draw(p_province, frames$province)) +
+    (if(croquis) draw(p_layout, frames$layout)) +
+    (if(length(p_lupas) >= 1) draw(p_lupas[[1]], frames$lupa1)) +
+    (if(length(p_lupas) >= 2 && !is.null(frames$lupa2)) draw(p_lupas[[2]], frames$lupa2)) +
+    (if(!is.null(p_foto)) draw(p_foto, frames$foto)) +
+    (if(show_panel("cajetin")) draw(p_cajetin, frames$cajetin)) +
+    # country -> first level -> second level -> main map
+    links +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white",
                                                            color = NA))
 
   # everything needed to edit the sheet afterwards: the panels as separate
   # ggplots (change titles, colours, themes and rebuild) and the layers as sf
   # objects (open them in QGIS or ArcGIS with saywa_layers())
-  attr(sheet_plot, "saywa_panels") <- list(
+  attr(sheet_plot, "saywa_panels") <- Filter(Negate(is.null), list(
     principal = p_main, leyenda = p_legend, peru = p_country,
-    departamento = p_department, provincia = p_province, croquis = p_layout,
-    cajetin = p_cajetin
-  )
+    departamento = p_department, provincia = p_province, croquis = if(croquis) p_layout,
+    cajetin = p_cajetin,
+    lupa1 = if(length(p_lupas) >= 1) p_lupas[[1]], lupa2 = if(length(p_lupas) >= 2) p_lupas[[2]],
+    foto = p_foto
+  ))
   attr(sheet_plot, "saywa_layers") <- Filter(Negate(is.null), list(
     peru = country,
     departamento = department,
@@ -546,6 +804,12 @@ saywa_map <- function(georef,
     rios = layers$rios,
     vias = roads,
     parcelas = georef,
+    capas_usuario = if(length(capas_extra)) tryCatch(
+      do.call(rbind, lapply(seq_along(capas_extra), function(i) {
+        x <- sf::st_transform(sf::st_zm(capas_extra[[i]]$data), 4326)
+        sf::st_sf(capa = if(is.null(capas_extra[[i]]$nombre)) paste("capa", i) else capas_extra[[i]]$nombre,
+                  geometry = sf::st_geometry(x))
+      })), error = function(e) NULL),
     area_estudio = sf::st_sf(nombre = "\u00c1rea de estudio", geometry = site)
   ))
   attr(sheet_plot, "saywa_frames") <- frames
@@ -928,6 +1192,14 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     ggplot2::theme_void()
 }
 
+# progress of a long sheet: the app sets option saywa.progress to a function
+# (fraction, message) that writes where the sheet is; outside the app it does nothing
+saywa_progress <- function(p, msg) {
+  f <- getOption("saywa.progress")
+  if(is.function(f)) try(f(p, msg), silent = TRUE)
+  invisible(NULL)
+}
+
 # in-memory cache: heavy results that do not change during an R session
 saywa_mem <- new.env(parent = emptyenv())
 
@@ -1260,7 +1532,8 @@ saywa_accents <- c(
 # NDVI values (recent images with few clouds), coloured with a continuous
 # five-class red-to-green legend, shown only inside the district over the
 # satellite image, with the share of each class
-saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi") {
+saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi",
+                             estilo = "continuo") {
 
   info <- saywa_index_info(indice)
   for(p in c("curl", "jsonlite", "terra")) {
@@ -1289,7 +1562,12 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
                                      ncols = w, nrows = h, crs = paste0("EPSG:", epsg)),
                       method = "near")
     } else {
-      mosaic <- '{"mosaicMethod":"esriMosaicAttribute","sortField":"acquisitiondate","ascending":false,"where":"cloudcover < 0.1"}'
+      # the least cloudy images, one over the other until the whole map is
+      # covered (one image is one satellite pass: a strip, and the latest one
+      # alone left part of the map without index). The Esri service keeps only
+      # the last 14 months, so they are always recent images.
+      mosaic <- paste0('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover",',
+                       '"ascending":true,"where":"cloudcover < 0.3"}')
       saywa_s2_download(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), epsg, w, h,
                         info, mosaic)
     }
@@ -1304,6 +1582,14 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   r[r < info$rango[1] | r > info$rango[2]] <- NA
   r <- terra::mask(r, terra::vect(sf::st_union(sf::st_geometry(area))))
   v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
+
+  # continuous ("stretched" in ArcGIS): the colours of the classes as one
+  # ramp, stretched between the 2 % and 98 % of the values of the district, drawn
+  # smooth; the legend gives the real high and low values. VHI keeps its
+  # classes: its 4 km cells are what NOAA gives.
+  if(identical(estilo, "continuo") && info$id != "vhi" && any(!is.na(v))) {
+    return(saywa_index_stretch(v, info, bb, area, extent, font_family, fecha))
+  }
 
   # five classes with sharp edges, as in ArcGIS NDVI maps
   cl <- info$clases
@@ -1353,4 +1639,90 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
                       hjust = 0, size = 2.7,
                       fontface = "bold", family = font_family)
   )
+}
+
+# "Departamento de Ucayali", but "Comunidad de Madrid" (not "Comunidad de
+# Comunidad de Madrid") when the name already starts with the level
+saywa_titulo <- function(nivel, nombre) {
+  if(startsWith(tolower(nombre), tolower(nivel))) nombre else paste(nivel, "de", nombre)
+}
+
+saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL) {
+  dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
+  q <- stats::quantile(v, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
+  if(!all(is.finite(q)) || q[2] <= q[1]) q <- range(v, na.rm = TRUE) + c(-1e-6, 1e-6)
+  ramp <- grDevices::colorRamp(info$clases$color, space = "Lab")
+  t <- pmin(1, pmax(0, (v - q[1]) / (q[2] - q[1])))
+  col <- rep("#FFFFFF00", length(v))
+  ok <- !is.na(t)
+  col[ok] <- grDevices::rgb(ramp(t[ok]), maxColorValue = 255)
+  image <- matrix(col, nrow = nrow(v), ncol = ncol(v))
+
+  # legend: gradient from high (top) to low, real values of the district
+  lw <- dx * 0.27; lh <- dy * 0.30
+  corners <- list(c(bb[["xmax"]] - dx * 0.015 - lw, bb[["ymin"]] + dy * 0.025),
+                  c(bb[["xmin"]] + dx * 0.015, bb[["ymax"]] - dy * 0.025 - lh),
+                  c(bb[["xmin"]] + dx * 0.015, bb[["ymin"]] + dy * 0.11),
+                  c(bb[["xmax"]] - dx * 0.015 - lw, bb[["ymax"]] - dy * 0.20 - lh))
+  dist_union <- sf::st_union(sf::st_geometry(area))
+  hidden <- vapply(corners, function(o) {
+    box <- sf::st_as_sfc(sf::st_bbox(c(xmin = o[1], ymin = o[2], xmax = o[1] + lw,
+                                       ymax = o[2] + lh), crs = sf::st_crs(extent)))
+    as.numeric(sum(sf::st_area(suppressWarnings(sf::st_intersection(box, dist_union)))))
+  }, numeric(1))
+  o <- corners[[which.min(hidden)]]
+  gx <- o[1] + dx * 0.015; gw <- dx * 0.025
+  gy0 <- o[2] + lh * 0.08; gy1 <- o[2] + lh * 0.72
+  grad <- matrix(grDevices::rgb(ramp(seq(1, 0, length.out = 100)), maxColorValue = 255), ncol = 1)
+  vmax <- max(v, na.rm = TRUE); vmin <- min(v, na.rm = TRUE)
+
+  list(
+    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                               ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE),
+    ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw, ymin = o[2], ymax = o[2] + lh,
+                      fill = "white", alpha = 0.9, color = "grey40", linewidth = 0.2),
+    ggplot2::annotation_raster(grad, xmin = gx, xmax = gx + gw, ymin = gy0, ymax = gy1,
+                               interpolate = TRUE),
+    ggplot2::annotate("rect", xmin = gx, xmax = gx + gw, ymin = gy0, ymax = gy1,
+                      fill = NA, color = "grey30", linewidth = 0.2),
+    ggplot2::annotate("text", x = gx + gw * 1.4, y = c(gy1, gy0),
+                      label = c(sprintf("Alto: %.2f", vmax), sprintf("Bajo: %.2f", vmin)),
+                      hjust = 0, vjust = c(1, 0), size = 2.3, family = font_family),
+    ggplot2::annotate("text", x = gx, y = o[2] + lh * 0.90,
+                      label = paste0(info$sigla, " (Sentinel-2, ", info$res, ")"),
+                      hjust = 0, size = 2.6, fontface = "bold", family = font_family),
+    ggplot2::annotate("text", x = gx, y = o[2] + lh * 0.80,
+                      label = info$nombre, hjust = 0, size = 1.9, colour = "grey30",
+                      family = font_family)
+  )
+}
+
+# curved, tapered arrow (quadratic Bezier) drawn as one polygon in the 0-1
+# coordinates of the sheet; the sheet is not square, so the shape is computed
+# in centimetres and converted back
+saywa_curved_arrow <- function(x, y, bend = 0.25, colour = "#2F5D8A",
+                               width = 42, height = 29.7, body = 0.13, head = 0.42) {
+  p0 <- c(x[1] * width, y[1] * height); p2 <- c(x[2] * width, y[2] * height)
+  d <- p2 - p0; len <- sqrt(sum(d^2))
+  if(len <= 0) return(NULL)
+  nrm <- c(-d[2], d[1]) / len
+  p1 <- (p0 + p2) / 2 + nrm * bend * len
+  hl <- min(head * 1.6, len * 0.35)                 # head length (cm)
+  t <- seq(0, 1, length.out = 60)
+  bez <- function(t) cbind((1 - t)^2 * p0[1] + 2 * (1 - t) * t * p1[1] + t^2 * p2[1],
+                           (1 - t)^2 * p0[2] + 2 * (1 - t) * t * p1[2] + t^2 * p2[2])
+  # stop the body where the head starts
+  pts <- bez(t); seg <- c(0, cumsum(sqrt(rowSums(diff(pts)^2))))
+  keep <- seg <= max(seg) - hl
+  pts <- pts[keep, , drop = FALSE]
+  tan <- diff(pts); tan <- rbind(tan, tan[nrow(tan), ])
+  tan <- tan / sqrt(rowSums(tan^2))
+  nn <- cbind(-tan[, 2], tan[, 1])
+  w <- seq(0.015, body, length.out = nrow(pts))      # thin tail, thicker body
+  left <- pts + nn * w; right <- pts - nn * w
+  base <- pts[nrow(pts), ]; dir <- tan[nrow(tan), ]; nb <- nn[nrow(nn), ]
+  tip <- base + dir * hl
+  poly <- rbind(left, base + nb * head, tip, base - nb * head, right[rev(seq_len(nrow(right))), ])
+  ggplot2::annotate("polygon", x = poly[, 1] / width, y = poly[, 2] / height,
+                    fill = colour, colour = NA)
 }

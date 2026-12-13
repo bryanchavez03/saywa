@@ -12,9 +12,21 @@ has_task_button <- utils::packageVersion("bslib") >= "0.7.0"
 sheet_timeout <- getOption("saywa.sheet_timeout", 180)   # seconds
 
 if(use_mirai) {
-  mirai::daemons(1)                      # one worker is enough on shinyapps.io
-  shiny::onStop(function() mirai::daemons(0))
+  # one worker is enough on shinyapps.io; if the app was stopped badly in this
+  # R session the old daemons are still set and are reset first
+  ok <- tryCatch({ mirai::daemons(1); TRUE }, error = function(e) {
+    try(mirai::daemons(0), silent = TRUE)
+    tryCatch({ mirai::daemons(1); TRUE }, error = function(e) FALSE)
+  })
+  if(isTRUE(ok)) shiny::onStop(function() mirai::daemons(0)) else use_mirai <- FALSE
 }
+
+# saywa opened with devtools::load_all(): the worker must load the same code,
+# not the installed package (it would build the sheet with the old version)
+saywa_dev_path <- tryCatch({
+  if(requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("saywa"))
+    getNamespaceInfo("saywa", "path") else NULL
+}, error = function(e) NULL)
 
 # builds the sheet and a light preview; runs inside the worker, so it only
 # uses saywa:: and returns plain values (plot, preview file, warnings)
@@ -42,6 +54,17 @@ saywa_build_sheet <- function(args) {
   # anything else of this kind is only about text metrics, not the map
   font_warning <- function(w) grepl("font database|font family", conditionMessage(w))
 
+  # progress for the bar of Mapa terreno: "fraction|message" in a small file
+  avance <- function(p, m) {
+    if(!is.null(args$progreso)) try(writeLines(sprintf("%.2f|%s", p, m), args$progreso), silent = TRUE)
+  }
+  old_prog <- options(saywa.progress = avance)
+  on.exit(options(old_prog), add = TRUE)
+  avance(0.05, "Iniciando")
+  if(!is.null(args$dev_path) && !"saywa" %in% loadedNamespaces())
+    suppressMessages(pkgload::load_all(args$dev_path, quiet = TRUE, export_all = FALSE,
+                                       helpers = FALSE, attach_testthat = FALSE))
+
   warnings <- character(0)
   plot <- withCallingHandlers(
     if(identical(args$tipo, "ndvi")) {
@@ -55,12 +78,14 @@ saywa_build_sheet <- function(args) {
       if(!font_warning(w)) warnings <<- c(warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
     })
+  avance(0.92, "Dibujando la vista previa")
   preview <- tempfile(fileext = ".png")
   withCallingHandlers(
     ggplot2::ggsave(preview, plot, width = 42, height = 29.7, units = "cm",
                     dpi = 72, bg = "white",
                     device = if(requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"),
     warning = function(w) if(font_warning(w)) invokeRestart("muffleWarning"))
+  avance(1, "Listo")
   list(plot = plot, preview = preview, warnings = warnings, tipo = args$tipo)
 }
 # only base R and saywa inside: the worker does not need this file's objects
@@ -204,8 +229,53 @@ function(input, output, session) {
     updateNavbarPage(session, "tabs", selected = "Terreno")
   })
 
-  observeEvent(input$go_lab, {
-    updateNavbarPage(session, "tabs", selected = "Laboratorio")
+  # tutorial video: www/tutorial.mp4 or options(saywa.tutorial = "<youtube embed url>")
+  output$tutorial_video <- renderUI({
+    url <- getOption("saywa.tutorial", "")
+    if(file.exists(file.path("www", "tutorial.mp4"))) {
+      tags$video(src = "tutorial.mp4", controls = NA, class = "saywa-video")
+    } else if(nzchar(url)) {
+      div(class = "saywa-video-wrap",
+          tags$iframe(src = url, class = "saywa-video", allowfullscreen = NA,
+                      allow = "accelerometer; encrypted-media; picture-in-picture",
+                      frameborder = "0"))
+    } else {
+      div(class = "saywa-video-empty",
+          icon("circle-play"),
+          p(tr("El video tutorial estar\u00e1 disponible pronto.",
+               "The video tutorial will be available soon.")),
+          tags$small(class = "text-muted",
+                     tr("Mientras tanto, sigue las instrucciones b\u00e1sicas de abajo.",
+                        "Meanwhile, follow the basic steps below.")))
+    }
+  })
+
+  # news: first section of NEWS.md of the installed package
+  output$news <- renderUI({
+    f <- system.file("NEWS.md", package = "saywa")
+    if(!nzchar(f)) return(tags$small(class = "text-muted", "NEWS.md"))
+    x <- readLines(f, encoding = "UTF-8", warn = FALSE)
+    head_at <- grep("^# ", x)
+    if(length(head_at) == 0) return(NULL)
+    end <- if(length(head_at) > 1) head_at[2] - 1 else length(x)
+    HTML(shiny::markdown(paste(x[head_at[1]:end], collapse = "\n")))
+  })
+
+  # recent projects: kept in this browser by saywa_ui.js
+  observeEvent(fieldbook(), {
+    if(identical(input$source, "gsheet") && nzchar(trimws(input$gsheet_url))) {
+      session$sendCustomMessage("saywa-recent", list(
+        url = trimws(input$gsheet_url), tab = input$gsheet_tab,
+        n = nrow(fieldbook()), date = format(Sys.Date(), "%d/%m/%Y")))
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$recent_open, {
+    rec <- input$recent_open
+    updateRadioButtons(session, "source", selected = "gsheet")
+    updateTextInput(session, "gsheet_url", value = rec$url)
+    if(!is.null(rec$tab) && nzchar(rec$tab)) updateTextInput(session, "gsheet_tab", value = rec$tab)
+    updateNavbarPage(session, "tabs", selected = "Diseno")
   })
 
   # nothing loaded yet: show what to do instead of an empty table
@@ -250,7 +320,15 @@ function(input, output, session) {
 
   # fieldbook with the column names saywa expects ------------------------------
 
+  # without a fieldbook, saywa works with coordinates only: one rectangle, the
+  # study area, with the width and length of the Plots card
+  sin_fb <- reactive(!isTRUE(has_fb()))
+
   fb_ready <- reactive({
+    if(sin_fb()) {
+      return(data.frame(rows = 1, cols = 1, plots = "1",
+                        area = "\u00c1rea de estudio", stringsAsFactors = FALSE))
+    }
     fb <- fieldbook()
     req(input$col_rows %in% names(fb), input$col_cols %in% names(fb))
     num <- function(x) suppressWarnings(as.numeric(as.character(x)))
@@ -280,17 +358,104 @@ function(input, output, session) {
   pos <- debounce(reactive(list(lon = input$lon, lat = input$lat,
                                 angulo = input$angulo)), 500)
 
+  # field drawn on the image (Terreno, "Dibujar terreno") ------------------------
+
+  dibujo <- reactiveVal(NULL)
+  observeEvent(input$terreno_dibujo, {
+    xy <- input$terreno_dibujo$coords
+    if(is.null(xy) || length(xy) < 3) { dibujo(NULL); return() }
+    m <- do.call(rbind, lapply(xy, function(p) as.numeric(unlist(p))[1:2]))
+    m <- rbind(m, m[1, ])
+    g <- tryCatch(sf::st_make_valid(sf::st_sfc(sf::st_polygon(list(m)), crs = 4326)),
+                  error = function(e) NULL)
+    if(is.null(g) || sf::st_is_empty(g)) {
+      showNotification("No se pudo usar el dibujo: revisa que los lados no se crucen.", type = "warning")
+      return()
+    }
+    dibujo(g)
+    # every tab (Clima, Suelo, lamina) follows the drawn field
+    cen <- sf::st_coordinates(suppressWarnings(sf::st_centroid(g)))
+    # unname(): a named number goes to the browser as {"Y": ...} and the input empties
+    updateNumericInput(session, "lat", value = unname(round(cen[1, 2], 6)))
+    updateNumericInput(session, "lon", value = unname(round(cen[1, 1], 6)))
+  })
+
+  # the field from pasted corners or a file: the same as a drawing
+  usar_terreno <- function(g, origen) {
+    dibujo(sf::st_sfc(sf::st_geometry(g)[[1]], crs = 4326))
+    cen <- sf::st_coordinates(suppressWarnings(sf::st_centroid(g)))
+    updateNumericInput(session, "lat", value = unname(round(cen[1, 2], 6)))
+    updateNumericInput(session, "lon", value = unname(round(cen[1, 1], 6)))
+    session$sendCustomMessage("saywa3dfly", list(lon = unname(cen[1, 1]), lat = unname(cen[1, 2]), zoom = 17))
+    showNotification(paste0("Terreno cargado (", origen, ")",
+                            if(isTRUE(attr(g, "ordenado"))) ": ordenamos las esquinas para que los lados no se crucen" else "",
+                            "."), type = "message", duration = 6)
+  }
+  observeEvent(input$esquinas_go, {
+    g <- tryCatch(saywa::saywa_terreno(input$esquinas), error = function(e) e)
+    if(inherits(g, "error")) return(showNotification(conditionMessage(g), type = "error", duration = 8))
+    usar_terreno(g, "esquinas pegadas")
+  })
+  observeEvent(input$terreno_file, {
+    f <- input$terreno_file
+    # keep the extension: sf reads the format from it
+    path <- file.path(dirname(f$datapath), f$name)
+    file.copy(f$datapath, path, overwrite = TRUE)
+    g <- tryCatch(saywa::saywa_terreno(path), error = function(e) e)
+    if(inherits(g, "error")) return(showNotification(conditionMessage(g), type = "error", duration = 8))
+    usar_terreno(g, f$name)
+  })
+
+  # a new place far from the drawing (search, other coordinates) leaves it behind
+  observeEvent(pos(), {
+    g <- dibujo(); p <- pos()
+    req(g, is.numeric(p$lon), is.numeric(p$lat))
+    pt <- sf::st_sfc(sf::st_point(c(p$lon, p$lat)), crs = 4326)
+    d <- suppressMessages(as.numeric(sf::st_distance(pt, g)))
+    if(is.finite(d) && d > 2000) {
+      dibujo(NULL)
+      showNotification("Nuevo lugar: se borr\u00f3 el terreno dibujado.", type = "message", duration = 5)
+    }
+  }, ignoreInit = TRUE)
+
+  output$dibujo_info <- renderUI({
+    g <- dibujo(); req(g)
+    s2 <- suppressMessages(sf::sf_use_s2(TRUE)); on.exit(suppressMessages(sf::sf_use_s2(s2)))
+    a <- as.numeric(sf::st_area(g)); per <- as.numeric(sf::st_length(sf::st_cast(g, "MULTILINESTRING")))
+    n <- nrow(sf::st_coordinates(g)) - 1
+    div(class = "saywa-draw-info",
+        icon("draw-polygon"),
+        tags$b(tr(" Terreno dibujado: ", " Drawn field: ")),
+        sprintf("%s m\u00b2 (%s ha) \u00b7 per\u00edmetro %s m \u00b7 %d v\u00e9rtices",
+                format(round(a), big.mark = " "), format(round(a / 1e4, 3), nsmall = 3),
+                format(round(per, 1), nsmall = 1), n),
+        if(!sin_fb()) tags$small(class = "text-muted",
+          tr(" (con fieldbook, el dibujo es solo referencia: las parcelas siguen tu dise\u00f1o)",
+             " (with a fieldbook the drawing is a reference only)")),
+        tags$button(type = "button", class = "btn btn-link btn-sm", onclick = "saywa3dDrawClear()",
+                    icon("trash"), tr(" Borrar dibujo", " Clear drawing")))
+  })
+
   georef <- reactive({
+    # without fieldbook the drawn field is the study area
+    if(sin_fb() && !is.null(dibujo())) {
+      return(sf::st_sf(rows = 1, cols = 1, plots = "1", area = "\u00c1rea de estudio",
+                       geometry = dibujo()))
+    }
     p <- pos()
     req(is.numeric(p$lon), is.numeric(p$lat), abs(p$lat) <= 90, abs(p$lon) <= 180)
     saywa_georef(plots(), lon = p$lon, lat = p$lat, angulo = p$angulo)
   })
 
+  # columns for colour and label (fixed ones without a fieldbook)
+  fill_col <- reactive(if(sin_fb()) "area" else fill_col())
+  label_col <- reactive(if(sin_fb()) "plots" else label_col())
+
   # treatment colors ---------------------------------------------------------------
 
   levels_fill <- reactive({
-    req(input$col_fill %in% names(fb_ready()))
-    sort(unique(as.character(fb_ready()[[input$col_fill]])))
+    req(fill_col() %in% names(fb_ready()))
+    sort(unique(as.character(fb_ready()[[fill_col()]])))
   })
 
   output$palette_ui <- renderUI({
@@ -366,7 +531,17 @@ function(input, output, session) {
     updateNumericInput(session, "lat", value = round(lat, 6))
     updateNumericInput(session, "lon", value = round(lon, 6))
     leaflet::leafletProxy("map") |> leaflet::setView(lng = lon, lat = lat, zoom = zoom)
+    # the 3D view jumps to the place at once (it does not wait for the plots)
+    session$sendCustomMessage("saywa3dfly", list(lon = lon, lat = lat, zoom = min(zoom, 17)))
   }
+
+  # the coordinates field always shows the current point (search, click, paste)
+  observeEvent(list(input$lat, input$lon), {
+    req(is.numeric(input$lat), is.numeric(input$lon))
+    txt <- paste0(round(input$lat, 6), ", ", round(input$lon, 6))
+    if(!identical(trimws(input$coords_paste), txt))
+      updateTextInput(session, "coords_paste", value = txt)
+  }, ignoreInit = TRUE)
 
   observeEvent(input$coords_go, {
     nums <- suppressWarnings(as.numeric(regmatches(
@@ -378,23 +553,38 @@ function(input, output, session) {
     go_to(lat = nums[1], lon = nums[2])
   })
 
+  # a suggestion chosen in the search box (saywa_ui.js, Photon): Peru or world
+  observeEvent(input$place_pick, {
+    pk <- input$place_pick
+    lat <- suppressWarnings(as.numeric(pk$lat)); lon <- suppressWarnings(as.numeric(pk$lon))
+    req(is.finite(lat), is.finite(lon))
+    showNotification(paste("\u2713", pk$label), type = "message", duration = 4)
+    go_to(lat = lat, lon = lon, zoom = 15)
+  })
+
+  # magnifier with no suggestion on screen: ask Nominatim, Peru first and then
+  # the world; 8 s at most so the app never hangs
   observeEvent(input$place_go, {
-    req(nzchar(input$place))
-    # Peru first: a bare district name ("churuja") finds the Peruvian place
-    url <- paste0("https://nominatim.openstreetmap.org/search?format=json&limit=1",
-                  "&countrycodes=pe&accept-language=es&q=",
-                  utils::URLencode(input$place, reserved = TRUE))
-    # Nominatim asks for an identifying User-Agent; 10 s so the app never hangs
-    res <- tryCatch({
-      h <- curl::new_handle(timeout = 10, connecttimeout = 5,
-                            useragent = "saywa R package (github.com/bryanchavez03/saywa)")
-      r <- curl::curl_fetch_memory(url, handle = h)
-      if(r$status_code != 200) stop("HTTP ", r$status_code)
-      jsonlite::fromJSON(rawToChar(r$content))
-    }, error = function(e) NULL)
-    if(is.null(res) || length(res) == 0 || NROW(res) == 0) {
-      showNotification("No se encontr\u00f3 el lugar. Prueba con distrito y regi\u00f3n.",
-                       type = "warning")
+    q <- trimws(input$place)
+    req(nzchar(q))
+    buscar <- function(pais) {
+      url <- paste0("https://nominatim.openstreetmap.org/search?format=json&limit=1",
+                    "&accept-language=es", if(nzchar(pais)) paste0("&countrycodes=", pais),
+                    "&q=", utils::URLencode(q, reserved = TRUE))
+      tryCatch({
+        h <- curl::new_handle(timeout = 8, connecttimeout = 4,
+                              useragent = "saywa R package (github.com/bryanchavez03/saywa)")
+        r <- curl::curl_fetch_memory(url, handle = h)
+        if(r$status_code != 200) stop("HTTP ", r$status_code)
+        x <- jsonlite::fromJSON(rawToChar(r$content))
+        if(NROW(x) == 0) NULL else x
+      }, error = function(e) NULL)
+    }
+    res <- buscar("pe")
+    if(is.null(res)) res <- buscar("")
+    if(is.null(res)) {
+      showNotification("No se encontr\u00f3 el lugar. Escribe al menos 3 letras y elige una sugerencia, o pega las coordenadas de Google Maps.",
+                       type = "warning", duration = 7)
       return()
     }
     showNotification(paste("\u2713", res$display_name[1]), type = "message", duration = 4)
@@ -409,8 +599,10 @@ function(input, output, session) {
         type = "error", id = "coords_warn")
     } else if(input$lat < -19 || input$lat > 1 || input$lon < -82 || input$lon > -68) {
       showNotification(
-        "El punto est\u00e1 fuera del Per\u00fa. En Per\u00fa la latitud va de 0 a -18 y la longitud de -69 a -81.",
-        type = "warning", id = "coords_warn")
+        paste("Fuera del Per\u00fa: la l\u00e1mina usa los l\u00edmites administrativos del pa\u00eds",
+              "(geoBoundaries) en lugar de los del INEI.",
+              "Si el punto deb\u00eda estar en el Per\u00fa, revisa el signo y el orden de latitud y longitud."),
+        type = "message", id = "coords_warn", duration = 8)
     } else {
       removeNotification("coords_warn")
     }
@@ -424,10 +616,10 @@ function(input, output, session) {
   observe({
     req(map_ready())
     g <- georef()
-    fill <- input$col_fill
+    fill <- fill_col()
     lv <- levels_fill()
     colors <- unname(stats::setNames(palette(), lv)[as.character(g[[fill]])])
-    label <- as.character(g[[input$col_label]])
+    label <- as.character(g[[label_col()]])
     # fieldbook values come from the user's file: escape them before using HTML
     esc <- htmltools::htmlEscape
     info <- paste0("<b>", esc(label), "</b><br>", esc(fill), ": ", esc(as.character(g[[fill]])))
@@ -484,10 +676,10 @@ function(input, output, session) {
     g <- tryCatch(georef(), error = function(e) NULL)
 
     if(!is.null(g) && nrow(g) > 0) {
-      fill <- input$col_fill
+      fill <- fill_col()
       lv <- levels_fill()
       colors <- unname(stats::setNames(palette(), lv)[as.character(g[[fill]])])
-      label <- as.character(g[[input$col_label]])
+      label <- as.character(g[[label_col()]])
 
       # height of the blocks: flat (painted on the ground) or a variable
       # scaled to the size of the plots, so the 3D bars stay readable
@@ -564,7 +756,14 @@ function(input, output, session) {
         },
         if(!is.null(cl)) tags$tr(
           tags$th(span(class = "lang-es", "Meses secos (P < 2T)"), span(class = "lang-en", "Dry months (P < 2T)")),
-          tags$td(sum(cl$pp < 2 * cl$tmed)))
+          tags$td(sum(cl$pp < 2 * cl$tmed))),
+        if(!is.null(th <- thorn())) tags$tr(
+          tags$th(span(class = "lang-es", "Clima (Thornthwaite)"), span(class = "lang-en", "Climate (Thornthwaite)")),
+          tags$td(tags$b(th$formula), tags$br(), tags$small(th$descripcion),
+                  tags$br(), tags$small(class = "text-muted",
+                    sprintf("EP %s mm/a\u00f1o, d\u00e9ficit %s mm, exceso %s mm, Im %s",
+                            th$indices[["ep_anual"]], th$indices[["deficit"]], th$indices[["exceso"]],
+                            th$indices[["Im"]]))))
       ),
       if(!is.null(cl) && saywa:::saywa_climate_warning(attr(cl, "altitud_celda"), s$altitud))
         div(class = "alert alert-warning py-1 px-2 mt-2 small",
@@ -576,6 +775,29 @@ function(input, output, session) {
     )
   })
 
+  # Thornthwaite with the same monthly normals of the climograph
+  thorn <- reactive({
+    s <- site(); req(s$clima)
+    tryCatch(saywa::saywa_thornthwaite(s$clima, lat = input$lat), error = function(e) NULL)
+  })
+  output$thorn_plot <- renderPlot({
+    th <- thorn(); req(th)
+    saywa::saywa_thornthwaite_plot(th, font = input$font)
+  }, res = 96)
+  output$thorn_png <- downloadHandler(
+    filename = function() paste0(base_name(), "_thornthwaite.png"),
+    content = function(file) ggplot2::ggsave(file, saywa::saywa_thornthwaite_plot(thorn(), font = input$font),
+                                             width = 16, height = 10, units = "cm", dpi = 600, bg = "white"))
+  output$thorn_xlsx <- downloadHandler(
+    filename = function() paste0(base_name(), "_thornthwaite.xlsx"),
+    content = function(file) {
+      th <- thorn()
+      writexl::write_xlsx(list(balance_mensual = th$mensual,
+                               indices = data.frame(indice = names(th$indices), valor = unname(th$indices)),
+                               clasificacion = data.frame(formula = th$formula, descripcion = th$descripcion,
+                                                          fuente = th$fuente)), file)
+    })
+
   output$site_plot <- renderPlot({
     s <- site()
     req(s$clima)
@@ -584,18 +806,34 @@ function(input, output, session) {
 
   # clima del ensayo (Open-Meteo) ---------------------------------------------------
 
+  # the reason of the last failure stays on the page (not only a notice that
+  # disappears and leaves "choose the sowing date")
+  clima_error <- reactiveVal(NULL)
   clima <- eventReactive(input$clima_go, {
     req(is.finite(input$lat), is.finite(input$lon))
     fin <- if(isTRUE(input$clima_hasta_hoy)) NULL else input$clima_cosecha
+    clima_error(NULL)
     withProgress(message = "Consultando Open-Meteo...", value = 0.5, {
       tryCatch(saywa::saywa_clima(input$lat, input$lon, siembra = input$clima_siembra,
                                   cosecha = fin, tbase = input$clima_tbase),
                error = function(e) {
+                 clima_error(conditionMessage(e))
                  showNotification(conditionMessage(e), type = "error", duration = 10)
                  NULL
                })
     })
   })
+
+  output$clima_extra_plot <- renderPlot({
+    x <- clima()
+    validate(need(!is.null(x) && !is.null(x$campania), "Consulta el clima de la campa\u00f1a."))
+    tryCatch(saywa::saywa_clima_extra_plot(x, font = input$font),
+             error = function(e) validate(need(FALSE, conditionMessage(e))))
+  }, res = 96)
+  output$dl_extra_png <- downloadHandler(
+    filename = function() paste0(base_name(), "_clima_variables.png"),
+    content = function(file) ggplot2::ggsave(file, saywa::saywa_clima_extra_plot(clima(), font = input$font),
+                                             width = 16, height = 12, units = "cm", dpi = 600, bg = "white"))
 
   output$clima_now <- renderUI({
     x <- clima()
@@ -631,6 +869,7 @@ function(input, output, session) {
 
   output$clima_plot <- renderImage({
     x <- clima()
+    validate(need(is.null(clima_error()), clima_error()))
     validate(need(!is.null(x) && !is.null(x$campania) && nrow(x$campania) > 1,
                   "Elige la fecha de siembra y presiona \"Consultar clima\"."))
     f <- tempfile(fileext = ".png")
@@ -702,7 +941,7 @@ function(input, output, session) {
 
   lab_plot <- reactive({
     lv <- levels_fill()
-    saywa::saywa_lab_plot(lab(), fill = input$col_fill, label = input$col_label,
+    saywa::saywa_lab_plot(lab(), fill = fill_col(), label = label_col(),
                           title = if(nzchar(input$lab_title)) input$lab_title else NULL,
                           lugar = input$lab_place, palette = palette(),
                           font = input$font)
@@ -742,7 +981,7 @@ function(input, output, session) {
     filename = function() paste0(base_name(), "_ubicacion_", input$lab_unit, ".xlsx"),
     content = function(file) {
       d <- sf::st_drop_geometry(lab())
-      keep <- unique(c(intersect(c("qrcode", input$col_label, input$col_fill), names(d)),
+      keep <- unique(c(intersect(c("qrcode", label_col(), fill_col()), names(d)),
                        if(isTRUE(input$lab_by_block)) input$lab_block,
                        "rows", "cols", "x_cm", "y_cm"))
       writexl::write_xlsx(list(ubicacion = d[, keep, drop = FALSE]), file)
@@ -764,6 +1003,95 @@ function(input, output, session) {
   # freeze while boundaries, basemap and OpenStreetMap are downloaded, other
   # users keep working, and a server that never answers is cut at 3 minutes.
   # Without 'mirai' installed it falls back to the same code in this process.
+  # own layers imported in Mapa terreno, each with its colour
+  capas <- reactive({
+    f <- input$capas_files
+    if(is.null(f) || nrow(f) == 0) return(list())
+    out <- list()
+    for(i in seq_len(nrow(f))) {
+      # the browser keeps the original name; the extension tells the format
+      path <- file.path(dirname(f$datapath[i]), f$name[i])
+      file.copy(f$datapath[i], path, overwrite = TRUE)
+      x <- tryCatch(saywa::saywa_read_layer(path, nombre = tools::file_path_sans_ext(f$name[i])),
+                    error = function(e) {
+                      showNotification(paste0(f$name[i], ": ", conditionMessage(e)),
+                                       type = "error", duration = 8)
+                      NULL
+                    })
+      if(!is.null(x)) out[[length(out) + 1]] <- x
+    }
+    out
+  })
+
+  output$capas_ui <- renderUI({
+    k <- capas()
+    if(!length(k)) return(NULL)
+    pal <- c("#1f78b4", "#33a02c", "#e31a1c", "#ff7f00", "#6a3d9a", "#b15928")
+    tagList(lapply(seq_along(k), function(i) {
+      cols <- setdiff(names(k[[i]]$data), attr(k[[i]]$data, "sf_column"))
+      div(class = "saywa-layer-row",
+          tags$strong(k[[i]]$nombre),
+          fluidRow(
+            column(6, colourpicker::colourInput(paste0("capa_col_", i), tr("Color", "Colour"),
+                                                pal[(i - 1) %% length(pal) + 1])),
+            column(6, sliderInput(paste0("capa_op_", i), tr("Relleno", "Fill"), 0, 1, 0.3, 0.1))),
+          selectInput(paste0("capa_lab_", i), tr("Etiqueta", "Label"),
+                      c(stats::setNames("", "\u2014"), cols)))
+    }))
+  })
+
+  capas_estilo <- function() {
+    k <- capas()
+    lapply(seq_along(k), function(i) {
+      col <- input[[paste0("capa_col_", i)]]; if(is.null(col)) col <- "#1f78b4"
+      op <- input[[paste0("capa_op_", i)]]; if(is.null(op)) op <- 0.3
+      utils::modifyList(k[[i]], list(color = col, relleno = if(op > 0) col else NA,
+                                     opacidad = op, etiqueta = input[[paste0("capa_lab_", i)]]))
+    })
+  }
+
+  # notes: "lat, lon, text" one per line
+  notas <- function() {
+    x <- trimws(strsplit(if(is.null(input$anotaciones)) "" else input$anotaciones, "\n")[[1]])
+    x <- x[nzchar(x)]
+    if(!length(x)) return(NULL)
+    parts <- strsplit(x, ",")
+    ok <- vapply(parts, length, 1L) >= 3
+    if(any(!ok)) showNotification("Anotaciones: usa 'lat, lon, texto' en cada l\u00ednea.",
+                                  type = "warning", duration = 6)
+    parts <- parts[ok]
+    if(!length(parts)) return(NULL)
+    data.frame(lat = as.numeric(vapply(parts, `[`, "", 1)),
+               lon = as.numeric(vapply(parts, `[`, "", 2)),
+               texto = trimws(vapply(parts, function(p) paste(p[-(1:2)], collapse = ","), "")))
+  }
+
+  # each template starts with its own panels; the user can change them
+  observeEvent(input$plantilla, {
+    updateCheckboxGroupInput(session, "paneles", selected = switch(input$plantilla,
+      clasica = c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin"),
+      columna = c("pais", "nivel1", "nivel2", "leyenda", "cajetin"),
+      circulos = c("pais", "nivel1", "leyenda", "cajetin"),
+      solo_mapa = character(0)))
+  }, ignoreInit = TRUE)
+
+  # zoom circles: "lat, lon, radius, title" per line (radius and title optional)
+  lupas_df <- function() {
+    txt <- trimws(strsplit(if(is.null(input$lupas)) "" else input$lupas, "\n")[[1]])
+    txt <- txt[nzchar(txt)]
+    if(!length(txt)) return(NULL)
+    parts <- lapply(strsplit(txt, ","), trimws)
+    ok <- vapply(parts, function(p) length(p) >= 2 && !anyNA(suppressWarnings(as.numeric(p[1:2]))), logical(1))
+    if(any(!ok)) showNotification("Lupas: usa 'lat, lon, radio, t\u00edtulo' en cada l\u00ednea.",
+                                  type = "warning", duration = 6)
+    parts <- parts[ok]
+    if(!length(parts)) return(NULL)
+    data.frame(lat = as.numeric(vapply(parts, `[`, "", 1)),
+               lon = as.numeric(vapply(parts, `[`, "", 2)),
+               radio = suppressWarnings(as.numeric(vapply(parts, function(p) if(length(p) >= 3) p[3] else NA_character_, ""))),
+               titulo = vapply(parts, function(p) if(length(p) >= 4) paste(p[-(1:3)], collapse = ",") else "", ""))
+  }
+
   sheet_args <- function() {
     common <- list(project = input$project, author = input$author,
                    advisor = input$advisor, institution = input$institution,
@@ -774,9 +1102,9 @@ function(input, output, session) {
                   indice = input$indice))
     }
     g <- georef()
-    g[[input$col_fill]] <- as.character(g[[input$col_fill]])
+    g[[fill_col()]] <- as.character(g[[fill_col()]])
     list(tipo = "ubicacion", common = common, map = list(
-      georef = g, fill = input$col_fill, label = input$col_label,
+      georef = g, fill = fill_col(), label = label_col(),
       title = input$title, sheet = input$sheet, date = input$date,
       qr = switch(input$qr_mode, maps = "maps", url = input$qr_url, none = NULL),
       fondo = input$fondo, distrito = input$distrito,
@@ -784,10 +1112,19 @@ function(input, output, session) {
       # uploaded file: a temporary file of this server, readable by the worker
       foto = if(!is.null(input$foto)) input$foto$datapath else NULL,
       foto_pos = input$foto_pos,
-      detalle = input$detalle, capas = input$capas))
+      capas_extra = capas_estilo(), anotaciones = notas(),
+      elementos = if(is.null(input$elementos)) character(0) else input$elementos,
+      detalle = input$detalle, capas = input$capas,
+      indice_estilo = if(is.null(input$indice_estilo)) "continuo" else input$indice_estilo,
+      insets_estilo = if(is.null(input$insets_estilo)) "atlas" else input$insets_estilo,
+      plantilla = if(is.null(input$plantilla)) "clasica" else input$plantilla,
+      voltear = if(is.null(input$voltear)) "no" else input$voltear,
+      paneles = if(is.null(input$paneles)) character(0) else input$paneles,
+      lupas = lupas_df()))
   }
 
   sheet_task <- ExtendedTask$new(function(args) {
+    args$dev_path <- saywa_dev_path
     if(use_mirai) {
       mirai::mirai(saywa_build_sheet(args), args = args,
                    saywa_build_sheet = saywa_build_sheet,
@@ -798,13 +1135,50 @@ function(input, output, session) {
   })
   if(has_task_button) bslib::bind_task_button(sheet_task, "make")
 
+  # progress bar of the sheet: the worker writes its step in this file
+  prog_path <- reactiveVal(NULL)
+  prog_start <- reactiveVal(Sys.time())
+  prog <- reactivePoll(500, session,
+    checkFunc = function() {
+      f <- prog_path()
+      if(is.null(f) || !file.exists(f)) "" else paste(file.mtime(f), file.size(f))
+    },
+    valueFunc = function() {
+      f <- prog_path()
+      if(is.null(f) || !file.exists(f)) return(c(0.02, "Iniciando"))
+      x <- tryCatch(readLines(f, warn = FALSE, encoding = "UTF-8")[1], error = function(e) NA)
+      if(is.na(x) || !grepl("\\|", x)) return(c(0.02, "Iniciando"))
+      strsplit(x, "|", fixed = TRUE)[[1]][1:2]
+    })
+
+  output$sheet_progress <- renderUI({
+    if(!identical(sheet_task$status(), "running")) return(NULL)
+    invalidateLater(1000)
+    v <- prog()
+    pct <- max(2, min(100, round(100 * suppressWarnings(as.numeric(v[1])))))
+    seg <- round(as.numeric(difftime(Sys.time(), prog_start(), units = "secs")))
+    div(class = "saywa-progress",
+        div(class = "saywa-progress-top",
+            span(icon("spinner", class = "fa-spin"), " ", v[2]),
+            span(class = "text-muted", sprintf("%d %% \u00b7 %d s", pct, seg))),
+        div(class = "saywa-progress-track", role = "progressbar",
+            `aria-valuenow` = pct, `aria-valuemin` = 0, `aria-valuemax` = 100,
+            div(class = "saywa-progress-bar", style = sprintf("width:%d%%", pct))),
+        if(seg > 60) tags$small(class = "text-muted",
+          "La primera vez en esta computadora descarga l\u00edmites y capas; las siguientes ser\u00e1n m\u00e1s r\u00e1pidas."))
+  })
+
   observeEvent(input$make, {
     args <- tryCatch(sheet_args(), error = function(e) NULL)
     if(is.null(args)) {
-      showNotification("Primero carga el fieldbook y ubica el ensayo en Terreno.",
+      showNotification("Ubica el ensayo en Terreno (con o sin fieldbook).",
                        type = "warning", duration = 6)
       return()
     }
+    f <- tempfile("saywa_progreso_", fileext = ".txt")
+    writeLines("0.02|Iniciando", f)
+    prog_path(f); prog_start(Sys.time())
+    args$progreso <- f
     sheet_task$invoke(args)
   })
 
@@ -813,16 +1187,16 @@ function(input, output, session) {
       if(inherits(e, "shiny.silent.error")) stop(e)
       msg <- conditionMessage(e)
       if(grepl("timed out", msg, ignore.case = TRUE)) {
-        msg <- paste("Tardó más de", sheet_timeout / 60, "minutos.",
-                     "Prueba con fondo 'Ninguno' o sin ríos y vías, y vuelve a generar.")
+        msg <- paste("Tard\u00f3 m\u00e1s de", sheet_timeout / 60, "minutos.",
+                     "Prueba con fondo 'Ninguno' o sin r\u00edos y v\u00edas, y vuelve a generar.")
       }
-      validate(need(FALSE, paste("No se pudo generar la lámina:", msg)))
+      validate(need(FALSE, paste("No se pudo generar la l\u00e1mina:", msg)))
     })
     # a mirai error comes back as a value, not as an R error
     if(inherits(res, "errorValue") || inherits(res, "miraiError")) {
-      validate(need(FALSE, paste("No se pudo generar la lámina:",
+      validate(need(FALSE, paste("No se pudo generar la l\u00e1mina:",
                                  if(inherits(res, "errorValue") && unclass(res) == 5L)
-                                   "el servidor de mapas no respondió a tiempo. Prueba con fondo 'Ninguno'."
+                                   "el servidor de mapas no respondi\u00f3 a tiempo. Prueba con fondo 'Ninguno'."
                                  else as.character(res))))
     }
     res
@@ -835,7 +1209,7 @@ function(input, output, session) {
   })
 
   output$sheet_plot <- renderImage({
-    validate(need(input$make > 0, "Presiona \"Generar lámina\"."))
+    validate(need(input$make > 0, "Presiona \"Generar l\u00e1mina\"."))
     s <- sheet()
     f <- tempfile(fileext = ".png")
     if(!is.null(s$preview) && file.exists(s$preview)) {
@@ -859,7 +1233,7 @@ function(input, output, session) {
         # written with its real name first, so Google Earth shows that name
         dir <- tempfile(); dir.create(dir)
         out <- saywa_export(georef(), file.path(dir, base_name()), format = format,
-                            label = input$col_label, info = input$col_fill,
+                            label = label_col(), info = fill_col(),
                             palette = palette())
         file.copy(out, file, overwrite = TRUE)
       }
@@ -877,7 +1251,7 @@ function(input, output, session) {
       unlink(dir, recursive = TRUE)
       dir.create(dir)
       saywa_export(georef(), file.path(dir, "parcelas"), format = "shp",
-                   label = input$col_label, info = input$col_fill)
+                   label = label_col(), info = fill_col())
       utils::zip(file, list.files(dir, full.names = TRUE), flags = "-j9Xq")
     }
   )
@@ -930,4 +1304,336 @@ function(input, output, session) {
       file.copy(tmp, file, overwrite = TRUE)
     }
   )
+
+  # riego (FAO-56) -------------------------------------------------------------
+
+  kc_tab <- saywa::saywa_kc_fao()
+  suelos <- saywa::saywa_suelos_fao()
+
+  # crop -> suggested Kc of FAO-56 (always editable)
+  observeEvent(list(input$riego_cultivo, input$riego_etapa), {
+    k <- kc_tab[kc_tab$cultivo == input$riego_cultivo, ]
+    if(nrow(k) == 0) return()
+    updateNumericInput(session, "riego_kc_ini", value = k$kc_ini)
+    updateNumericInput(session, "riego_kc_med", value = k$kc_med)
+    updateNumericInput(session, "riego_kc_fin", value = k$kc_fin)
+    v <- switch(input$riego_etapa, ini = k$kc_ini, med = k$kc_med, fin = k$kc_fin,
+                # development: FAO-56 goes linearly from Kc ini to Kc mid
+                dev = round((k$kc_ini + k$kc_med) / 2, 2))
+    updateNumericInput(session, "riego_kc", value = v)
+  })
+
+  output$riego_kc_nota <- renderUI({
+    k <- kc_tab[kc_tab$cultivo == input$riego_cultivo, ]
+    txt <- if(nrow(k) == 0) {
+      tr("Escribe los Kc de tu cultivo.", "Type the Kc of your crop.")
+    } else {
+      tr(paste0("Kc de FAO-56 (Cuadro 12) para clima subh\u00famedo; aj\u00fastalos a tu zona.",
+                if(nzchar(k$nota)) paste0(" ", k$nota, ".") else ""),
+         "FAO-56 Kc (Table 12) for a sub-humid climate; adjust them to your area.")
+    }
+    tags$small(class = "text-muted", txt)
+  })
+
+  observeEvent(input$riego_textura, {
+    k <- suelos[suelos$textura == input$riego_textura, ]
+    if(nrow(k) == 0) return()
+    updateNumericInput(session, "riego_cc", value = k$cc)
+    updateNumericInput(session, "riego_pmp", value = k$pmp)
+  })
+
+  # suelo: SoilGrids, analisis de laboratorio y agua del suelo ------------------
+
+  suelo_error <- reactiveVal(NULL)
+  suelo_sg <- eventReactive(input$suelo_go, {
+    req(is.finite(input$lat), is.finite(input$lon))
+    suelo_error(NULL)
+    withProgress(message = "Consultando SoilGrids (ISRIC)...", value = 0.5, {
+      tryCatch(saywa::saywa_suelo(input$lat, input$lon),
+               error = function(e) { suelo_error(conditionMessage(e)); NULL })
+    })
+  })
+
+  lab <- reactive({
+    v <- function(x) if(is.null(x) || !is.finite(x)) NA_real_ else x
+    a <- saywa::saywa_analisis(arena = v(input$lab_arena), limo = v(input$lab_limo),
+                               arcilla = v(input$lab_arcilla), ph = v(input$lab_ph),
+                               ce = v(input$lab_ce), ce_unidad = if(is.null(input$lab_ce_u)) "dS/m" else input$lab_ce_u,
+                               mo = v(input$lab_mo), c_org = v(input$lab_c), n = v(input$lab_n),
+                               n_unidad = if(is.null(input$lab_n_u)) "%" else input$lab_n_u,
+                               p = v(input$lab_p), k2o = v(input$lab_k2o), k = v(input$lab_kppm),
+                               cic = v(input$lab_cic),
+                               tabla = if(is.null(input$lab_tabla)) "usda" else input$lab_tabla,
+                               ca = v(input$lab_ca), mg = v(input$lab_mg), k_cam = v(input$lab_kc),
+                               na = v(input$lab_na), al = v(input$lab_al), h = v(input$lab_h),
+                               cice = v(input$lab_cice))
+    if(nrow(a) == 0) NULL else a
+  })
+
+  # the water of the soil: the lab analysis first (measured), SoilGrids if not
+  suelo_agua <- reactive({
+    l <- lab()
+    if(!is.null(l) && !is.null(attr(l, "agua"))) {
+      w <- attr(l, "agua")
+      tex <- l$clase[l$parametro == "Clase textural"]
+      return(list(cc = w$cc, pmp = w$pmp, adt = w$adt_mm_m,
+                  textura = if(length(tex)) tex else NA,
+                  fuente = "Tu an\u00e1lisis de laboratorio, con Saxton y Rawls (2006)"))
+    }
+    sg <- tryCatch(suelo_sg(), error = function(e) NULL)
+    if(is.null(sg)) return(NULL)
+    r <- saywa::saywa_suelo_resumen(sg, hasta = 30)
+    # lab without texture: SoilGrids texture with the organic matter of the lab
+    mo_lab <- if(!is.null(l)) attr(l, "mo") else NA
+    if(is.finite(mo_lab) && is.finite(r$sand) && is.finite(r$clay)) {
+      w <- saywa::saywa_agua_suelo(r$sand, r$clay, mo_lab)
+      return(list(cc = w$cc, pmp = w$pmp, adt = w$adt_mm_m, textura = r$textura,
+                  fuente = paste0("Saxton y Rawls (2006) con textura de SoilGrids (0-30 cm) ",
+                                  "y la materia org\u00e1nica de tu an\u00e1lisis")))
+    }
+    list(cc = r$cc, pmp = r$pmp, adt = r$adt_mm_m, textura = r$textura, ph = r$phh2o,
+         fuente = paste0(r$fuente_agua, "; promedio 0-30 cm"))
+  })
+
+  output$suelo_resumen <- renderUI({
+    w <- suelo_agua()
+    # the SoilGrids error never hides the lab analysis
+    err <- if(!is.null(suelo_error())) div(class = "text-danger", suelo_error())
+    if(is.null(w)) {
+      if(!is.null(err)) return(err)
+      if(!is.null(lab())) {
+        return(tags$p(class = "text-muted",
+          tr("Para el agua del suelo (Riego) falta la textura: ll\u00e9nala o presiona \"Consultar SoilGrids\" (se usar\u00e1 su textura con tu materia org\u00e1nica).",
+             "Soil water (Irrigation) needs texture: fill it in or press \"Query SoilGrids\" (its texture with your organic matter).")))
+      }
+      return(tags$p(class = "text-muted",
+                    tr("Presiona \"Consultar SoilGrids\" o llena tu an\u00e1lisis de laboratorio.",
+                       "Press \"Query SoilGrids\" or fill in your lab analysis.")))
+    }
+    tile <- function(valor, es, en, ic) div(class = "saywa-wx-tile", icon(ic),
+      div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", tr(es, en)))
+    f2 <- function(x, d = 2) if(is.finite(x)) formatC(x, format = "f", digits = d) else "\u2014"
+    tagList(
+      err,
+      div(class = "saywa-wx saywa-wx-now saywa-wx-riego",
+          tile(if(is.na(w$textura)) "\u2014" else w$textura, "Textura", "Texture", "layer-group"),
+          tile(f2(w$cc), "Cap. de campo (m\u00b3/m\u00b3)", "Field capacity", "droplet"),
+          tile(f2(w$pmp), "P. de marchitez (m\u00b3/m\u00b3)", "Wilting point", "leaf"),
+          tile(paste(f2(w$adt, 0), "mm/m"), "Agua disponible", "Available water", "glass-water")),
+      tags$small(class = "text-muted", paste("Fuente:", w$fuente)),
+      div(class = "saywa-section",
+          actionButton("suelo_a_riego", tr("Usar en Riego", "Use in Irrigation"),
+                       icon = icon("arrow-right"), class = "btn btn-primary btn-sm")))
+  })
+
+  output$suelo_tabla <- DT::renderDT({
+    sg <- tryCatch(suelo_sg(), error = function(e) NULL)
+    req(sg)
+    d <- data.frame(Profundidad = sg$profundidad, `Arena %` = sg$sand, `Limo %` = sg$silt,
+                    `Arcilla %` = sg$clay, pH = sg$phh2o, `C org. g/kg` = sg$soc,
+                    `CIC cmol/kg` = sg$cec, `Da g/cm3` = sg$bdod, `CC % vol` = sg$wv0033,
+                    `PMP % vol` = sg$wv1500, check.names = FALSE)
+    d$Textura <- mapply(saywa::saywa_textura, sg$sand, sg$silt, sg$clay)
+    DT::datatable(d, rownames = FALSE, options = list(dom = "t", ordering = FALSE),
+                  caption = "SoilGrids 2.0 (ISRIC, 250 m, CC BY 4.0), por profundidad") |>
+      DT::formatRound(2:10, 1)
+  })
+
+  output$suelo_lab <- renderUI({
+    l <- lab(); req(l)
+    fmt <- function(x) ifelse(is.na(x), "", as.character(x))
+    num <- function(x) ifelse(is.na(x), "", formatC(x, format = "fg", digits = 4, flag = "#"))
+    num <- function(x) ifelse(is.na(x), "", sub("\\.?0+$", "", formatC(round(x, 3), format = "f", digits = 3)))
+    tagList(
+      tags$h6(class = "saywa-wx-h", tr("Tu an\u00e1lisis", "Your analysis")),
+      tags$table(class = "table table-sm",
+        tags$thead(tags$tr(tags$th("Par\u00e1metro"), tags$th("Valor"), tags$th("Clase"), tags$th("Fuente"))),
+        tags$tbody(lapply(seq_len(nrow(l)), function(i) tags$tr(
+          tags$td(l$parametro[i]), tags$td(paste(num(l$valor[i]), l$unidad[i])),
+          tags$td(fmt(l$clase[i])), tags$td(tags$small(fmt(l$fuente[i]))))))))
+  })
+
+  # several samples ---------------------------------------------------------
+  lote <- reactive({
+    f <- input$lote_file; req(f)
+    x <- tryCatch({
+      if(grepl("\\.csv$", f$name, ignore.case = TRUE)) utils::read.csv(f$datapath, check.names = FALSE)
+      else readxl::read_excel(f$datapath)
+    }, error = function(e) NULL)
+    validate(need(!is.null(x) && nrow(x) > 0, "No se pudo leer el archivo: usa la plantilla."))
+    saywa::saywa_analisis_lote(x,
+      tabla = if(is.null(input$lab_tabla)) "usda" else input$lab_tabla,
+      ce_unidad = if(is.null(input$lab_ce_u)) "dS/m" else input$lab_ce_u,
+      n_unidad = if(is.null(input$lab_n_u)) "%" else input$lab_n_u)
+  })
+  output$lote_nota <- renderUI({
+    r <- lote()
+    tags$small(class = "text-muted",
+               sprintf("%d muestras. Cada celda: valor (clase). Las clases usan la tabla elegida arriba.",
+                       nrow(r$valores)))
+  })
+  output$lote_tabla <- DT::renderDT({
+    r <- lote(); v <- r$valores; cl <- r$clases
+    show <- v
+    for(p in setdiff(names(v), "muestra")) {
+      val <- if(is.numeric(v[[p]])) sub("\\.?0+$", "", formatC(round(v[[p]], 3), format = "f", digits = 3)) else v[[p]]
+      val[is.na(v[[p]])] <- ""
+      if(p %in% names(cl) && p != "Clase textural") {
+        k <- cl[[p]]; val <- ifelse(is.na(k), val, paste0(val, " (", k, ")"))
+      }
+      show[[p]] <- val
+    }
+    DT::datatable(show, rownames = FALSE,
+                  options = list(dom = "t", ordering = FALSE, scrollX = TRUE, pageLength = 100))
+  })
+  output$lote_plantilla <- downloadHandler(
+    filename = "plantilla_suelo_saywa.xlsx",
+    content = function(file) saywa::saywa_plantilla_suelo(file))
+  output$lote_xlsx <- downloadHandler(
+    filename = function() paste0(base_name(), "_suelo_muestras.xlsx"),
+    content = function(file) {
+      r <- lote()
+      writexl::write_xlsx(list(valores = r$valores, clases = r$clases), file)
+    })
+
+  output$suelo_xlsx <- downloadHandler(
+    filename = function() paste0(base_name(), "_suelo.xlsx"),
+    content = function(file) {
+      out <- list()
+      sg <- tryCatch(suelo_sg(), error = function(e) NULL)
+      if(!is.null(sg)) out$soilgrids <- sg
+      if(!is.null(lab())) out$laboratorio <- as.data.frame(lab())
+      if(!length(out)) out$suelo <- data.frame(nota = "Sin datos de suelo")
+      writexl::write_xlsx(out, file)
+    })
+
+  observeEvent(input$suelo_a_riego, {
+    w <- suelo_agua(); req(w, is.finite(w$cc), is.finite(w$pmp))
+    updateSelectInput(session, "riego_textura", selected = "Desde la pesta\u00f1a Suelo")
+    updateNumericInput(session, "riego_cc", value = round(w$cc, 3))
+    updateNumericInput(session, "riego_pmp", value = round(w$pmp, 3))
+    updateNavbarPage(session, "tabs", selected = "Riego")
+    showNotification(sprintf("Riego usa CC = %.2f y PMP = %.2f m\u00b3/m\u00b3 (%s).",
+                             w$cc, w$pmp, w$fuente), type = "message", duration = 8)
+  })
+
+  observeEvent(input$riego_sistema, {
+    ef <- c(goteo = 0.9, aspersion = 0.75, gravedad = 0.6)[input$riego_sistema]
+    if(!is.na(ef)) updateNumericInput(session, "riego_ef", value = unname(ef))
+  })
+
+  riego <- eventReactive(input$riego_go, {
+    validate(need(is.numeric(input$lat) && is.numeric(input$lon),
+                  "Ubica el ensayo en Terreno."),
+             need(is.finite(input$riego_zr) && input$riego_zr > 0,
+                  "Indica la profundidad de ra\u00edces (m)."))
+    curva <- identical(input$riego_modo, "curva")
+    etapas <- c(input$riego_l1, input$riego_l2, input$riego_l3, input$riego_l4)
+    if(curva) validate(need(all(is.finite(etapas) & etapas > 0),
+                            "Para la curva de Kc indica la duraci\u00f3n de las cuatro etapas (d\u00edas)."))
+    siembra <- input$riego_siembra
+    hoy <- Sys.Date()
+
+    wx <- withProgress(message = "Consultando ETo y lluvia (Open-Meteo)...", value = 0.3, {
+      tryCatch(saywa::saywa_clima(input$lat, input$lon,
+                                  siembra = if(siembra <= hoy) siembra else NULL,
+                                  cosecha = hoy, dias = 16),
+               error = function(e) e)
+    })
+    if(inherits(wx, "error")) validate(need(FALSE, paste("Open-Meteo:", conditionMessage(wx))))
+
+    keep <- c("fecha", "et0", "lluvia", "fuente")
+    pasado <- if(!is.null(wx$campania)) wx$campania[, keep] else NULL
+    futuro <- wx$pronostico[, keep]
+    if(!is.null(pasado)) futuro <- futuro[futuro$fecha > max(pasado$fecha), ]
+    futuro <- futuro[futuro$fecha >= siembra, ]
+    d <- rbind(pasado, futuro)
+    validate(need(!is.null(d) && nrow(d) > 0, "No hay datos de ETo para esas fechas."))
+
+    # whole cycle: after the forecast, the 10-year average up to harvest
+    ciclo <- if(curva && all(is.finite(etapas))) sum(etapas) else input$riego_ciclo
+    if(is.numeric(ciclo) && is.finite(ciclo) && ciclo > 0) {
+      fin_ciclo <- siembra + ciclo - 1
+      if(fin_ciclo > max(d$fecha)) {
+        nor <- withProgress(message = "Promedio de 10 a\u00f1os para el resto del ciclo (ERA5)...", value = 0.6,
+          tryCatch(saywa::saywa_clima_normal(input$lat, input$lon, max(d$fecha) + 1, fin_ciclo),
+                   error = function(e) NULL))
+        if(is.null(nor)) {
+          showNotification("No se pudo traer el promedio de 10 a\u00f1os: el plan llega hasta el pron\u00f3stico.",
+                           type = "warning", duration = 8)
+        } else d <- rbind(d, nor[, keep])
+      }
+      d <- d[d$fecha <= fin_ciclo, , drop = FALSE]
+    }
+
+    tryCatch(
+      saywa::saywa_riego(
+        d, siembra = siembra,
+        kc = if(curva) c(input$riego_kc_ini, input$riego_kc_med, input$riego_kc_fin) else input$riego_kc,
+        etapas = if(curva) etapas else NULL,
+        cc = input$riego_cc, pmp = input$riego_pmp, zr = input$riego_zr, p = input$riego_p,
+        eficiencia = input$riego_ef, area_ha = input$riego_area, caudal_m3h = input$riego_caudal),
+      error = function(e) validate(need(FALSE, conditionMessage(e))))
+  })
+
+  output$riego_resumen <- renderUI({
+    x <- riego(); r <- x$resumen
+    caja <- function(valor, es, en, ic) {
+      div(class = "saywa-wx-tile", icon(ic), div(class = "saywa-wx-val", valor),
+          div(class = "saywa-wx-lab", tr(es, en)))
+    }
+    mm <- function(v) paste(format(round(v), big.mark = " "), "mm")
+    div(class = "saywa-wx saywa-wx-now saywa-wx-riego",
+        caja(mm(r$etc), "ETc del periodo", "Period ETc", "sun-plant-wilt"),
+        caja(mm(r$lluvia_efectiva), "Lluvia efectiva", "Effective rain", "cloud-rain"),
+        caja(mm(r$riego_neto), "Riego neto", "Net irrigation", "droplet"),
+        caja(mm(r$riego_bruto), "Riego bruto", "Gross irrigation", "faucet-drip"),
+        caja(if(is.finite(r$volumen_m3)) paste(format(round(r$volumen_m3), big.mark = " "), "m\u00b3") else "\u2014",
+             "Volumen (indica el \u00e1rea)", "Volume (give the area)", "water"),
+        caja(if(!is.na(r$proximo)) format(r$proximo, "%d/%m/%Y") else "\u2014",
+             "Pr\u00f3ximo riego", "Next irrigation", "calendar-check"))
+  })
+
+  output$riego_plot <- renderImage({
+    x <- riego()
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, saywa::saywa_riego_plot(x, font = input$font),
+                    width = 16, height = 13, units = "cm", dpi = 130, bg = "white")
+    list(src = f, contentType = "image/png", alt = "riego",
+         style = "width:100%;height:auto;display:block;")
+  }, deleteFile = TRUE)
+
+  output$riego_cal <- DT::renderDT({
+    cal <- riego()$calendario
+    validate(need(nrow(cal) > 0, "Sin riegos en el periodo: la lluvia cubri\u00f3 la demanda o el suelo no lleg\u00f3 a la AFA."))
+    cal$fecha <- format(cal$fecha, "%d/%m/%Y")
+    names(cal) <- c("Fecha", "DDS", "Fuente del dato", "Neto (mm)", "Bruto (mm)", "Volumen (m\u00b3)", "Horas")
+    DT::datatable(cal, rownames = FALSE, options = list(dom = "tp", pageLength = 10)) |>
+      DT::formatRound(4:7, 1)
+  })
+
+  output$dl_riego_png <- downloadHandler(
+    filename = function() paste0(base_name(), "_riego.png"),
+    content = function(file) {
+      ggplot2::ggsave(file, saywa::saywa_riego_plot(riego(), font = input$font),
+                      width = 16, height = 13, units = "cm", dpi = 600, bg = "white")
+    })
+
+  output$dl_riego_xlsx <- downloadHandler(
+    filename = function() paste0(base_name(), "_riego.xlsx"),
+    content = function(file) {
+      x <- riego()
+      pr <- x$parametros
+      par <- data.frame(
+        parametro = c("Siembra", "Kc", "Etapas (d\u00edas)", "Capacidad de campo (m3/m3)",
+                      "Punto de marchitez (m3/m3)", "Ra\u00edces (m)", "p", "ADT (mm)", "AFA (mm)",
+                      "Eficiencia", "\u00c1rea (ha)", "Caudal (m3/h)", "Fuente ETo", "M\u00e9todo"),
+        valor = c(format(pr$siembra), paste(pr$kc, collapse = " / "),
+                  if(is.null(pr$etapas)) "-" else paste(pr$etapas, collapse = " / "),
+                  pr$cc, pr$pmp, pr$zr, pr$p, round(pr$adt, 1), round(pr$afa, 1), pr$eficiencia,
+                  pr$area_ha, pr$caudal_m3h, "Open-Meteo (ERA5 y pron\u00f3stico)",
+                  "Balance h\u00eddrico diario FAO-56 (Allen et al., 1998)"))
+      writexl::write_xlsx(list(calendario = x$calendario, balance_diario = x$diario,
+                               parametros = par), file)
+    })
 }

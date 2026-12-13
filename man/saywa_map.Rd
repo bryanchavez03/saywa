@@ -16,13 +16,24 @@ saywa_map(
   institution = NULL,
   sheet = "L-01",
   date = format(Sys.Date(), "\%d/\%m/\%Y"),
-  fondo = c("topografico", "relieve", "satelital", "altitud", "ndvi", "ndre", "ndmi",
-    "ndwi", "vhi", "ninguno"),
+  fondo = c("topografico", "relieve", "satelital", "altitud", "pendiente", "ndvi",
+    "ndre", "ndmi", "ndwi", "vhi", "ninguno"),
   distrito = NULL,
   provincia = NULL,
   departamento = NULL,
   foto = NULL,
   foto_pos = "auto",
+  capas_extra = NULL,
+  anotaciones = NULL,
+  elementos = c("norte", "escala", "cuadricula", "etiqueta"),
+  croquis = NULL,
+  plantilla = c("clasica", "columna", "circulos", "solo_mapa"),
+  paneles = NULL,
+  lupas = NULL,
+  marcos = NULL,
+  voltear = c("no", "horizontal", "vertical", "ambos"),
+  indice_estilo = c("continuo", "clases"),
+  insets_estilo = c("atlas", "gris"),
   detalle = TRUE,
   capas = TRUE,
   qr = "maps",
@@ -60,7 +71,8 @@ del area de estudio" (with accents) is used.}
 
 \item{fondo}{Character scalar. Background of the main map: \code{"topografico"}
 (default), \code{"relieve"} or \code{"satelital"} (Esri); \code{"altitud"} (elevation
-coloured with hill shading, inside the district, needs \code{elevatr}); a
+coloured with hill shading, inside the district, needs \code{elevatr});
+\code{"pendiente"} (slope classes in \%, see \code{\link[=saywa_pendiente_clases]{saywa_pendiente_clases()}}); a
 Sentinel-2 index \code{"ndvi"}, \code{"ndre"}, \code{"ndmi"} or \code{"ndwi"}; \code{"vhi"}
 (drought, NOAA 4 km); or \code{"ninguno"}. See \code{\link[=saywa_indices]{saywa_indices()}}. Requires
 internet and the \code{terra} package; Esri basemaps also need \code{maptiles}.}
@@ -80,6 +92,60 @@ ArcGIS layouts (default = \code{NULL}, no photo).}
 \item{foto_pos}{Character scalar. Corner of the photo: \code{"auto"} (the
 farthest from the study area), \code{"arriba_izq"}, \code{"arriba_der"},
 \code{"abajo_izq"} or \code{"abajo_der"}.}
+
+\item{capas_extra}{List of the user's own layers drawn on the main map,
+each a list with \code{data} (an \code{sf} object, any CRS) and optionally
+\code{nombre}, \code{color} (line), \code{relleno} (fill), \code{opacidad} (0 to 1),
+\code{grosor} (line width) and \code{etiqueta} (column with the labels). See
+\code{\link[=saywa_read_layer]{saywa_read_layer()}} to read Shapefile, GeoPackage, GeoJSON or KML files.}
+
+\item{anotaciones}{\code{data.frame} with columns \code{lon}, \code{lat} and \code{texto}:
+notes written on the main map (default = \code{NULL}).}
+
+\item{elementos}{Character vector. Map elements to draw on the main map:
+any of \code{"norte"} (north arrow), \code{"escala"} (scale bar), \code{"cuadricula"}
+(coordinate grid) and \code{"etiqueta"} (label of the study area).}
+
+\item{croquis}{Logical. Draw the "Croquis del ensayo" panel (layout of the
+plots of the experimental design). \code{NULL} (default) draws it only when
+\code{georef} has more than one plot, that is, when there is a design; with only
+the study area the province map takes its place.}
+
+\item{plantilla}{Character scalar. Layout of the sheet: \code{"clasica"} (main
+map, location maps in two columns, title block), \code{"columna"} (bigger main
+map and one column at the right with the location maps and the title
+block), \code{"circulos"} (circular zoom insets of the main map joined by dotted
+lines, and the photo in a circle) or \code{"solo_mapa"} (only the main map, for
+example the NDVI alone).}
+
+\item{paneles}{Character vector. Panels to draw: any of \code{"pais"},
+\code{"nivel1"} (department), \code{"nivel2"} (province), \code{"croquis"}, \code{"leyenda"},
+\code{"cajetin"}. \code{NULL} (default) uses the ones of each template.}
+
+\item{lupas}{\code{data.frame} with \code{lat}, \code{lon}, \code{radio} (m) and \code{titulo}: the
+places shown in the circular zoom insets (template \code{"circulos"}, at most
+2). \code{NULL} puts one on the study area.}
+
+\item{marcos}{Named list to move or resize panels: each element
+\code{c(x =, y =, w =, h =)} in fractions of the sheet (lower left corner),
+named \code{principal}, \code{leyenda}, \code{pais}, \code{nivel1}, \code{nivel2}, \code{croquis},
+\code{cajetin}, \code{lupa1}, \code{lupa2} or \code{foto}. Example: \code{list(pais = c(x = 0.61, y = 0.03, w = 0.18, h = 0.41))} puts the country map below.}
+
+\item{voltear}{Character scalar. Mirror the layout of the sheet:
+\code{"horizontal"} puts the location maps on the left, \code{"vertical"} puts them
+below (and the title block on top), \code{"ambos"} both. Default \code{"no"}.}
+
+\item{indice_estilo}{Character scalar. How a satellite index background is
+drawn: \code{"continuo"} (default; a red-yellow-green ramp stretched between the
+2 \\% and 98 \\% of the values of the district, smooth, with its high and
+low values, as the "stretched" symbology of ArcGIS) or \code{"clases"} (five
+classes with the share of the district in each one). VHI always uses
+classes.}
+
+\item{insets_estilo}{Character scalar. Style of the location maps (country,
+first and second level): \code{"atlas"} (default; green units, lilac
+neighbouring countries with their names, cyan sea, degrees on the four
+sides and a thick frame, as the printed atlas maps) or \code{"gris"} (soft grey).}
 
 \item{detalle}{Logical. When \code{TRUE} (default), download the complete INEI
 boundaries of the department (not simplified) with \code{geoperu}.}

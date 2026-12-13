@@ -1,0 +1,297 @@
+#' Coeficientes de cultivo (Kc) de FAO-56
+#'
+#' Valores de Kc inicial, de mediados de temporada y final del Cuadro 12 de
+#' FAO-56 (Allen et al., 1998) para algunos cultivos. Son valores para un clima
+#' subhúmedo (humedad relativa mínima de 45 % y viento de 2 m/s); FAO-56
+#' recomienda ajustarlos al clima local. Para otros cultivos usa
+#' `cultivo = "Personalizado"` en la app o escribe tus propios Kc.
+#'
+#' @return `data.frame` con `cultivo`, `kc_ini`, `kc_med`, `kc_fin` y `nota`.
+#' @references Allen, R. G., Pereira, L. S., Raes, D. y Smith, M. (1998).
+#'   Crop evapotranspiration. FAO Irrigation and Drainage Paper 56. FAO, Roma.
+#' @export
+#' @examples
+#' saywa_kc_fao()
+saywa_kc_fao <- function() {
+  data.frame(
+    cultivo = c("Ma\u00edz (grano)", "Arroz", "Papa", "Frijol (grano seco)", "Soya",
+                "Trigo de primavera", "Tomate", "Ca\u00f1a de az\u00facar", "Caf\u00e9 (suelo desnudo)",
+                "Cacao", "Pl\u00e1tano (primer a\u00f1o)", "Palmeras (palma aceitera)"),
+    kc_ini = c(0.30, 1.05, 0.50, 0.40, 0.40, 0.30, 0.60, 0.40, 0.90, 1.00, 0.50, 0.95),
+    kc_med = c(1.20, 1.20, 1.15, 1.15, 1.15, 1.15, 1.15, 1.25, 0.95, 1.05, 1.10, 1.00),
+    kc_fin = c(0.60, 0.75, 0.75, 0.35, 0.50, 0.33, 0.80, 0.75, 0.95, 1.05, 1.00, 1.00),
+    nota = c("Kc final 0.35 si se cosecha seco en campo",
+             "Kc final entre 0.90 y 0.60 (punto medio)",
+             "", "", "",
+             "Kc final entre 0.25 y 0.40 (punto medio)",
+             "Kc final entre 0.70 y 0.90 (punto medio)",
+             "", "", "", "", "")
+  )
+}
+
+#' Propiedades del suelo de FAO-56
+#'
+#' Humedad a capacidad de campo y en el punto de marchitez permanente por
+#' clase textural, del Cuadro 19 de FAO-56. FAO-56 da un rango para cada
+#' clase; aquí se usa el punto medio. Si tienes análisis de suelo, usa tus
+#' propios valores.
+#'
+#' @return `data.frame` con `textura`, `cc` (capacidad de campo) y `pmp`
+#'   (punto de marchitez permanente), en m3/m3.
+#' @references Allen et al. (1998), FAO-56, Cuadro 19.
+#' @export
+#' @examples
+#' saywa_suelos_fao()
+saywa_suelos_fao <- function() {
+  x <- data.frame(
+    textura = c("Arena", "Arena franca", "Franco arenoso", "Franco", "Franco limoso",
+                "Limo", "Franco arcillo limoso", "Arcillo limoso", "Arcilla"),
+    cc_min = c(0.07, 0.11, 0.18, 0.20, 0.22, 0.28, 0.30, 0.30, 0.32),
+    cc_max = c(0.17, 0.19, 0.28, 0.30, 0.36, 0.36, 0.37, 0.42, 0.40),
+    pmp_min = c(0.02, 0.03, 0.06, 0.07, 0.09, 0.12, 0.17, 0.17, 0.20),
+    pmp_max = c(0.07, 0.10, 0.16, 0.17, 0.21, 0.22, 0.24, 0.29, 0.24)
+  )
+  data.frame(textura = x$textura,
+             cc = round((x$cc_min + x$cc_max) / 2, 3),
+             pmp = round((x$pmp_min + x$pmp_max) / 2, 3))
+}
+
+# daily Kc: one value, or the FAO-56 curve from the four stage lengths
+saywa_kc_curve <- function(dds, kc, etapas = NULL) {
+  if(length(kc) == 1 || is.null(etapas)) return(rep(kc[1], length(dds)))
+  stopifnot(length(kc) == 3, length(etapas) == 4, all(etapas > 0))
+  e <- cumsum(etapas)
+  out <- ifelse(dds <= e[1], kc[1],
+         ifelse(dds <= e[2], kc[1] + (kc[2] - kc[1]) * (dds - e[1]) / etapas[2],
+         ifelse(dds <= e[3], kc[2],
+         ifelse(dds <= e[4], kc[2] + (kc[3] - kc[2]) * (dds - e[3]) / etapas[4],
+                kc[3]))))
+  out
+}
+
+#' Planificación del riego con FAO-56
+#'
+#' Calcula la evapotranspiración del cultivo (ETc = Kc x ETo) y un balance
+#' hídrico diario de la zona de raíces (FAO-56, ecuación 85) para saber cuándo
+#' y cuánto regar: el riego se aplica cuando el agotamiento supera el agua
+#' fácilmente aprovechable (AFA = p x ADT) y repone el suelo hasta capacidad de
+#' campo. La lluvia efectiva es la que queda en la zona de raíces (la que
+#' excede la capacidad de campo se pierde por percolación); no se considera
+#' escorrentía ni ascenso capilar.
+#'
+#' No inventa datos: los días sin ETo se omiten con un aviso, y el volumen o la
+#' duración solo se calculan si das el área y el caudal del sistema.
+#'
+#' @param clima `data.frame` diario con `fecha`, `et0` (mm) y `lluvia` (mm),
+#'   y opcionalmente `fuente`. Por ejemplo, la campaña y el pronóstico de
+#'   [saywa_clima()].
+#' @param siembra Fecha de siembra (para los días después de la siembra).
+#' @param kc Un Kc (etapa actual) o tres valores `c(inicial, medio, final)`.
+#' @param etapas Con tres Kc: duración en días de las etapas inicial, de
+#'   desarrollo, de mediados de temporada y final (FAO-56, Cuadro 11). Sin
+#'   etapas se usa el primer Kc todos los días.
+#' @param cc,pmp Humedad volumétrica a capacidad de campo y en el punto de
+#'   marchitez (m3/m3). Ver [saywa_suelos_fao()].
+#' @param zr Profundidad de raíces (m).
+#' @param p Fracción de agotamiento sin estrés (FAO-56, Cuadro 22; 0.5 es un
+#'   valor común para muchos cultivos).
+#' @param eficiencia Eficiencia de aplicación del sistema de riego (0 a 1).
+#' @param area_ha Área regada (ha). Opcional: para el volumen en m3.
+#' @param caudal_m3h Caudal del sistema (m3/h). Opcional: para la duración.
+#' @param agotamiento_inicial Agotamiento al inicio, en fracción del ADT
+#'   (0 = suelo a capacidad de campo).
+#'
+#' @return Objeto `saywa_riego`: lista con `diario` (balance día por día),
+#'   `calendario` (riegos), `resumen` y `parametros`.
+#' @references Allen et al. (1998), FAO-56, capítulo 8.
+#' @export
+#'
+#' @examples
+#' clima <- data.frame(fecha = as.Date("2026-09-01") + 0:29,
+#'                     et0 = rep(4.5, 30), lluvia = c(rep(0, 20), 12, rep(0, 9)))
+#' x <- saywa_riego(clima, siembra = as.Date("2026-09-01"), kc = 1.05,
+#'                  cc = 0.25, pmp = 0.12, zr = 0.5, p = 0.5,
+#'                  eficiencia = 0.9, area_ha = 1, caudal_m3h = 20)
+#' x$calendario
+#' x$resumen
+saywa_riego <- function(clima, siembra, kc, etapas = NULL, cc, pmp, zr, p = 0.5,
+                        eficiencia = 0.9, area_ha = NA, caudal_m3h = NA,
+                        agotamiento_inicial = 0) {
+
+  stopifnot(is.data.frame(clima), all(c("fecha", "et0", "lluvia") %in% names(clima)))
+  stopifnot(is.numeric(kc), length(kc) %in% c(1, 3), all(kc > 0))
+  if(!(is.numeric(cc) && is.numeric(pmp) && cc > pmp && pmp >= 0 && cc < 1)) {
+    stop("Revisa el suelo: la capacidad de campo debe ser mayor que el punto de marchitez (m3/m3).",
+         call. = FALSE)
+  }
+  if(!(is.numeric(zr) && zr > 0)) stop("Indica la profundidad de ra\u00edces (m).", call. = FALSE)
+  if(!(p > 0 && p < 1)) stop("La fracci\u00f3n de agotamiento p debe estar entre 0 y 1.", call. = FALSE)
+  if(!(eficiencia > 0 && eficiencia <= 1)) stop("La eficiencia debe estar entre 0 y 1.", call. = FALSE)
+
+  d <- clima[order(clima$fecha), , drop = FALSE]
+  d$fecha <- as.Date(d$fecha)
+  sin_eto <- is.na(d$et0)
+  if(all(sin_eto)) stop("No hay datos de ETo para el periodo.", call. = FALSE)
+  if(any(sin_eto)) {
+    warning(sum(sin_eto), " d\u00eda(s) sin ETo se omitieron del balance.", call. = FALSE)
+    d <- d[!sin_eto, , drop = FALSE]
+  }
+  d$lluvia[is.na(d$lluvia)] <- 0
+  if(is.null(d$fuente)) d$fuente <- NA_character_
+
+  siembra <- as.Date(siembra)
+  d$dds <- as.numeric(d$fecha - siembra)
+  d$kc <- saywa_kc_curve(d$dds, kc, etapas)
+  d$etc <- d$kc * d$et0
+
+  # total and readily available water in the root zone (FAO-56 eqs. 82-83)
+  adt <- 1000 * (cc - pmp) * zr
+  afa <- p * adt
+
+  n <- nrow(d)
+  dr <- numeric(n); pe <- numeric(n); dp <- numeric(n); neto <- numeric(n)
+  prev <- agotamiento_inicial * adt
+  for(i in seq_len(n)) {
+    x <- prev - d$lluvia[i] + d$etc[i]
+    if(x < 0) { dp[i] <- -x; x <- 0 }          # excess over field capacity percolates
+    pe[i] <- d$lluvia[i] - dp[i]
+    x <- min(x, adt)                            # the soil cannot dry beyond wilting point
+    if(x > afa) { neto[i] <- x; x <- 0 }        # irrigate: refill to field capacity
+    dr[i] <- x
+    prev <- x
+  }
+
+  d$lluvia_efectiva <- pe
+  d$percolacion <- dp
+  d$agotamiento <- dr
+  d$riego_neto <- neto
+  d$riego_bruto <- neto / eficiencia
+  d$volumen_m3 <- if(is.finite(area_ha) && area_ha > 0) d$riego_bruto * area_ha * 10 else NA_real_
+  d$horas <- if(is.finite(caudal_m3h) && caudal_m3h > 0 && is.finite(area_ha) && area_ha > 0)
+    d$volumen_m3 / caudal_m3h else NA_real_
+
+  cal <- d[d$riego_neto > 0, c("fecha", "dds", "fuente", "riego_neto", "riego_bruto",
+                               "volumen_m3", "horas"), drop = FALSE]
+  rownames(cal) <- NULL
+
+  resumen <- list(
+    dias = n,
+    etc = sum(d$etc),
+    lluvia = sum(d$lluvia),
+    lluvia_efectiva = sum(d$lluvia_efectiva),
+    riego_neto = sum(d$riego_neto),
+    riego_bruto = sum(d$riego_bruto),
+    volumen_m3 = if(is.finite(area_ha) && area_ha > 0) sum(d$volumen_m3) else NA_real_,
+    riegos = nrow(cal),
+    proximo = if(any(d$riego_neto > 0 & d$fecha >= Sys.Date()))
+      min(d$fecha[d$riego_neto > 0 & d$fecha >= Sys.Date()]) else as.Date(NA)
+  )
+
+  structure(list(diario = d, calendario = cal, resumen = resumen,
+                 parametros = list(adt = adt, afa = afa, kc = kc, etapas = etapas,
+                                   cc = cc, pmp = pmp, zr = zr, p = p,
+                                   eficiencia = eficiencia, area_ha = area_ha,
+                                   caudal_m3h = caudal_m3h, siembra = siembra)),
+            class = "saywa_riego")
+}
+
+#' Gráfico del balance hídrico y del riego
+#'
+#' Dos paneles: (a) ETc y lluvia diarias con los riegos y (b) agotamiento de
+#' la zona de raíces frente al agua fácilmente aprovechable (AFA) y total
+#' (ADT). Los días de pronóstico van sombreados.
+#'
+#' @param x Objeto de [saywa_riego()].
+#' @param font Fuente.
+#' @return Un objeto ggplot (cowplot).
+#' @export
+saywa_riego_plot <- function(x, font = "sans") {
+  stopifnot(inherits(x, "saywa_riego"))
+  d <- x$diario
+  font <- saywa_font(font)
+  pr <- x$parametros
+  fut <- d$fecha[grepl("Pron", d$fuente)]
+  nor <- d$fecha[grepl("Promedio", d$fuente)]
+
+  # forecast in light grey, the rest of the cycle (10-year average) hatched in a
+  # warmer tone: it is what is expected, not what will happen
+  sombra <- list(
+    if(length(fut)) ggplot2::annotate("rect", xmin = min(fut) - 0.5, xmax = max(fut) + 0.5,
+                                      ymin = -Inf, ymax = Inf, fill = "grey60", alpha = 0.15),
+    if(length(nor)) ggplot2::annotate("rect", xmin = min(nor) - 0.5, xmax = max(nor) + 0.5,
+                                      ymin = -Inf, ymax = Inf, fill = "#E0C080", alpha = 0.18))
+  tema <- ggplot2::theme_classic(base_family = font, base_size = 9) +
+    ggplot2::theme(legend.position = "top", legend.justification = "left",
+                   legend.title = ggplot2::element_blank(),
+                   panel.grid.major.y = ggplot2::element_line(colour = "grey90", linewidth = 0.25),
+                   plot.tag = ggplot2::element_text(face = "bold"))
+
+  pa <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha)) + sombra +
+    ggplot2::geom_col(ggplot2::aes(y = .data$lluvia, fill = "Lluvia"), width = 0.8) +
+    ggplot2::geom_col(ggplot2::aes(y = .data$riego_bruto, fill = "Riego (bruto)"), width = 0.8) +
+    ggplot2::geom_line(ggplot2::aes(y = .data$etc, colour = "ETc = Kc \u00d7 ETo"), linewidth = 0.7) +
+    ggplot2::scale_fill_manual(values = c("Lluvia" = "#3C78B4", "Riego (bruto)" = "#1B7837")) +
+    ggplot2::scale_colour_manual(values = c("ETc = Kc \u00d7 ETo" = "#E08214")) +
+    ggplot2::labs(x = NULL, y = "mm/d\u00eda", tag = "(a)") + tema
+
+  pb <- ggplot2::ggplot(d, ggplot2::aes(x = .data$fecha)) + sombra +
+    ggplot2::geom_hline(yintercept = pr$afa, linetype = "22", colour = "#E08214") +
+    ggplot2::geom_hline(yintercept = pr$adt, linetype = "22", colour = "#B2182B") +
+    ggplot2::annotate("text", x = min(d$fecha), y = c(pr$afa, pr$adt), hjust = 0, vjust = -0.4,
+                      label = c(sprintf("AFA = %.0f mm (regar)", pr$afa),
+                                sprintf("ADT = %.0f mm (marchitez)", pr$adt)),
+                      size = 2.6, family = font, colour = c("#8C4A0B", "#7F1D1D")) +
+    ggplot2::geom_line(ggplot2::aes(y = .data$agotamiento), colour = "#1A1A1A", linewidth = 0.7) +
+    ggplot2::scale_y_reverse(limits = c(pr$adt * 1.15, 0)) +
+    ggplot2::labs(x = NULL, y = "Agotamiento de la zona de ra\u00edces (mm)", tag = "(b)") + tema
+
+  cap <- paste0("FAO-56 (Allen et al., 1998). ETo: Open-Meteo",
+                if(length(fut)) "; gris = pron\u00f3stico" else "",
+                if(length(nor)) paste0("; ocre = ", tolower(d$fuente[grepl("Promedio", d$fuente)][1]),
+                                       " (no es pron\u00f3stico)") else "",
+                ".")
+  cowplot::plot_grid(
+    cowplot::plot_grid(pa, pb, ncol = 1, align = "v", axis = "lr"),
+    cowplot::ggdraw() + cowplot::draw_label(cap, x = 0.01, hjust = 0, size = 7,
+                                            fontfamily = font, colour = "grey40"),
+    ncol = 1, rel_heights = c(1, 0.05)) +
+    ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+}
+
+#' Clima esperado de los días que faltan del ciclo
+#'
+#' Promedio de ETo y lluvia diarias de los últimos años (reanálisis ERA5 de
+#' Open-Meteo) para cada día del calendario, para completar el plan de riego
+#' hasta la cosecha cuando ya no hay pronóstico. Es lo esperado, no un
+#' pronóstico: el día de riego real se ajusta con el clima que ocurra.
+#'
+#' @param lat,lon Coordenadas.
+#' @param desde,hasta Fechas que faltan del ciclo.
+#' @param anios Número de años completos anteriores a promediar (10).
+#'
+#' @return `data.frame` con `fecha`, `et0`, `lluvia` y `fuente`; atributo
+#'   `anios` con el periodo usado.
+#' @export
+saywa_clima_normal <- function(lat, lon, desde, hasta, anios = 10) {
+  desde <- as.Date(desde); hasta <- as.Date(hasta)
+  if(hasta < desde) return(NULL)
+  ult <- as.integer(format(Sys.Date(), "%Y")) - 1
+  ini <- ult - anios + 1
+  ar <- saywa_meteo_get("https://archive-api.open-meteo.com/v1/archive", list(
+    latitude = lat, longitude = lon, timezone = "auto",
+    start_date = sprintf("%d-01-01", ini), end_date = sprintf("%d-12-31", ult),
+    daily = "precipitation_sum,et0_fao_evapotranspiration"))
+  num <- function(z) as.numeric(vapply(z %||% list(), function(k) if(is.null(k)) NA_real_ else k, numeric(1)))
+  h <- data.frame(fecha = as.Date(unlist(ar$daily$time)), lluvia = num(ar$daily$precipitation_sum),
+                  et0 = num(ar$daily$et0_fao_evapotranspiration))
+  h$md <- format(h$fecha, "%m-%d")
+  h$md[h$md == "02-29"] <- "02-28"
+  et <- tapply(h$et0, h$md, mean, na.rm = TRUE); ll <- tapply(h$lluvia, h$md, mean, na.rm = TRUE)
+  f <- seq(desde, hasta, by = "day")
+  md <- format(f, "%m-%d"); md[md == "02-29"] <- "02-28"
+  periodo <- paste0(ini, "-", ult)
+  out <- data.frame(fecha = f, et0 = round(unname(et[md]), 2), lluvia = round(unname(ll[md]), 1),
+                    fuente = paste0("Promedio ", periodo, " (ERA5)"))
+  attr(out, "anios") <- periodo
+  out
+}

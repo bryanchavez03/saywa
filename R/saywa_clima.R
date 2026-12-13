@@ -73,6 +73,7 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
   d <- saywa_meteo_daily(fc$daily)
   d$tmed <- (d$tmax + d$tmin) / 2
   pron <- d[d$fecha >= hoy, , drop = FALSE]
+  pron$fuente <- rep("Pron\u00f3stico (Open-Meteo)", nrow(pron))
   pron$prob_lluvia <- unlist(fc$daily$precipitation_probability_max)[d$fecha >= hoy]
   pron$cielo <- saywa_wmo(unlist(fc$daily$weather_code)[d$fecha >= hoy])
 
@@ -87,8 +88,11 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
         start_date = format(siembra), end_date = format(fin_arch),
         daily = paste(vars_d, collapse = ",")))
       hist <- saywa_meteo_daily(ar$daily)
+      hist$fuente <- rep("Rean\u00e1lisis ERA5", nrow(hist))
     }
     reciente <- d[d$fecha >= siembra & d$fecha <= fin, , drop = FALSE]
+    # the last days come from the forecast model run (analysis), not a station
+    reciente$fuente <- rep("Modelo (\u00faltimos d\u00edas)", nrow(reciente))
     if(!is.null(hist)) reciente <- reciente[!reciente$fecha %in% hist$fecha, , drop = FALSE]
     campania <- if(is.null(hist)) reciente else rbind(hist[, names(reciente)], reciente)
     campania$tmed <- (campania$tmax + campania$tmin) / 2
@@ -98,6 +102,21 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
     campania$lluvia_acum <- cumsum(ifelse(is.na(campania$lluvia), 0, campania$lluvia))
     campania$dds <- as.numeric(campania$fecha - siembra)
     attr(campania, "tbase") <- tbase
+  }
+
+  # humidity, radiation, wind and pressure: a separate query, so the rest of
+  # the weather still works if one of these variables is not served
+  extra_fc <- saywa_meteo_extra("https://api.open-meteo.com/v1/forecast", lat, lon,
+                                list(forecast_days = dias, past_days = pasado))
+  pron <- saywa_merge_extra(pron, extra_fc)
+  if(!is.null(campania)) {
+    extra <- extra_fc
+    if(siembra <= min(fin, hoy - 6)) {
+      ar_x <- saywa_meteo_extra("https://archive-api.open-meteo.com/v1/archive", lat, lon,
+                                list(start_date = format(siembra), end_date = format(min(fin, hoy - 6))))
+      if(!is.null(ar_x)) extra <- rbind(ar_x, extra[!extra$fecha %in% ar_x$fecha, , drop = FALSE])
+    }
+    campania <- saywa_merge_extra(campania, extra)
   }
 
   structure(list(actual = actual, pronostico = pron, campania = campania,
@@ -354,4 +373,67 @@ saywa_wmo <- function(code) {
   out[code %in% 85:86] <- "chubascos de nieve"
   out[code %in% 95:99] <- "tormenta"
   out
+}
+
+# daily humidity (%), solar radiation (MJ/m2), maximum wind (km/h) and sea
+# level pressure (hPa); NULL if the service does not answer
+saywa_meteo_extra <- function(base, lat, lon, extra_query) {
+  vars <- c(hr = "relative_humidity_2m_mean", radiacion = "shortwave_radiation_sum",
+            viento = "wind_speed_10m_max", presion = "pressure_msl_mean")
+  for(v in list(vars, vars[1:3])) {
+    res <- tryCatch(saywa_meteo_get(base, c(list(latitude = lat, longitude = lon, timezone = "auto",
+                                                 daily = paste(v, collapse = ",")), extra_query)),
+                    error = function(e) NULL)
+    if(!is.null(res) && length(res$daily$time)) {
+      num <- function(z) as.numeric(vapply(z %||% list(), function(k) if(is.null(k)) NA_real_ else k, numeric(1)))
+      out <- data.frame(fecha = as.Date(unlist(res$daily$time)))
+      for(k in names(vars)) {
+        val <- if(vars[[k]] %in% names(res$daily)) num(res$daily[[vars[[k]]]]) else NA_real_
+        out[[k]] <- if(length(val) == nrow(out)) val else NA_real_
+      }
+      return(out)
+    }
+  }
+  NULL
+}
+
+saywa_merge_extra <- function(d, extra) {
+  cols <- c("hr", "radiacion", "viento", "presion")
+  if(is.null(d)) return(d)
+  for(k in cols) d[[k]] <- if(is.null(extra)) NA_real_ else extra[[k]][match(d$fecha, extra$fecha)]
+  d
+}
+
+#' Gráfico de humedad, radiación, viento y presión de la campaña
+#'
+#' Cuatro paneles diarios con los datos de Open-Meteo (ERA5 para el pasado y
+#' el modelo para los últimos días): humedad relativa media, radiación solar,
+#' viento máximo y presión a nivel del mar.
+#'
+#' @param x Objeto de [saywa_clima()] con campaña.
+#' @param font Fuente.
+#' @return Un objeto ggplot.
+#' @export
+saywa_clima_extra_plot <- function(x, font = "sans") {
+  d <- x$campania
+  if(is.null(d) || !any(c("hr", "radiacion", "viento", "presion") %in% names(d)))
+    stop("No hay variables adicionales para la campa\u00f1a.", call. = FALSE)
+  panel <- function(var, tit, uni, col) {
+    if(!var %in% names(d) || all(is.na(d[[var]]))) return(NULL)
+    ggplot2::ggplot(d, ggplot2::aes(.data$fecha, .data[[var]])) +
+      ggplot2::geom_line(colour = col, linewidth = 0.6) +
+      ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, colour = "grey25",
+                           linewidth = 0.4, linetype = "22", span = 0.4) +
+      ggplot2::labs(title = tit, x = NULL, y = uni) +
+      ggplot2::theme_minimal(base_family = font, base_size = 9) +
+      ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 9),
+                     panel.grid.minor = ggplot2::element_blank())
+  }
+  ps <- Filter(Negate(is.null), list(
+    panel("hr", "(a) Humedad relativa media", "%", "#2E86C1"),
+    panel("radiacion", "(b) Radiaci\u00f3n solar", "MJ/m\u00b2 d\u00eda", "#E67E22"),
+    panel("viento", "(c) Viento m\u00e1ximo a 10 m", "km/h", "#5D6D7E"),
+    panel("presion", "(d) Presi\u00f3n a nivel del mar", "hPa", "#7D3C98")))
+  if(!length(ps)) stop("Open-Meteo no devolvi\u00f3 estas variables.", call. = FALSE)
+  cowplot::plot_grid(plotlist = ps, ncol = 2, align = "v")
 }

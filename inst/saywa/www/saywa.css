@@ -547,3 +547,92 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-wx-h { margin: 14px 0 6px; font-weight: 700; }
 .saywa-wx-table { font-size: .82rem; }
 .saywa-wx-table th { color: #5b6670; font-weight: 600; }
+
+/* ---------------------------------------------------------------------------
+   Inicio 0.3.0: panel SAYWA, tutorial, accesos rapidos, recientes, novedades
+   (same colours, radius and shadows as the rest of the app)
+   ------------------------------------------------------------------------- */
+
+.saywa-about { display: flex; gap: 1rem; align-items: flex-start; }
+.saywa-about-logo { width: 96px; height: auto; flex: 0 0 auto; }
+.saywa-about p { margin-bottom: 0.55rem; }
+
+.saywa-video,
+.saywa-video-wrap iframe { width: 100%; aspect-ratio: 16 / 9; border: 0;
+  border-radius: var(--saywa-radius-md); background: #000; display: block; }
+.saywa-video-empty {
+  aspect-ratio: 16 / 9; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 0.35rem; text-align: center; padding: 1rem;
+  border: 1px dashed var(--saywa-border-strong); border-radius: var(--saywa-radius-md);
+  background: var(--saywa-page); color: var(--saywa-ink);
+}
+.saywa-video-empty .fa, .saywa-video-empty svg { font-size: 2.4rem; color: var(--saywa-primary); }
+.saywa-video-empty p { margin: 0; }
+
+.saywa-recent ul { list-style: none; padding: 0; margin: 0; }
+.saywa-recent li { padding: 0.35rem 0; border-bottom: 1px solid var(--saywa-border); }
+.saywa-recent li:last-child { border-bottom: 0; }
+.saywa-recent a { color: var(--saywa-primary); cursor: pointer; }
+.saywa-recent small { color: var(--saywa-muted); display: block; }
+
+.saywa-news { max-height: 300px; overflow-y: auto; font-size: 0.9rem; }
+.saywa-news h1 { font-size: 1rem; font-weight: 700; }
+.saywa-news h2 { font-size: 0.92rem; font-weight: 700; margin-top: 0.6rem; }
+.saywa-news ul { padding-left: 1.1rem; margin-bottom: 0.4rem; }
+
+/* Mapa terreno: user layers and the downloads section */
+.saywa-layer-row { border-top: 1px solid var(--saywa-border); padding-top: 0.5rem;
+  margin-top: 0.5rem; }
+.saywa-section { font-size: 1.05rem; font-weight: 700; color: var(--saywa-primary);
+  margin: 0.8rem 0 0.5rem; }
+
+/* Riego: six summary tiles in one row on wide screens */
+.saywa-wx-riego { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.5rem; margin-bottom: 0.6rem; }
+
+/* Terreno: place suggestions (Peru and world) */
+.saywa-suggest { position: absolute; z-index: 1050; top: 100%; left: 0; right: 0;
+  margin-top: 2px; max-height: 320px; overflow-y: auto; background: var(--saywa-surface);
+  border: 1px solid var(--saywa-border-strong); border-radius: var(--saywa-radius-md);
+  box-shadow: var(--saywa-shadow-hover); }
+.saywa-suggest-h { font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--saywa-primary); padding: 0.4rem 0.65rem 0.15rem;
+  background: var(--saywa-page); }
+.saywa-suggest-item { padding: 0.35rem 0.65rem; cursor: pointer; line-height: 1.2; }
+.saywa-suggest-item small { display: block; color: var(--saywa-muted); }
+.saywa-suggest-item:hover, .saywa-suggest-item.active { background: rgba(50, 93, 136, 0.10); }
+.saywa-suggest-empty { padding: 0.5rem 0.65rem; color: var(--saywa-muted); font-size: 0.85rem; }
+
+/* Terreno: light mode button and messages over the 3D map */
+.saywa-light-btn.active { background: var(--saywa-primary); color: #fff; }
+.saywa3d-note { position: absolute; z-index: 5; left: 50%; top: 14px; transform: translateX(-50%);
+  max-width: 86%; background: rgba(255, 255, 255, 0.96); color: var(--saywa-ink);
+  border: 1px solid var(--saywa-border-strong); border-radius: var(--saywa-radius-md);
+  box-shadow: var(--saywa-shadow-hover); padding: 0.5rem 0.75rem; font-size: 0.88rem; }
+
+/* Mapa terreno: progress of the sheet */
+.saywa-progress { margin: 0.4rem 0 0.7rem; }
+.saywa-progress-top { display: flex; justify-content: space-between; gap: 0.5rem;
+  font-size: 0.9rem; margin-bottom: 0.3rem; }
+.saywa-progress-track { height: 8px; border-radius: 999px; background: #e7ecf1; overflow: hidden; }
+.saywa-progress-bar { height: 100%; background: var(--saywa-primary); border-radius: 999px;
+  transition: width 400ms var(--saywa-ease-out); }
+
+/* 2D map used when the 3D view cannot load */
+.saywa-map2d { position: relative; }
+.saywa-map2d-note {
+  background: #fff8e1; border: 1px solid #f0d58a; color: #6b5300;
+  padding: 6px 10px; border-radius: 6px; font-size: 13px; margin-bottom: 8px;
+}
+
+/* field drawn on the image */
+.saywa-draw-info {
+  margin-top: 8px; padding: 6px 10px; border-radius: 6px; font-size: 13px;
+  background: #fff8e1; border: 1px solid #f3bb00;
+}
+#saywa3d-draw.active { background: #325d88; color: #fff; }
+
+/* image date (Esri Wayback) and measure */
+.saywa-wayback { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 13px; }
+.saywa-wayback select { max-width: 260px; }
+#saywa3d-measure.active { background: #325d88; color: #fff; }

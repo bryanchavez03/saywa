@@ -1,3 +1,69 @@
+# saywa 0.3.0 (en desarrollo)
+
+## Lámina de ubicación
+
+* Armador de láminas: plantillas `"clasica"`, `"columna"`, `"circulos"` (lupas
+  circulares unidas al mapa con líneas punteadas y la foto en un círculo) y
+  `"solo_mapa"`; paneles que se prenden y apagan (`paneles`), lupas propias
+  (`lupas`) y paneles movibles (`marcos`).
+* Mapas de ubicación estilo atlas (`insets_estilo`) y flechas curvas.
+
+* Funciona en cualquier país: en el Perú usa los límites del INEI y fuera del
+  Perú descarga los límites administrativos reales del país (geoBoundaries,
+  CC BY 4.0) con `saywa_limites()`. Los títulos usan el nombre de cada nivel
+  (Comunidad, Provincia, Municipio, Estado...).
+* Mapa de ubicación del país con países vecinos de todo el mundo (Natural
+  Earth); las islas lejanas no achican el mapa.
+* Fondo `"pendiente"`: pendiente en % en 8 clases (`saywa_pendiente_clases()`).
+* Índices con clases de bordes suaves, como en ArcGIS (`suave = TRUE`).
+* El croquis del ensayo solo aparece cuando hay diseño experimental.
+* Barra de avance mientras se arma la lámina.
+
+## Clima y riego
+
+* `saywa_thornthwaite()` y `saywa_thornthwaite_plot()`: clasificación climática
+  de Thornthwaite (1948) con balance hídrico de Thornthwaite y Mather (1955),
+  con las normales de NASA POWER del sitio.
+* Humedad relativa, radiación solar, viento y presión diarios de la campaña
+  (`saywa_clima_extra_plot()`).
+* Riego hasta la cosecha: después del pronóstico usa el promedio de los
+  últimos 10 años de ERA5 (`saywa_clima_normal()`), marcado aparte.
+
+## Suelo
+
+* Nueva pestaña Suelo: `saywa_suelo()` lee SoilGrids 2.0 (ISRIC, 250 m) en el
+  punto del ensayo por el servicio WCS de ISRIC (su API REST está pausada);
+  `saywa_analisis()` interpreta el análisis de laboratorio solo con tablas
+  publicadas (USDA: textura, pH y salinidad); `saywa_agua_suelo()` calcula
+  capacidad de campo y punto de marchitez con Saxton y Rawls (2006). El botón
+  "Usar en Riego" pasa esos valores a la pestaña Riego.
+* El análisis de laboratorio tiene los campos de los informes peruanos (C
+  orgánico, N, P, K2O, cationes cambiables, CIC y CICe) y calcula CICe, % de
+  bases, % de acidez, % de saturación de aluminio y relaciones catiónicas. Con
+  `tabla = "labisag"` interpreta con la tabla del laboratorio LABISAG - UNTRM
+  (`saywa_tabla_labisag()`); reproduce las clases de su informe LAB25-AS-1736.
+* `saywa_analisis_lote()` y `saywa_plantilla_suelo()`: varias muestras desde
+  Excel, con valor y clase por zona.
+* `saywa_terreno()`: el terreno desde esquinas pegadas ("lat, lon") o desde un
+  archivo KML, GPX, GeoJSON, GeoPackage o Shapefile.
+
+## App
+
+* Terreno: herramienta Medir y selector de imágenes de otras fechas (Esri
+  Wayback) para comparar con la actual.
+* Lámina: `voltear` para poner los mapas de ubicación a la izquierda o abajo;
+  en países con dos niveles no se repite el mapa del segundo nivel.
+
+* Terreno: botón "Dibujar terreno" para dibujar el campo sobre la imagen
+  satelital (área, perímetro y vértices); sin fieldbook, el dibujo es el área
+  de estudio de todas las pestañas y de la lámina.
+
+* Pestañas: Inicio, Terreno, Mapa terreno, Clima, Riego y Diseño experimental.
+* Buscador de lugares del Perú y del mundo; un solo campo de coordenadas; el
+  mapa 3D salta al lugar elegido; modo liviano para computadoras lentas.
+* Nueva pestaña Riego (FAO-56): Kc del cultivo, balance hídrico diario y
+  calendario de riego.
+
 # saywa 0.2.2
 
 ## Lámina de ubicación (estilo ArcGIS)

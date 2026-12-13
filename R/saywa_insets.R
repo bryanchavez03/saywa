@@ -6,7 +6,10 @@
 # with the package so the sheet needs no download for them
 saywa_countries <- function() {
   saywa_memo("paises", {
-    f <- system.file("extdata", "sudamerica.gpkg", package = "saywa")
+    # world countries (Natural Earth 1:50 m, public domain); the older South
+    # America file is a fallback
+    f <- system.file("extdata", "mundo.gpkg", package = "saywa")
+    if(!nzchar(f)) f <- system.file("extdata", "sudamerica.gpkg", package = "saywa")
     if(!nzchar(f)) return(NULL)
     x <- tryCatch(sf::st_read(f, quiet = TRUE), error = function(e) NULL)
     if(is.null(x)) return(NULL)
@@ -23,12 +26,19 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
                         label_units = TRUE, label_countries = FALSE,
                         sea_label = FALSE, nice = identity,
                         col_focus = "#E8B44A", col_site = "#D7263D",
-                        font_family = "sans", pad = 0.06) {
+                        font_family = "sans", pad = 0.06,
+                        country_admin = "Peru", estilo = "atlas") {
 
-  col_sea <- "#D4E6F1"
-  col_land <- "#F4F1E8"
-  col_around <- "#E3E1DA"
-  col_line <- "grey45"
+  # "atlas": as the printed maps of the Peruvian ministries (green country,
+  # lilac neighbours with their names, cyan sea, degrees on the four sides);
+  # "gris": the former soft grey style
+  atlas <- identical(estilo, "atlas")
+  col_sea <- if(atlas) "#BDE5F5" else "#D4E6F1"
+  col_land <- if(atlas) "#DCEEC4" else "#F4F1E8"
+  col_context <- if(atlas) "#F1EEDF" else "#E3E1DA"
+  col_around <- if(atlas) "#E3DCEF" else "#E3E1DA"
+  col_around_line <- if(atlas) "#8F86AA" else "grey60"
+  col_line <- if(atlas) "grey35" else "grey45"
 
   base_utm <- sf::st_transform(base, epsg)
   bb <- sf::st_bbox(base_utm)
@@ -38,8 +48,8 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
 
   countries <- saywa_countries()
   if(!is.null(countries)) {
-    # Peru itself is drawn with its own (INEI) boundaries
-    countries <- countries[countries$admin != "Peru", ]
+    # the country of the sheet is drawn with its own boundaries
+    countries <- countries[countries$admin != country_admin, ]
   }
 
   # names on a point inside each unit; check_overlap drops the ones that
@@ -64,13 +74,44 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
       check_overlap = TRUE)
   }
 
+  # only the countries around the view: the far ones, projected to this UTM
+  # zone, get so distorted that GEOS rejects them (and they slow the map)
+  if(!is.null(countries)) {
+    view_ll <- sf::st_bbox(sf::st_transform(sf::st_segmentize(sf::st_as_sfc(sf::st_bbox(
+      c(xmin = xlim[[1]], xmax = xlim[[2]], ymin = ylim[[1]], ymax = ylim[[2]]),
+      crs = sf::st_crs(epsg))), 10000), 4326))
+    m <- 3
+    countries <- tryCatch(suppressWarnings(suppressMessages(sf::st_crop(countries, c(
+      xmin = max(-180, view_ll[["xmin"]] - m), ymin = max(-90, view_ll[["ymin"]] - m),
+      xmax = min(180, view_ll[["xmax"]] + m), ymax = min(90, view_ll[["ymax"]] + m))))),
+      error = function(e) NULL)
+    if(!is.null(countries)) {
+      countries <- countries[!sf::st_is_empty(countries), ]
+      countries <- tryCatch(sf::st_make_valid(sf::st_transform(countries, epsg)),
+                            error = function(e) NULL)
+    }
+  }
+
+  # degrees on the frame: 3 or 4 round values per side, never crowded
+  deg_breaks <- local({
+    ll <- sf::st_bbox(sf::st_transform(sf::st_segmentize(sf::st_as_sfc(sf::st_bbox(
+      c(xmin = xlim[[1]], xmax = xlim[[2]], ymin = ylim[[1]], ymax = ylim[[2]]),
+      crs = sf::st_crs(epsg))), 1000), 4326))
+    pick <- function(a, b, n) {
+      v <- pretty(c(a, b), n = n); v <- v[v > a & v < b]
+      while(length(v) > n) v <- v[seq(1, length(v), by = 2)]
+      v
+    }
+    list(x = pick(ll[["xmin"]], ll[["xmax"]], 3), y = pick(ll[["ymin"]], ll[["ymax"]], 4))
+  })
+
   country_labels <- NULL
   if(isTRUE(label_countries) && !is.null(countries)) {
     view <- sf::st_as_sfc(sf::st_bbox(c(xmin = xlim[[1]], xmax = xlim[[2]],
                                         ymin = ylim[[1]], ymax = ylim[[2]]),
                                       crs = sf::st_crs(epsg)))
-    cu <- suppressWarnings(sf::st_intersection(
-      sf::st_make_valid(sf::st_transform(countries, epsg)), view))
+    cu <- tryCatch(suppressWarnings(sf::st_intersection(countries, view)),
+                   error = function(e) countries[0, ])
     if(nrow(cu) > 0) {
       cu <- cu[as.numeric(sf::st_area(cu)) > 0.01 * as.numeric(sf::st_area(view)), ]
       pts <- sf::st_coordinates(suppressWarnings(sf::st_point_on_surface(sf::st_geometry(cu))))
@@ -79,22 +120,26 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
         pts[, 2] > ylim[[1]] + 0.05 * diff(ylim) & pts[, 2] < ylim[[2]] - 0.05 * diff(ylim)
       pts <- pts[inside, , drop = FALSE]; cu <- cu[inside, ]
       country_labels <- ggplot2::annotate("text", x = pts[, 1], y = pts[, 2],
-                                          label = toupper(cu$nombre), size = 1.7,
-                                          family = font_family, colour = "grey40",
-                                          fontface = "italic")
+                                          label = toupper(cu$nombre),
+                                          size = if(atlas) 2.1 else 1.7,
+                                          family = font_family,
+                                          colour = if(atlas) "grey15" else "grey40",
+                                          fontface = if(atlas) "plain" else "italic")
     }
   }
 
   sea <- if(isTRUE(sea_label)) {
     ggplot2::annotate("text", x = xlim[[1]] + 0.14 * diff(xlim), y = ylim[[1]] + 0.30 * diff(ylim),
-                      label = "OC\u00c9ANO\nPAC\u00cdFICO", size = 1.9, colour = "#3E7CB1",
+                      label = if(atlas) "OC\u00c9ANO PAC\u00cdFICO" else "OC\u00c9ANO\nPAC\u00cdFICO",
+                      angle = if(atlas) 62 else 0,
+                      size = if(atlas) 2.2 else 1.9, colour = if(atlas) "#1F5F8B" else "#3E7CB1",
                       fontface = "italic", family = font_family, lineheight = 0.9)
   }
 
   ggplot2::ggplot() +
     {if(!is.null(countries)) ggplot2::geom_sf(data = countries, fill = col_around,
-                                              colour = "grey60", linewidth = 0.15)} +
-    {if(!is.null(context)) ggplot2::geom_sf(data = context, fill = col_around,
+                                              colour = col_around_line, linewidth = 0.2)} +
+    {if(!is.null(context)) ggplot2::geom_sf(data = context, fill = col_context,
                                             colour = "grey60", linewidth = 0.15)} +
     ggplot2::geom_sf(data = base, fill = col_land, colour = col_line, linewidth = 0.2) +
     ggplot2::geom_sf(data = focus, fill = col_focus, colour = "grey15", linewidth = 0.45) +
@@ -104,12 +149,24 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
     unit_labels + country_labels + sea +
     ggplot2::geom_sf(data = site, shape = 21, fill = col_site, colour = "white",
                      size = 1.8, stroke = 0.5) +
-    ggplot2::scale_x_continuous(n.breaks = 3) +
-    ggplot2::scale_y_continuous(n.breaks = 4) +
-    ggplot2::coord_sf(crs = epsg, xlim = xlim, ylim = ylim, expand = FALSE) +
+    {if(atlas) list(ggplot2::scale_x_continuous(breaks = deg_breaks$x),
+                    ggplot2::scale_y_continuous(breaks = deg_breaks$y))
+     else list(ggplot2::scale_x_continuous(n.breaks = 3),
+               ggplot2::scale_y_continuous(n.breaks = 4))} +
+    {if(atlas) ggplot2::coord_sf(crs = epsg, datum = sf::st_crs(4326), xlim = xlim, ylim = ylim,
+                                 expand = FALSE, label_graticule = "NESW")
+     else ggplot2::coord_sf(crs = epsg, xlim = xlim, ylim = ylim, expand = FALSE)} +
     ggplot2::labs(title = title, subtitle = subtitle) +
     saywa_theme_panel(font_family) +
-    ggplot2::theme(panel.background = ggplot2::element_rect(fill = col_sea, colour = NA))
+    ggplot2::theme(panel.background = ggplot2::element_rect(fill = col_sea, colour = NA)) +
+    {if(atlas) ggplot2::theme(
+      panel.border = ggplot2::element_rect(fill = NA, colour = "black", linewidth = 0.9),
+      panel.grid = ggplot2::element_line(colour = "#7FA7C0", linewidth = 0.12),
+      panel.ontop = FALSE,
+      axis.ticks = ggplot2::element_line(colour = "black", linewidth = 0.25),
+      axis.ticks.length = grid::unit(1.2, "pt"),
+      axis.text = ggplot2::element_text(size = 4.6, colour = "grey15"),
+      axis.text.y.right = ggplot2::element_text(angle = 90, hjust = 0.5))}
 }
 
 # photo of the trial (jpg or png) pasted on the main map with a white frame
@@ -268,4 +325,200 @@ saywa_dem_fondo <- function(extent, area, font_family = "sans") {
 saywa_annotate_label <- function(..., border = 0.25) {
   b <- if(utils::packageVersion("ggplot2") >= "4.0.0") list(linewidth = border) else list(label.size = border)
   do.call(ggplot2::annotate, c(list("label"), list(...), b))
+}
+
+#' Leer una capa propia para la lámina
+#'
+#' Lee una capa vectorial para agregarla a [saywa_map()] con `capas_extra`:
+#' Shapefile (un `.zip` con sus archivos `.shp`, `.shx`, `.dbf` y `.prj`, o el
+#' `.shp` mismo), GeoPackage (`.gpkg`), GeoJSON (`.geojson`, `.json`) o KML
+#' (`.kml`).
+#'
+#' @param path Ruta del archivo.
+#' @param nombre Nombre de la capa (por defecto, el del archivo).
+#' @param ... Estilo de la capa: `color`, `relleno`, `opacidad`, `grosor` y
+#'   `etiqueta` (ver [saywa_map()]).
+#'
+#' @return Lista con `data` (objeto `sf`), `nombre` y el estilo, lista para
+#'   `capas_extra`.
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' canales <- saywa_read_layer("canales.zip", color = "#1f78b4")
+#' saywa_map(georef, capas_extra = list(canales))
+#' }
+saywa_read_layer <- function(path, nombre = NULL, ...) {
+  stopifnot(is.character(path), length(path) == 1, file.exists(path))
+  ext <- tolower(tools::file_ext(path))
+  src <- path
+  if(ext == "zip") {
+    dir <- tempfile("capa_")
+    utils::unzip(path, exdir = dir)
+    shp <- list.files(dir, "\\.shp$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+    if(!length(shp)) stop("El .zip no tiene un archivo .shp.", call. = FALSE)
+    src <- shp[1]
+  } else if(!ext %in% c("shp", "gpkg", "geojson", "json", "kml")) {
+    stop("Formato no soportado: usa Shapefile (.zip o .shp), .gpkg, .geojson o .kml.",
+         call. = FALSE)
+  }
+  x <- sf::st_read(src, quiet = TRUE)
+  if(is.na(sf::st_crs(x))) {
+    stop("La capa no tiene sistema de coordenadas (falta el .prj).", call. = FALSE)
+  }
+  x <- sf::st_zm(x)
+  if(is.null(nombre)) nombre <- tools::file_path_sans_ext(basename(path))
+  c(list(data = x, nombre = nombre), list(...))
+}
+
+# the user's layers on the main map, in the order given
+saywa_extra_layers <- function(capas, epsg, font_family = "sans") {
+  if(!length(capas)) return(NULL)
+  out <- list()
+  for(k in capas) {
+    if(is.null(k$data) || !inherits(k$data, "sf") || nrow(k$data) == 0) next
+    x <- tryCatch(sf::st_transform(sf::st_zm(k$data), epsg), error = function(e) NULL)
+    if(is.null(x)) next
+    color <- if(is.null(k$color)) "#1f78b4" else k$color
+    fill <- if(is.null(k$relleno)) NA else k$relleno
+    alpha <- if(is.null(k$opacidad)) 0.4 else k$opacidad
+    lw <- if(is.null(k$grosor)) 0.6 else k$grosor
+    pts <- all(sf::st_geometry_type(x) %in% c("POINT", "MULTIPOINT"))
+    out <- c(out, list(
+      if(pts) {
+        ggplot2::geom_sf(data = x, shape = 21, fill = color, colour = "white",
+                         size = 2.2, stroke = 0.4)
+      } else {
+        ggplot2::geom_sf(data = x, colour = color, linewidth = lw,
+                         fill = if(is.na(fill)) NA else grDevices::adjustcolor(fill, alpha))
+      }))
+    if(!is.null(k$etiqueta) && nzchar(k$etiqueta) && k$etiqueta %in% names(x)) {
+      pts_l <- suppressWarnings(sf::st_point_on_surface(sf::st_geometry(x)))
+      xy <- sf::st_coordinates(pts_l)
+      out <- c(out, list(ggplot2::annotate(
+        "text", x = xy[, 1], y = xy[, 2], label = as.character(x[[k$etiqueta]]),
+        size = 2.3, family = font_family, colour = "grey10", check_overlap = TRUE)))
+    }
+  }
+  out
+}
+
+# notes written on the main map: lon, lat, texto
+saywa_notes_layer <- function(notas, epsg, font_family = "sans") {
+  if(is.null(notas) || !is.data.frame(notas) || nrow(notas) == 0) return(NULL)
+  if(!all(c("lon", "lat", "texto") %in% names(notas))) return(NULL)
+  notas <- notas[is.finite(notas$lon) & is.finite(notas$lat) & nzchar(notas$texto), ]
+  if(nrow(notas) == 0) return(NULL)
+  p <- sf::st_transform(sf::st_as_sf(notas, coords = c("lon", "lat"), crs = 4326), epsg)
+  xy <- sf::st_coordinates(p)
+  list(
+    ggplot2::annotate("point", x = xy[, 1], y = xy[, 2], shape = 4, size = 1.8,
+                      colour = "grey10", stroke = 0.7),
+    saywa_annotate_label(x = xy[, 1], y = xy[, 2], label = notas$texto,
+                         family = font_family, size = 2.6, hjust = -0.08,
+                         fill = "white", border = 0.2)
+  )
+}
+
+# elevation model of the map extent, in its UTM zone (AWS Terrain Tiles)
+saywa_dem_raster <- function(extent) {
+  for(p in c("elevatr", "terra")) {
+    if(!requireNamespace(p, quietly = TRUE)) {
+      warning("Instala '", p, "': install.packages(\"", p, "\")", call. = FALSE)
+      return(NULL)
+    }
+  }
+  bb <- sf::st_bbox(extent)
+  epsg <- sf::st_crs(extent)$epsg
+  side <- max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]])
+  z <- if(side < 15000) 12 else if(side < 60000) 11 else 10
+  tryCatch({
+    pts <- sf::st_as_sf(sf::st_cast(sf::st_transform(extent, 4326), "POINT"))
+    e <- suppressMessages(elevatr::get_elev_raster(pts, z = z, clip = "bbox",
+                                                   src = "aws", verbose = FALSE))
+    terra::project(terra::rast(e), paste0("EPSG:", epsg), method = "bilinear")
+  }, error = function(e) NULL)
+}
+
+#' Clases de pendiente
+#'
+#' Clases de pendiente en porcentaje usadas en los mapas de pendientes de
+#' estudios de suelos y de ordenamiento territorial, de "plana o casi a nivel"
+#' (0-2 %) a "extremadamente empinada" (más de 75 %).
+#'
+#' @return `data.frame` con `desde`, `hasta` (%), `clase` y `color`.
+#' @export
+#' @examples
+#' saywa_pendiente_clases()
+saywa_pendiente_clases <- function() {
+  data.frame(
+    desde = c(0, 2, 4, 8, 15, 25, 50, 75),
+    hasta = c(2, 4, 8, 15, 25, 50, 75, Inf),
+    clase = c("Plana o casi a nivel", "Ligeramente inclinada", "Moderadamente inclinada",
+              "Fuertemente inclinada", "Moderadamente empinada", "Empinada", "Muy empinada",
+              "Extremadamente empinada"),
+    color = c("#1a7a35", "#4caf50", "#9ccc3c", "#d4e157", "#ffe24a", "#ffa726", "#f4511e", "#c62828")
+  )
+}
+
+# slope map of the district, as in ArcGIS: slope in % from the elevation model,
+# resampled bilinearly and then classed (smooth class borders), only inside the
+# district, with its legend of classes and the share of area of each one
+saywa_slope_layer <- function(dem, extent, area, font_family = "sans") {
+
+  cl <- saywa_pendiente_clases()
+  bb <- sf::st_bbox(extent)
+  epsg <- sf::st_crs(extent)$epsg
+  dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
+
+  # slope of the elevation model, in percent
+  s <- tan(terra::terrain(dem, "slope", unit = "radians")) * 100
+  area_v <- terra::vect(sf::st_union(sf::st_geometry(area)))
+
+  w <- min(1800, max(200, terra::ncol(s) * 4)); h <- max(50, round(w * dy / dx))
+  grid <- terra::rast(terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]),
+                      ncols = w, nrows = h, crs = paste0("EPSG:", epsg))
+  v <- terra::values(terra::mask(terra::resample(s, grid, method = "bilinear"), area_v), mat = FALSE)
+  if(all(is.na(v))) return(NULL)
+
+  k <- findInterval(v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  col <- ifelse(is.na(v), "#FFFFFF00", cl$color[k])
+  image <- matrix(col, nrow = h, ncol = w, byrow = TRUE)
+  pct <- tabulate(k[!is.na(v)], nbins = nrow(cl)) / sum(!is.na(v)) * 100
+
+  # legend box, bottom right
+  lw <- dx * 0.31; row <- dy * 0.033; lh <- row * (nrow(cl) + 1.8)
+  o <- c(bb[["xmax"]] - dx * 0.015 - lw, bb[["ymin"]] + dy * 0.025)
+  ys <- o[2] + lh - row * 1.6 - row * (seq_len(nrow(cl)) - 1)
+  sq <- dx * 0.018
+  lab <- sprintf("%s %s  %s (%.0f %%)",
+                 ifelse(is.finite(cl$hasta), paste0(cl$desde, "-", cl$hasta), paste0("> ", cl$desde)),
+                 "%", cl$clase, pct)
+
+  list(
+    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                               ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = FALSE),
+    ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw, ymin = o[2], ymax = o[2] + lh,
+                      fill = "white", alpha = 0.92, colour = "grey40", linewidth = 0.2),
+    ggplot2::annotate("text", x = o[1] + dx * 0.012, y = o[2] + lh - row * 0.55,
+                      label = "Pendiente (%)", hjust = 0, size = 2.7, fontface = "bold",
+                      family = font_family),
+    ggplot2::annotate("rect", xmin = o[1] + dx * 0.012, xmax = o[1] + dx * 0.012 + sq,
+                      ymin = ys - row * 0.38, ymax = ys + row * 0.38,
+                      fill = cl$color, colour = "grey30", linewidth = 0.15),
+    ggplot2::annotate("text", x = o[1] + dx * 0.012 + sq * 1.5, y = ys, label = lab,
+                      hjust = 0, size = 2.1, family = font_family)
+  )
+}
+
+saywa_slope_fondo <- function(extent, area, font_family = "sans") {
+  dem <- saywa_dem_raster(extent)
+  # without elevatr or terra saywa_dem_raster() already said what to install
+  if(is.null(dem) && all(vapply(c("elevatr", "terra"), requireNamespace, logical(1), quietly = TRUE))) {
+    warning("No se pudo descargar la altitud (AWS Terrain Tiles); el mapa se hizo sin pendientes.",
+            call. = FALSE)
+    return(NULL)
+  }
+  if(is.null(dem)) return(NULL)
+  saywa_slope_layer(dem, extent, area, font_family)
 }
