@@ -59,3 +59,24 @@ test_that("LABISAG table reproduces the classes of report LAB25-AS-1736", {
   expect_equal(cl("Saturación de bases"), "Alto")
   expect_equal(cl("Clase textural"), "Arcillo arenoso")
 })
+
+test_that("saywa_suelo_pixel uses the nearest pixel with soil (cities have no data)", {
+  skip_if_not_installed("terra")
+  m <- matrix(300, 8, 8); m[4:5, 4:5] <- -32768          # city in the middle
+  r <- terra::rast(m, extent = terra::ext(-1000, 1000, -1000, 1000))
+  f <- tempfile(fileext = ".tif"); terra::writeRaster(r, f, datatype = "INT2S", overwrite = TRUE)
+  v <- saywa:::saywa_suelo_pixel(f, 0, 0, 2000)
+  expect_equal(v[1], 300); expect_true(v[2] > 0 && v[2] < 600)
+  m[] <- 250; r <- terra::rast(m, extent = terra::ext(-1000, 1000, -1000, 1000))
+  terra::writeRaster(r, f, datatype = "INT2S", overwrite = TRUE)
+  expect_equal(saywa:::saywa_suelo_pixel(f, 0, 0, 2000), c(250, 0))
+  m[] <- -32768; r <- terra::rast(m, extent = terra::ext(-1000, 1000, -1000, 1000))
+  terra::writeRaster(r, f, datatype = "INT2S", overwrite = TRUE)
+  expect_true(is.na(saywa:::saywa_suelo_pixel(f, 0, 0, 2000)[1]))
+  # without georeference (as ISRIC's Homolosine may arrive): centre of the box
+  m <- matrix(300, 8, 8); m[4:5, 4:5] <- 0
+  r <- terra::rast(m); f2 <- tempfile(fileext = ".tif")
+  terra::writeRaster(r, f2, datatype = "INT2S", overwrite = TRUE)
+  v <- saywa:::saywa_suelo_pixel(f2, 123456, -654321, 2000)
+  expect_equal(v[1], 300); expect_true(v[2] > 0)
+})

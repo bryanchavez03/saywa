@@ -8,7 +8,7 @@ saywa_suelo(
   lat,
   lon,
   profundidades = c("0-5cm", "5-15cm", "15-30cm", "30-60cm"),
-  timeout = 60
+  timeout = 25
 )
 }
 \arguments{

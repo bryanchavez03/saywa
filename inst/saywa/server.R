@@ -1344,14 +1344,40 @@ function(input, output, session) {
 
   # suelo: SoilGrids, analisis de laboratorio y agua del suelo ------------------
 
-  suelo_error <- reactiveVal(NULL)
-  suelo_sg <- eventReactive(input$suelo_go, {
+  # SoilGrids in the background (like the sheet): the app keeps working while
+  # ISRIC answers, and a slow server never freezes it
+  suelo_job <- function(lat, lon, dev_path) {
+    if(!is.null(dev_path) && !"saywa" %in% loadedNamespaces())
+      suppressMessages(pkgload::load_all(dev_path, quiet = TRUE, export_all = FALSE,
+                                         helpers = FALSE, attach_testthat = FALSE))
+    tryCatch(list(ok = saywa::saywa_suelo(lat, lon)),
+             error = function(e) list(error = conditionMessage(e)))
+  }
+  environment(suelo_job) <- globalenv()
+  suelo_task <- ExtendedTask$new(function(lat, lon) {
+    if(use_mirai) {
+      mirai::mirai(suelo_job(lat, lon, dev_path), suelo_job = suelo_job, lat = lat, lon = lon,
+                   dev_path = saywa_dev_path, .timeout = 200 * 1000)
+    } else {
+      promises::promise_resolve(suelo_job(lat, lon, saywa_dev_path))
+    }
+  })
+  observeEvent(input$suelo_go, {
     req(is.finite(input$lat), is.finite(input$lon))
-    suelo_error(NULL)
-    withProgress(message = "Consultando SoilGrids (ISRIC)...", value = 0.5, {
-      tryCatch(saywa::saywa_suelo(input$lat, input$lon),
-               error = function(e) { suelo_error(conditionMessage(e)); NULL })
-    })
+    if(identical(suelo_task$status(), "running")) return()
+    suelo_task$invoke(input$lat, input$lon)
+  })
+  suelo_res <- reactive({
+    st <- suelo_task$status()
+    if(st == "success") suelo_task$result()
+    else if(st == "error") list(error = "SoilGrids tard\u00f3 demasiado o fall\u00f3; intenta de nuevo m\u00e1s tarde.")
+    else if(st == "running") list(running = TRUE)
+    else NULL
+  })
+  suelo_sg <- reactive({ r <- suelo_res(); if(!is.null(r$ok)) r$ok else NULL })
+  suelo_error <- reactive({
+    r <- suelo_res()
+    if(isTRUE(r$running)) "Consultando SoilGrids (ISRIC) en segundo plano: puedes seguir usando la app." else r$error
   })
 
   lab <- reactive({
@@ -1398,7 +1424,9 @@ function(input, output, session) {
   output$suelo_resumen <- renderUI({
     w <- suelo_agua()
     # the SoilGrids error never hides the lab analysis
-    err <- if(!is.null(suelo_error())) div(class = "text-danger", suelo_error())
+    err <- if(!is.null(suelo_error()))
+      div(class = if(isTRUE(suelo_res()$running)) "text-muted" else "text-danger",
+          if(isTRUE(suelo_res()$running)) icon("spinner", class = "fa-spin"), suelo_error())
     if(is.null(w)) {
       if(!is.null(err)) return(err)
       if(!is.null(lab())) {
@@ -1413,8 +1441,14 @@ function(input, output, session) {
     tile <- function(valor, es, en, ic) div(class = "saywa-wx-tile", icon(ic),
       div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", tr(es, en)))
     f2 <- function(x, d = 2) if(is.finite(x)) formatC(x, format = "f", digits = d) else "\u2014"
+    sg0 <- tryCatch(suelo_sg(), error = function(e) NULL)
+    dm <- if(!is.null(sg0)) attr(sg0, "distancia_m") else NULL
+    cerca <- if(length(dm) && is.finite(dm) && dm > 0)
+      div(class = "alert alert-warning py-2", icon("location-dot"),
+          tr(sprintf("Tu punto cae donde SoilGrids no tiene suelo (ciudad, agua o roca): se us\u00f3 el suelo m\u00e1s cercano, a unos %s m. Para tu campo, pon el punto dentro de \u00e9l.", dm),
+             sprintf("Your point falls where SoilGrids has no soil (city, water or rock): the nearest soil, about %s m away, was used. Put the point inside your field.", dm)))
     tagList(
-      err,
+      err, cerca,
       div(class = "saywa-wx saywa-wx-now saywa-wx-riego",
           tile(if(is.na(w$textura)) "\u2014" else w$textura, "Textura", "Texture", "layer-group"),
           tile(f2(w$cc), "Cap. de campo (m\u00b3/m\u00b3)", "Field capacity", "droplet"),

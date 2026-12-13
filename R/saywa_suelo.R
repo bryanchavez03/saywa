@@ -38,12 +38,12 @@ saywa_suelo_props <- function() {
 #' saywa_suelo_resumen(s)
 #' }
 saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm", "30-60cm"),
-                        timeout = 60) {
+                        timeout = 25) {
   saywa_need("curl"); saywa_need("terra")
   props <- saywa_suelo_props()
   igh <- "+proj=igh +lat_0=0 +lon_0=0 +datum=WGS84 +units=m +no_defs"
   p <- sf::st_coordinates(sf::st_transform(sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326), igh))
-  x <- p[1, 1]; y <- p[1, 2]; d <- 400
+  x <- p[1, 1]; y <- p[1, 2]; d <- 1000
   grid <- expand.grid(prop = props$id, prof = profundidades, stringsAsFactors = FALSE)
   base <- getOption("saywa.soilgrids_wcs", "https://maps.isric.org/mapserv")
   url <- sprintf(paste0(base, "?map=/map/%s.map&SERVICE=WCS&VERSION=2.0.1",
@@ -54,11 +54,12 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
                  grid$prop, grid$prop, grid$prof, x - d, x + d, y - d, y + d)
 
   # all the requests at once (36 small GeoTIFFs)
-  vals <- rep(NA_real_, nrow(grid)); failed <- 0L; server_msg <- character(0)
+  vals <- rep(NA_real_, nrow(grid)); dist <- rep(NA_real_, nrow(grid))
+  failed <- 0L; got_tiff <- 0L; server_msg <- character(0)
   pool <- curl::new_pool(host_con = 6)
   for(i in seq_len(nrow(grid))) local({
     k <- i
-    h <- curl::new_handle(timeout = timeout, connecttimeout = 20, useragent = "saywa R package")
+    h <- curl::new_handle(timeout = timeout, connecttimeout = 10, useragent = "saywa R package")
     curl::curl_fetch_multi(url[k], handle = h, pool = pool,
       done = function(res) {
         if(res$status_code != 200) { failed <<- failed + 1L; return(invisible()) }
@@ -73,39 +74,56 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
           server_msg <<- c(server_msg, trimws(txt))
           return(invisible())
         }
+        got_tiff <<- got_tiff + 1L
         f <- tempfile(fileext = ".tif"); writeBin(res$content, f)
-        v <- tryCatch({
-          r <- terra::rast(f)
-          terra::extract(r, matrix(c(x, y), ncol = 2), method = "simple")[1, 1]
-        }, error = function(e) NA_real_)
+        # ISRIC answers in its Homolosine (code 152160, not in every PROJ
+        # catalogue): without georeference the point is the centre of the box.
+        # Cities, water and rock have no data in SoilGrids: then the nearest
+        # pixel with soil inside the box (up to ~1 km) is used, with its distance
+        v <- tryCatch(saywa_suelo_pixel(f, x, y, 2 * d), error = function(e) c(NA_real_, NA_real_))
         unlink(f)
-        # 0 / -32768 = no data (water, rock, cities)
-        if(is.finite(v) && v > 0 && v != -32768) vals[k] <<- v
+        if(is.finite(v[1])) { vals[k] <<- v[1]; dist[k] <<- v[2] }
       },
       fail = function(msg) failed <<- failed + 1L)
   })
-  curl::multi_run(pool = pool, timeout = timeout * 2)
+  # never more than ~40 s in total, whatever the server does
+  curl::multi_run(pool = pool, timeout = timeout + 15)
 
   # second route of ISRIC: the global maps (VRT) read with GDAL, only the
   # pixel of the point (as in the ISRIC guide "WebDAV: R - Get XY info")
   via <- "WCS"
-  if(all(is.na(vals))) {
-    webdav <- "/vsicurl?max_retry=3&retry_delay=1&list_dir=no&url=https://files.isric.org/soilgrids/latest/data/"
-    for(i in seq_len(nrow(grid))) {
-      v <- tryCatch({
-        r <- suppressWarnings(terra::rast(paste0(webdav, grid$prop[i], "/", grid$prop[i], "_", grid$prof[i], "_mean.vrt")))
-        terra::extract(r, matrix(c(x, y), ncol = 2), method = "simple")[1, 1]
-      }, error = function(e) NA_real_)
-      if(is.finite(v) && v > 0 && v != -32768) vals[i] <- v
-      # nothing after the first property: the second route does not work either
-      if(i == length(props$id) && all(is.na(vals))) break
+  if(all(is.na(vals)) && !length(server_msg) && got_tiff == 0L) {
+    # the global maps (VRT) are large: one probe with a short GDAL timeout, and
+    # the rest only if that one answers
+    old <- Sys.getenv(c("GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT", "CPL_VSIL_CURL_CHUNK_SIZE"))
+    Sys.setenv(GDAL_HTTP_TIMEOUT = "20", GDAL_HTTP_CONNECTTIMEOUT = "10")
+    on.exit(do.call(Sys.setenv, as.list(old)), add = TRUE)
+    webdav <- "/vsicurl?max_retry=1&retry_delay=1&list_dir=no&url=https://files.isric.org/soilgrids/latest/data/"
+    leer <- function(i) tryCatch({
+      r <- suppressWarnings(terra::rast(paste0(webdav, grid$prop[i], "/", grid$prop[i], "_",
+                                               grid$prof[i], "_mean.vrt")))
+      suppressWarnings(terra::extract(r, matrix(c(x, y), ncol = 2), method = "simple")[1, 1])
+    }, error = function(e) NA_real_)
+    t0 <- Sys.time()
+    v1 <- leer(1)
+    if(is.finite(v1) && as.numeric(difftime(Sys.time(), t0, units = "secs")) < 30) {
+      vals[1] <- if(v1 > 0 && v1 != -32768) v1 else NA_real_
+      dist[1] <- 0
+      for(i in seq_len(nrow(grid))[-1]) {
+        if(as.numeric(difftime(Sys.time(), t0, units = "secs")) > 120) break
+        v <- leer(i)
+        if(is.finite(v) && v > 0 && v != -32768) { vals[i] <- v; dist[i] <- 0 }
+      }
+      via <- "WebDAV"
     }
-    via <- "WebDAV"
   }
 
   if(all(is.na(vals))) {
     msg <- if(length(server_msg)) {
       paste0(": el servidor respondi\u00f3 \"", substr(server_msg[1], 1, 220), "\"")
+    } else if(got_tiff > 0) {
+      paste0(": en SoilGrids tu punto y lo que lo rodea (1 km) no tienen suelo",
+             " (ciudad, agua o roca). Pon el punto en tu campo.")
     } else if(failed > 0) {
       ": revisa tu internet o si tu red bloquea maps.isric.org y files.isric.org."
     } else {
@@ -124,7 +142,31 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
   rownames(out) <- NULL
   attr(out, "fuente") <- paste0("SoilGrids 2.0 (ISRIC, 250 m, CC BY 4.0; ", via, ")")
   attr(out, "punto") <- c(lat = lat, lon = lon)
+  attr(out, "distancia_m") <- if(any(is.finite(dist))) max(dist, na.rm = TRUE) else 0
   out
+}
+
+# Value of the pixel at the point, or of the nearest pixel with data (0 and
+# -32768 are no data: cities, water, rock). Returns c(value, distance in m).
+saywa_suelo_pixel <- function(f, x, y, ancho) {
+  r <- suppressWarnings(terra::rast(f))
+  m <- suppressWarnings(terra::as.matrix(r, wide = TRUE))
+  e <- terra::ext(r)
+  geo <- isTRUE(e[1] < -1000 || e[1] > 1000)
+  if(geo) {
+    fila <- terra::rowFromY(r, y); col <- terra::colFromX(r, x)
+    px <- terra::res(r)
+  } else fila <- col <- NA
+  if(!is.finite(fila) || !is.finite(col)) {
+    fila <- ceiling(nrow(m) / 2); col <- ceiling(ncol(m) / 2)
+    px <- c(ancho / ncol(m), ancho / nrow(m))
+  }
+  ok <- is.finite(m) & m > 0 & m != -32768
+  if(!any(ok)) return(c(NA_real_, NA_real_))
+  idx <- which(ok, arr.ind = TRUE)
+  dd <- sqrt(((idx[, 2] - col) * px[1])^2 + ((idx[, 1] - fila) * px[2])^2)
+  b <- which.min(dd)
+  c(m[idx[b, 1], idx[b, 2]], round(dd[b]))
 }
 
 #' Resumen del suelo en la zona de raíces
