@@ -70,7 +70,11 @@
           // the other until the view is covered: the latest image alone is a
           // strip and left half the map without NDVI
           '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}') +
-          '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
+          '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}'),
+      // NDVI MODIS (NASA GIBS, 250 m, 8 dias): ya calculado para todo el mundo, para ver de lejos
+      ndviwide: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_NDVI_8Day/default/' +
+           new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10) +
+           '/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png'
   };
   var EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -133,6 +137,8 @@
           // MapLibre blends them smoothly above that, over the satellite image
           ndvi: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.ndvi],
                   attribution: 'NDVI: ESA Sentinel-2 (Esri)' },
+          ndviwide: { type: 'raster', tileSize: 256, maxzoom: 9, tiles: [TILES.ndviwide],
+                  attribution: 'NDVI: NASA MODIS (GIBS)' },
           // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
           // MapLibre docs). The AWS bucket is blocked on some campus networks
           // maxzoom 12: Mapterhorn is ~30 m (zoom 12) in Peru; without it the map
@@ -144,7 +150,10 @@
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
                    layout: { visibility: (curBase !== 'sat' || light) ? 'none' : 'visible' } },
-                 { id: 'ndvi', type: 'raster', source: 'ndvi',
+                 { id: 'ndviwide', type: 'raster', source: 'ndviwide',
+                   layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
+                   paint: { 'raster-opacity': 0.72, 'raster-fade-duration': 0 } },
+                 { id: 'ndvi', type: 'raster', source: 'ndvi', minzoom: 10,
                    layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
                    paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
                             'raster-fade-duration': 0 } }]
@@ -303,6 +312,7 @@
       // light mode (under the NDVI they are hardly seen and cost many requests)
       map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
       map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
+      map.setLayoutProperty('ndviwide', 'visibility', b === 'ndvi' ? 'visible' : 'none');
     }
     ndviLegend(curBase === 'ndvi');
 
