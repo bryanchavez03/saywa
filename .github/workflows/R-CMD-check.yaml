@@ -2,7 +2,7 @@
 # Los resultados se ven en la pestaña "Actions" del repositorio en GitHub.
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, v030]
   pull_request:
 
 name: R-CMD-check
