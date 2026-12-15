@@ -166,9 +166,19 @@ function(input, output, session) {
   observeEvent(fieldbook(), {
     d <- as.data.frame(fieldbook())
     sist <- c("plots", "rows", "cols", "block", "ntreat", "sort", "qrcode", "design")
-    num <- setdiff(names(d)[vapply(d, is.numeric, logical(1))], sist)
-    fac <- setdiff(names(d), c(num, sist))
+    # numbers typed as text or with decimal comma ("7,5") also count
+    es_num <- function(x) {
+      v <- x[!is.na(x) & nzchar(trimws(as.character(x)))]
+      length(v) > 0 && all(!is.na(suppressWarnings(as.numeric(sub(",", ".", as.character(v), fixed = TRUE)))))
+    }
+    num <- setdiff(names(d)[vapply(d, es_num, logical(1))], sist)
+    vacias <- names(d)[vapply(d, function(x) all(is.na(x) | !nzchar(trimws(as.character(x)))), logical(1))]
+    fac <- setdiff(names(d), c(num, sist, vacias))
     updateSelectInput(session, "an_var", choices = num)
+    if(!length(num) && nrow(d) > 0)
+      showNotification(paste("El fieldbook no tiene variables con datos para el ANOVA.",
+                             "Llena en la Hoja de evaluaci\u00f3n una columna con n\u00fameros (por ejemplo rendimiento) y s\u00fabela."),
+                       type = "warning", duration = 10)
     updateSelectInput(session, "an_trat", choices = fac,
                       selected = intersect(c(fill_col(), fac), fac)[1])
     blk <- intersect(c("block", "bloque", "rep", "repeticion"), names(d))
@@ -204,7 +214,7 @@ function(input, output, session) {
     }
     d <- as.data.frame(fieldbook())
     req(input$an_var %in% names(d), input$an_trat %in% names(d))
-    dd <- data.frame(y = suppressWarnings(as.numeric(d[[input$an_var]])),
+    dd <- data.frame(y = suppressWarnings(as.numeric(sub(",", ".", as.character(d[[input$an_var]]), fixed = TRUE))),
                      trat = factor(d[[input$an_trat]]))
     kw <- identical(input$an_prueba, "kruskal")
     blq <- !kw && nzchar(input$an_bloque) && input$an_bloque %in% names(d)
@@ -520,7 +530,7 @@ function(input, output, session) {
   })
 
   output$tutorial_video <- renderUI({
-    url <- getOption("saywa.tutorial", "")
+    url <- getOption("saywa.tutorial", "https://www.youtube-nocookie.com/embed/R97DpbMaAgc")
     if(file.exists(file.path("www", "tutorial.mp4"))) {
       tags$video(src = "tutorial.mp4", controls = NA, class = "saywa-video")
     } else if(nzchar(url)) {

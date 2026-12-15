@@ -16,6 +16,11 @@ Guaman Poma las dibujó hacia 1615. Saywa marca en el terreno lo que se diseñó
 # install.packages("remotes")
 remotes::install_github("bryanchavez03/saywa")
 ```
+## Video tutorial
+
+[![Cómo usar SAYWA](https://img.youtube.com/vi/R97DpbMaAgc/hqdefault.jpg)](https://youtu.be/R97DpbMaAgc)
+
+Paso a paso: instalar, ubicar el campo, lámina, clima, suelo, riego, diseño experimental y ANOVA.
 
 ## App
 
