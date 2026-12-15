@@ -114,166 +114,126 @@ navbarPage(
     value = "Intro",
     icon = icon("home"),
 
-    fluidRow(
+    div(
+      class = "saywa-home",
 
-      column(
-        width = 1,
-        logo("saywa_hex.png",
-             "https://github.com/bryanchavez03/saywa", "Saywa", height = "110px"),
-        br(),
-        logo("https://inkaverse.com/logo.png",
-             "https://inkaverse.com/index.html", "inkaverse")
-      ),
-
-      column(
-        width = 10,
-
-        fluidRow(
-          box(
-            title = "SAYWA",
-            width = 6,
-            solidHeader = TRUE,
-            status = "primary",
-            div(class = "saywa-about",
-                tags$img(src = "saywa_hex.png", class = "saywa-about-logo", alt = "SAYWA"),
-                tr_html(
-                  "<p><strong>SAYWA</strong> es una plataforma abierta, hecha en R, para
-                   la investigaci\u00f3n agr\u00edcola y la agricultura de precisi\u00f3n:
-                   lleva el dise\u00f1o experimental al terreno real.</p>
-                   <p>Ubica y georreferencia las parcelas del fieldbook, las muestra en
-                   relieve 3D, calcula \u00edndices satelitales (NDVI, NDRE, NDMI, NDWI,
-                   VHI), consulta el clima, arma la l\u00e1mina de ubicaci\u00f3n para la
-                   tesis y exporta los archivos para el campo y los SIG.</p>
-                   <p>Para estudiantes, investigadores, t\u00e9cnicos y agricultores.</p>",
-                  "<p><strong>SAYWA</strong> is an open platform, built in R, for
-                   agricultural research and precision agriculture: it takes the
-                   experimental design to the real field.</p>
-                   <p>It places and georeferences the plots of the fieldbook, shows them
-                   in 3D relief, computes satellite indices (NDVI, NDRE, NDMI, NDWI,
-                   VHI), queries the weather, builds the location map sheet for the
-                   thesis and exports the files for the field and GIS.</p>
-                   <p>For students, researchers, technicians and farmers.</p>")
-            )
-          ),
-          box(
-            title = tr("Tutorial: \u00bfC\u00f3mo usar SAYWA?", "Tutorial: How to use SAYWA?"),
-            width = 6,
-            solidHeader = TRUE,
-            status = "primary",
-            uiOutput("tutorial_video")
-          )
-        ),
-
-        fluidRow(
-          box(
-            title = tr("Proyectos recientes", "Recent projects"),
-            width = 4,
-            solidHeader = TRUE,
-            status = "primary",
-            # filled by saywa_ui.js from this browser's history
-            div(id = "saywa-recent", class = "saywa-recent",
-                tags$small(class = "text-muted",
-                           tr("Aqu\u00ed aparecer\u00e1n los fieldbooks que abras.",
-                              "The fieldbooks you open will appear here.")))
-          ),
-          box(
-            title = tr("Instrucciones b\u00e1sicas", "Basic steps"),
-            width = 4,
-            solidHeader = TRUE,
-            status = "primary",
-            tr_html(
-              '<ol>
-               <li>En <strong>Dise\u00f1o experimental</strong>, pega el link de tu
-               Google Sheet de tarpuy (hoja "fb") o sube un Excel, e indica las columnas.
-               <li>En <strong>Terreno</strong>, haz clic en la esquina de la parcela 1
-               y ajusta medidas y \u00e1ngulo.
-               <li>En <strong>Mapa terreno</strong>, genera la l\u00e1mina y descarga
-               los archivos para campo y SIG.
-               <li>En <strong>Clima</strong> y <strong>Riego</strong>, consulta el
-               clima del ensayo y la necesidad de agua.
-               </ol>
-               <p>El GPS del celular tiene 3 a 5 m de error: \u00fasalo para la esquina de
-               origen y la tabla de replanteo con wincha para el resto.</p>',
-              '<ol>
-               <li>In <strong>Experimental design</strong>, paste the link of your tarpuy
-               Google Sheet ("fb" sheet) or upload an Excel file, and set the columns.
-               <li>In <strong>Field</strong>, click on the corner of plot 1
-               and adjust size and angle.
-               <li>In <strong>Field map</strong>, build the map sheet and download
-               the files for the field and GIS.
-               <li>In <strong>Weather</strong> and <strong>Irrigation</strong>, check the
-               weather of the trial and its water needs.
-               </ol>
-               <p>A phone GPS has 3 to 5 m of error: use it for the origin corner and
-               the stake-out table with a tape for the rest.</p>')
-          ),
-          box(
-            title = tr("Novedades", "What's new"),
-            width = 4,
-            solidHeader = TRUE,
-            status = "primary",
-            div(class = "saywa-news", uiOutput("news"))
-          )
-        ),
-
+      # welcome: what SAYWA is and the three ways to start
+      div(
+        class = "saywa-welcome",
+        tags$img(src = "saywa_hex.png", class = "saywa-welcome-logo", alt = "SAYWA"),
         div(
-          class = "saywa-info saywa-hero",
+          class = "saywa-welcome-text",
+          h1(tr("Bienvenido a SAYWA", "Welcome to SAYWA")),
+          p(class = "lead", tr("Del dise\u00f1o experimental al terreno: ubica tu ensayo, arma la l\u00e1mina y conoce el clima, el suelo y el riego de tu campo.",
+                               "From the experimental design to the field: place your trial, build the map sheet and know the weather, soil and irrigation of your field.")),
           div(
-            class = "saywa-hero-text",
-            h2(class = "saywa-info-title",
-               tr("\u00bfQu\u00e9 es una saywa?", "What is a saywa?")),
-            tr_html(
-              "<p>Las <em>saywas</em> son mojones de piedra que en el mundo andino
-               se levantaban a lo largo de los caminos del Qhapaq \u00d1an para
-               marcar rutas, distancias y l\u00edmites de tierras. Guaman Poma
-               las dibuj\u00f3 hacia 1615 junto al gobernador de los caminos
-               reales, que se\u00f1ala a un trabajador con una vara en la mano.</p>
-               <p>Saywa toma ese sentido: marcar en el terreno lo que se dise\u00f1\u00f3 en
-               el papel. Complementa a <strong>Tarpuy</strong>, del ecosistema
-               inkaverse: cada parcela del libro de campo se convierte en un punto
-               real que se puede replantear, compartir y citar.</p>
-               <p><strong>El problema que resuelve:</strong> el croquis de un ensayo
-               no tiene coordenadas, las parcelas se marcan a ojo y la ubicaci\u00f3n
-               no queda documentada para la tesis ni para repetir el experimento.</p>",
-              "<p><em>Saywas</em> are stone markers that Andean peoples raised
-               along the roads of the Qhapaq \u00d1an to mark routes, distances
-               and land boundaries. Guaman Poma drew them around 1615 next to
-               the governor of the royal roads, who points at a worker holding
-               a staff.</p>
-               <p>Saywa takes that meaning: marking on the ground what was designed
-               on paper. It complements <strong>Tarpuy</strong>, from the inkaverse
-               ecosystem: every plot of the fieldbook becomes a real point that can
-               be staked out, shared and cited.</p>
-               <p><strong>The problem it solves:</strong> a trial sketch has no
-               coordinates, plots are laid out by eye, and the location is not
-               documented for the thesis or for repeating the experiment.</p>"
-            )
-          ),
-          tags$figure(
-            class = "saywa-hero-figure",
-            tags$img(src = "saywa_guaman_poma.jpg",
-                     alt = "Guaman Poma, gobernador de los caminos reales"),
-            tags$figcaption(
-              tr("Felipe Guaman Poma de Ayala, Nueva cor\u00f3nica y buen gobierno
-                  (c. 1615). Det Kongelige Bibliotek, Copenhague. Dominio p\u00fablico.",
-                 "Felipe Guaman Poma de Ayala, Nueva cor\u00f3nica y buen gobierno
-                  (c. 1615). Royal Danish Library, Copenhagen. Public domain.")
-            )
+            class = "saywa-welcome-btns",
+            tags$button(type = "button", class = "btn btn-primary btn-lg", onclick = "saywaGo('Terreno')",
+                        icon("play"), tr(" Empezar", " Start")),
+            # opens the same file picker as "Abrir proyecto" in the navbar
+            tags$label(`for` = "proy_open", class = "btn btn-outline-primary btn-lg mb-0",
+                       icon("folder-open"), tr(" Abrir mi proyecto", " Open my project"))
           )
         )
       ),
 
-      column(
-        width = 1,
-        logo("https://inkaverse.com/img/tarpuy.png",
-             "https://inkaverse.shinyapps.io/tarpuy/", "Tarpuy"),
-        br(),
-        logo("https://inkaverse.com/img/yupana.png",
-             "https://inkaverse.shinyapps.io/yupana/", "Yupana"),
-        br(),
-        logo("https://huito.inkaverse.com/logo.png",
-             "https://huito.inkaverse.com/", "Huito")
-      )
+      h3(class = "saywa-home-h", tr("Empieza en 3 pasos", "Start in 3 steps")),
+      div(
+        class = "saywa-cards saywa-cards-3",
+        tags$button(type = "button", class = "saywa-card", onclick = "saywaGo('Terreno')",
+                    icon("location-dot"), tags$strong(tr("1. Ubica tu campo", "1. Place your field")),
+                    tags$span(tr("Pega las coordenadas y dibuja tu terreno sobre el sat\u00e9lite.", "Paste the coordinates and draw your field on the satellite image."))),
+        tags$button(type = "button", class = "saywa-card", onclick = "saywaGo('Lamina')",
+                    icon("map"), tags$strong(tr("2. Arma tu l\u00e1mina", "2. Build your map sheet")),
+                    tags$span(tr("Mapa de ubicaci\u00f3n listo para la tesis o el informe.", "A location map ready for the thesis or report."))),
+        tags$button(type = "button", class = "saywa-card", onclick = "saywaGo('Clima')",
+                    icon("cloud-sun-rain"), tags$strong(tr("3. Analiza tu campo", "3. Analyse your field")),
+                    tags$span(tr("Clima, suelo y riego del lugar, con sus descargas.", "Weather, soil and irrigation of the site, with downloads.")))
+      ),
+
+      h3(class = "saywa-home-h", tr("Video tutorial", "Video tutorial")),
+      div(class = "saywa-home-video", uiOutput("tutorial_video")),
+
+      fluidRow(
+        box(
+          title = tr("Proyectos recientes", "Recent projects"),
+          width = 4, solidHeader = TRUE, status = "primary",
+          # filled by saywa_ui.js from this browser's history
+          div(id = "saywa-recent", class = "saywa-recent",
+              tags$small(class = "text-muted",
+                         tr("Aqu\u00ed aparecer\u00e1n los fieldbooks que abras.",
+                            "The fieldbooks you open will appear here.")))
+        ),
+        box(
+          title = tr("Novedades", "What's new"),
+          width = 4, solidHeader = TRUE, status = "primary",
+          div(class = "saywa-news", uiOutput("news"))
+        ),
+        box(
+          title = tr("C\u00f3mo citar", "How to cite"),
+          width = 4, solidHeader = TRUE, status = "primary",
+          uiOutput("cita"),
+          tags$p(class = "small mt-2",
+                 tags$a(href = "https://github.com/bryanchavez03/saywa", target = "_blank",
+                        icon("github"), " github.com/bryanchavez03/saywa")),
+          div(class = "saywa-home-logos",
+              logo("https://inkaverse.com/img/tarpuy.png",
+                   "https://inkaverse.shinyapps.io/tarpuy/", "Tarpuy", height = "46px"),
+              logo("https://inkaverse.com/img/yupana.png",
+                   "https://inkaverse.shinyapps.io/yupana/", "Yupana", height = "46px"),
+              logo("https://huito.inkaverse.com/logo.png",
+                   "https://huito.inkaverse.com/", "Huito", height = "46px"))
+        )
+      ),
+
+      div(
+        class = "saywa-info saywa-hero",
+        div(
+          class = "saywa-hero-text",
+          h2(class = "saywa-info-title",
+             tr("\u00bfQu\u00e9 es una saywa?", "What is a saywa?")),
+          tr_html(
+            "<p>Las <em>saywas</em> son mojones de piedra que en el mundo andino
+             se levantaban a lo largo de los caminos del Qhapaq \u00d1an para
+             marcar rutas, distancias y l\u00edmites de tierras. Guaman Poma
+             las dibuj\u00f3 hacia 1615 junto al gobernador de los caminos
+             reales, que se\u00f1ala a un trabajador con una vara en la mano.</p>
+             <p>Saywa toma ese sentido: marcar en el terreno lo que se dise\u00f1\u00f3 en
+             el papel. Complementa a <strong>Tarpuy</strong>, del ecosistema
+             inkaverse: cada parcela del libro de campo se convierte en un punto
+             real que se puede replantear, compartir y citar.</p>
+             <p><strong>El problema que resuelve:</strong> el croquis de un ensayo
+             no tiene coordenadas, las parcelas se marcan a ojo y la ubicaci\u00f3n
+             no queda documentada para la tesis ni para repetir el experimento.</p>",
+            "<p><em>Saywas</em> are stone markers that Andean peoples raised
+             along the roads of the Qhapaq \u00d1an to mark routes, distances
+             and land boundaries. Guaman Poma drew them around 1615 next to
+             the governor of the royal roads, who points at a worker holding
+             a staff.</p>
+             <p>Saywa takes that meaning: marking on the ground what was designed
+             on paper. It complements <strong>Tarpuy</strong>, from the inkaverse
+             ecosystem: every plot of the fieldbook becomes a real point that can
+             be staked out, shared and cited.</p>
+             <p><strong>The problem it solves:</strong> a trial sketch has no
+             coordinates, plots are laid out by eye, and the location is not
+             documented for the thesis or for repeating the experiment.</p>"
+          )
+        ),
+        tags$figure(
+          class = "saywa-hero-figure",
+          tags$img(src = "saywa_guaman_poma.jpg",
+                   alt = "Guaman Poma, gobernador de los caminos reales"),
+          tags$figcaption(
+            tr("Felipe Guaman Poma de Ayala, Nueva cor\u00f3nica y buen gobierno
+                (c. 1615). Det Kongelige Bibliotek, Copenhague. Dominio p\u00fablico.",
+               "Felipe Guaman Poma de Ayala, Nueva cor\u00f3nica y buen gobierno
+                (c. 1615). Royal Danish Library, Copenhagen. Public domain.")
+          )
+        )
+      ),
+
+      # examples of map sheets made with SAYWA (www/galeria/lamina_*.png|jpg)
+      uiOutput("galeria_laminas")
     )
   ),
 
@@ -638,7 +598,7 @@ navbarPage(
                       actionButton("site_go", tr("Consultar sitio", "Query site"),
                                    icon = icon("cloud-sun"), class = "btn btn-primary saywa-cta"),
                       div(class = "saywa-site-table", uiOutput("site_info"))),
-               column(8, plotOutput("site_plot", height = "340px"))),
+               column(8, div(class = "saywa-chart", plotOutput("site_plot", height = "340px")))),
              fluidRow(
                column(4,
                       tags$p(class = "text-muted",
@@ -647,7 +607,7 @@ navbarPage(
                       downloadButton("thorn_png", "PNG 600 dpi", class = "btn btn-outline-primary btn-sm"),
                       downloadButton("thorn_xlsx", tr("Balance (Excel)", "Balance (Excel)"),
                                      class = "btn btn-outline-primary btn-sm")),
-               column(8, plotOutput("thorn_plot", height = "320px"))))
+               column(8, div(class = "saywa-chart", plotOutput("thorn_plot", height = "320px")))))
       )
     ),
     fluidRow(
@@ -687,7 +647,7 @@ navbarPage(
                                                        "Humidity, radiation, wind and pressure")),
                       div(class = "saywa-preview-bar",
                           downloadButton("dl_extra_png", "PNG 600 dpi", class = "btn-sm btn-outline-primary")),
-                      plotOutput("clima_extra_plot", height = "380px")))))
+                      div(class = "saywa-chart", plotOutput("clima_extra_plot", height = "320px"))))))
     )
   ),
 
@@ -947,6 +907,16 @@ navbarPage(
   # -------------------------------------------------------------------------
 
   bslib::nav_spacer(),
+  # project: a .saywa file on the user's computer (nothing goes to a server)
+  bslib::nav_item(
+    div(class = "saywa-proy",
+        downloadLink("proy_save", label = tagList(icon("floppy-disk"), tr(" Guardar proyecto", " Save project")),
+                     class = "nav-link", title = "Guarda todo en un archivo .saywa en tu computadora"),
+        tags$label(class = "nav-link saywa-proy-open", title = "Abre un archivo .saywa",
+                   icon("folder-open"), tr(" Abrir proyecto", " Open project"),
+                   tags$input(id = "proy_open", type = "file", accept = ".saywa,.json",
+                              style = "display:none")))
+  ),
   bslib::nav_item(
     div(class = "saywa-lang", role = "group", `aria-label` = "Idioma / Language",
         tags$button(type = "button", class = "saywa-lang-btn", `data-lang` = "es", "ES"),

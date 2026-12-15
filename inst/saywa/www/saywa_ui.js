@@ -184,3 +184,13 @@
   document.addEventListener('DOMContentLoaded', init);
   document.addEventListener('shiny:connected', init);
 })();
+
+// go to a tab of the navbar (cards and buttons of Inicio)
+function saywaGo(value) {
+  var a = document.querySelector('.navbar a[data-value="' + value + '"]');
+  if (a) a.click();
+  window.scrollTo(0, 0);
+}
+$(document).on('shiny:connected', function () {
+  Shiny.addCustomMessageHandler('saywa-go', function (v) { saywaGo(v); });
+});

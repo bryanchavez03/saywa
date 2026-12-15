@@ -636,3 +636,54 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-wayback { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 13px; }
 .saywa-wayback select { max-width: 260px; }
 #saywa3d-measure.active { background: #325d88; color: #fff; }
+
+/* project buttons in the navbar */
+.saywa-proy { display: flex; align-items: center; gap: .25rem; }
+.saywa-proy .nav-link { cursor: pointer; margin: 0; white-space: nowrap; }
+
+/* charts of Clima and Riego: not wider than they read well */
+.saywa-chart { max-width: 760px; margin: 0 auto; }
+
+/* ---- Inicio ---------------------------------------------------------- */
+.saywa-home { max-width: 1180px; margin: 0 auto; padding: 8px 12px 40px; }
+.saywa-welcome { display: flex; gap: 28px; align-items: center; background: #fff;
+  border-radius: 12px; padding: 28px 32px; box-shadow: 0 2px 12px rgba(30,35,40,.08);
+  border-top: 4px solid #325d88; }
+.saywa-welcome-logo { width: 150px; height: auto; flex: none; }
+.saywa-welcome-text h1 { color: #325d88; font-weight: 700; margin: 0 0 6px; font-size: 2rem; }
+.saywa-welcome-text .lead { color: #444; font-size: 1.08rem; margin-bottom: 18px; }
+.saywa-welcome-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.saywa-home-h { color: #325d88; font-size: 1.25rem; font-weight: 700; margin: 30px 0 12px; }
+.saywa-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.saywa-card { text-align: left; background: #fff; border: 1px solid #e3e6ea; border-radius: 10px;
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; cursor: pointer;
+  transition: box-shadow .15s, transform .15s, border-color .15s; }
+.saywa-card:hover { box-shadow: 0 6px 16px rgba(50,93,136,.15); transform: translateY(-2px);
+  border-color: #325d88; }
+.saywa-card .fa, .saywa-card svg { color: #325d88; font-size: 1.5rem; margin-bottom: 4px; }
+.saywa-card strong { color: #222; font-size: 1.02rem; }
+.saywa-card span { color: #666; font-size: .9rem; }
+.saywa-cards-3 .saywa-card { border-left: 4px solid #325d88; }
+.saywa-home .row { margin-top: 30px; }
+.saywa-home-logos { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.saywa-home-logos img { height: 46px; width: auto; }
+.saywa-cita { color: #444; line-height: 1.4; }
+.saywa-home-video { max-width: 900px; margin: 0 auto; }
+@media (max-width: 900px) {
+  .saywa-welcome { flex-direction: column; text-align: center; }
+  .saywa-welcome-btns { justify-content: center; }
+  .saywa-cards { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) { .saywa-cards { grid-template-columns: 1fr; } }
+
+/* Inicio: gallery of real captures: two large on top, three below */
+.saywa-gal { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+.saywa-gal-item { grid-column: span 2; margin: 0; background: #fff; border: 1px solid #e3e6ea;
+  border-radius: 10px; overflow: hidden; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.saywa-gal-item:nth-child(-n+2) { grid-column: span 3; }
+.saywa-gal-item:hover { box-shadow: 0 6px 16px rgba(50,93,136,.15); transform: translateY(-2px); }
+.saywa-gal-item img { width: 100%; aspect-ratio: 1.414; object-fit: contain; background: #fff; display: block; }
+.saywa-gal-item { text-decoration: none; display: block; }
+.saywa-gal-item figcaption { padding: 8px 12px; font-size: .9rem; color: #333; }
+@media (max-width: 900px) { .saywa-gal-item, .saywa-gal-item:nth-child(-n+2) { grid-column: span 3; } }
+@media (max-width: 560px) { .saywa-gal-item, .saywa-gal-item:nth-child(-n+2) { grid-column: span 6; } }

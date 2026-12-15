@@ -100,6 +100,12 @@ function(input, output, session) {
     if(length(z)) max(min(z) - 1, 15) else 22
   }
 
+  # uploaded files (fieldbook, soil samples): the last uploaded or the one
+  # that came in an opened project
+  fb_file <- reactiveVal(NULL); lote_arch <- reactiveVal(NULL)
+  observeEvent(input$file, fb_file(input$file))
+  observeEvent(input$lote_file, lote_arch(input$lote_file))
+
   # fieldbook ---------------------------------------------------------------
 
   fieldbook <- reactive({
@@ -109,9 +115,9 @@ function(input, output, session) {
     fb <- switch(
       input$source,
       excel = {
-        req(input$file)
-        path <- input$file$datapath
-        if(grepl("\\.csv$", input$file$name, ignore.case = TRUE)) {
+        req(fb_file())
+        path <- fb_file()$datapath
+        if(grepl("\\.csv$", fb_file()$name, ignore.case = TRUE)) {
           utils::read.csv(path)
         } else {
           sheets <- readxl::excel_sheets(path)
@@ -142,8 +148,8 @@ function(input, output, session) {
     info <- tryCatch(switch(
       input$source,
       excel = {
-        req(input$file)
-        path <- input$file$datapath
+        req(fb_file())
+        path <- fb_file()$datapath
         if(!"info" %in% readxl::excel_sheets(path)) NULL
         else readxl::read_excel(path, sheet = "info", col_names = FALSE, .name_repair = "minimal")
       },
@@ -230,6 +236,41 @@ function(input, output, session) {
   })
 
   # tutorial video: www/tutorial.mp4 or options(saywa.tutorial = "<youtube embed url>")
+  # how to cite: from the installed package, so it always matches DESCRIPTION
+  output$cita <- renderUI({
+    txt <- tryCatch(suppressWarnings(format(utils::citation("saywa"), style = "html")),
+                    error = function(e) character(0))
+    if(!length(txt)) return(NULL)
+    # DESCRIPTION has no Date: the year of the installed build
+    d <- utils::packageDescription("saywa")
+    yr <- regmatches(paste(d$Date, d$Packaged, d$Built), regexpr("20[0-9]{2}", paste(d$Date, d$Packaged, d$Built)))
+    txt <- gsub("(????)", paste0("(", if(length(yr)) yr else format(Sys.Date(), "%Y"), ")"), txt[1], fixed = TRUE)
+    div(class = "small saywa-cita", HTML(txt))
+  })
+
+  # examples of map sheets: every lamina_*.png / .jpg in www/galeria, in name
+  # order; the file name after "lamina_" is the caption (lamina_clasica_satelite.png
+  # -> "Clasica satelite"). Nothing there, no section.
+  output$galeria_laminas <- renderUI({
+    fs <- sort(list.files(file.path("www", "galeria"), pattern = "^lamina_.*\\.(png|jpe?g)$",
+                          ignore.case = TRUE))
+    if(!length(fs)) return(NULL)
+    cap <- gsub("_", " ", sub("^lamina_(.*)\\.[^.]+$", "\\1", fs))
+    cap <- paste0(toupper(substring(cap, 1, 1)), substring(cap, 2))
+    tagList(
+      h3(class = "saywa-home-h", tr("Ejemplos de l\u00e1minas", "Map sheet examples")),
+      div(class = "saywa-gal",
+          lapply(seq_along(fs), function(i)
+            tags$a(class = "saywa-gal-item", href = file.path("galeria", fs[i]), target = "_blank",
+                   title = tr("Ver en grande", "View full size"),
+                   tags$img(src = file.path("galeria", fs[i]), loading = "lazy", alt = cap[i]),
+                   tags$figcaption(cap[i])))),
+      tags$p(class = "small text-muted mt-2",
+             tr("Hechas con SAYWA. Haz clic en una para verla en grande.",
+                "Made with SAYWA. Click one to see it full size."))
+    )
+  })
+
   output$tutorial_video <- renderUI({
     url <- getOption("saywa.tutorial", "")
     if(file.exists(file.path("www", "tutorial.mp4"))) {
@@ -245,8 +286,8 @@ function(input, output, session) {
           p(tr("El video tutorial estar\u00e1 disponible pronto.",
                "The video tutorial will be available soon.")),
           tags$small(class = "text-muted",
-                     tr("Mientras tanto, sigue las instrucciones b\u00e1sicas de abajo.",
-                        "Meanwhile, follow the basic steps below.")))
+                     tr("Mientras tanto, empieza con los 3 pasos de arriba.",
+                        "Meanwhile, start with the 3 steps above.")))
     }
   })
 
@@ -280,7 +321,7 @@ function(input, output, session) {
 
   # nothing loaded yet: show what to do instead of an empty table
   has_fb <- reactive({
-    if(identical(input$source, "excel")) !is.null(input$file) else nzchar(trimws(input$gsheet_url))
+    if(identical(input$source, "excel")) !is.null(fb_file()) else nzchar(trimws(input$gsheet_url))
   })
 
   output$fb_empty <- renderUI({
@@ -448,8 +489,10 @@ function(input, output, session) {
   })
 
   # columns for colour and label (fixed ones without a fieldbook)
-  fill_col <- reactive(if(sin_fb()) "area" else fill_col())
-  label_col <- reactive(if(sin_fb()) "plots" else label_col())
+  # (from the fieldbook selectors; they called themselves and a loaded
+  # fieldbook crashed the app)
+  fill_col <- reactive(if(sin_fb()) "area" else input$col_fill)
+  label_col <- reactive(if(sin_fb()) "plots" else input$col_label)
 
   # treatment colors ---------------------------------------------------------------
 
@@ -675,7 +718,9 @@ function(input, output, session) {
     # corner of plot 1 can be chosen with a click
     g <- tryCatch(georef(), error = function(e) NULL)
 
-    if(!is.null(g) && nrow(g) > 0) {
+    # the colour and label columns may not be chosen yet (fieldbook just loaded)
+    if(!is.null(g) && nrow(g) > 0 && isTRUE(fill_col() %in% names(g)) &&
+       isTRUE(label_col() %in% names(g))) {
       fill <- fill_col()
       lv <- levels_fill()
       colors <- unname(stats::setNames(palette(), lv)[as.character(g[[fill]])])
@@ -877,8 +922,10 @@ function(input, output, session) {
     # so what is seen is what goes into the thesis
     ggplot2::ggsave(f, saywa::saywa_clima_plot(x, font = input$font),
                     width = 16, height = 20, units = "cm", dpi = 130, bg = "white")
+    # on screen at most 560 px wide (it is a tall figure); the download keeps
+    # its 16 x 20 cm at 600 dpi
     list(src = f, contentType = "image/png", alt = "clima de la campa\u00f1a",
-         style = "width:100%;height:auto;display:block;")
+         style = "width:100%;max-width:560px;height:auto;display:block;margin:0 auto;")
   }, deleteFile = TRUE)
 
   output$dl_clima_png <- downloadHandler(
@@ -954,7 +1001,7 @@ function(input, output, session) {
     ggplot2::ggsave(f, plot, width = width, height = height, units = "cm",
                     dpi = dpi, bg = "white")
     list(src = f, contentType = "image/png", alt = alt,
-         style = "width:100%;height:auto;display:block;")
+         style = "width:100%;max-width:900px;height:auto;display:block;margin:0 auto;")
   }
 
   output$lab_plot <- renderImage(sheet_image(lab_plot(), 29.7, 21, 110, "croquis"),
@@ -1219,7 +1266,7 @@ function(input, output, session) {
                       dpi = 72, bg = "white")
     }
     list(src = f, contentType = "image/png", alt = "lamina",
-         style = "width:100%;height:auto;display:block;")
+         style = "width:100%;max-width:1000px;height:auto;display:block;margin:0 auto;")
   }, deleteFile = TRUE)
 
   # descargas -------------------------------------------------------------------------
@@ -1489,7 +1536,7 @@ function(input, output, session) {
 
   # several samples ---------------------------------------------------------
   lote <- reactive({
-    f <- input$lote_file; req(f)
+    f <- lote_arch(); req(f)
     x <- tryCatch({
       if(grepl("\\.csv$", f$name, ignore.case = TRUE)) utils::read.csv(f$datapath, check.names = FALSE)
       else readxl::read_excel(f$datapath)
@@ -1634,7 +1681,7 @@ function(input, output, session) {
     ggplot2::ggsave(f, saywa::saywa_riego_plot(x, font = input$font),
                     width = 16, height = 13, units = "cm", dpi = 130, bg = "white")
     list(src = f, contentType = "image/png", alt = "riego",
-         style = "width:100%;height:auto;display:block;")
+         style = "width:100%;max-width:680px;height:auto;display:block;margin:0 auto;")
   }, deleteFile = TRUE)
 
   output$riego_cal <- DT::renderDT({
@@ -1670,4 +1717,79 @@ function(input, output, session) {
       writexl::write_xlsx(list(calendario = x$calendario, balance_diario = x$diario,
                                parametros = par), file)
     })
+
+  # project (.saywa): everything filled in, the drawn field and the uploaded
+  # files, in one file that stays on the user's computer --------------------
+
+  proyecto_ids <- c(
+    "lat", "lon", "base_map", "esquinas", "ancho", "largo", "calle", "angulo", "show_labels",
+    "h3d", "exag3d", "title", "project", "institution", "author", "advisor", "distrito",
+    "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla",
+    "paneles", "voltear", "lupas", "fondo", "indice_estilo", "insets_estilo", "detalle", "capas",
+    "font", "accent", "site", "focus", "river", "road_n", "road_d", "road_v", "elementos",
+    "anotaciones", "sheet_type", "indice", "ndvi_radio", "ndvi_nubes", "paper",
+    "clima_siembra", "clima_cosecha", "clima_hasta_hoy", "clima_tbase",
+    "lab_tabla", "lab_ph", "lab_ce", "lab_ce_u", "lab_mo", "lab_c", "lab_n", "lab_n_u", "lab_p",
+    "lab_k2o", "lab_kppm", "lab_cic", "lab_ca", "lab_mg", "lab_kc", "lab_na", "lab_al", "lab_h",
+    "lab_cice", "lab_arena", "lab_limo", "lab_arcilla",
+    "riego_cultivo", "riego_siembra", "riego_ciclo", "riego_modo", "riego_etapa", "riego_kc",
+    "riego_kc_ini", "riego_kc_med", "riego_kc_fin", "riego_l1", "riego_l2", "riego_l3",
+    "riego_l4", "riego_textura", "riego_cc", "riego_pmp", "riego_zr", "riego_p",
+    "riego_sistema", "riego_ef", "riego_area", "riego_caudal",
+    "source", "gsheet_url", "gsheet_tab", "col_rows", "col_cols", "col_label", "col_fill")
+
+  output$proy_save <- downloadHandler(
+    filename = function() {
+      nm <- trimws(if(is.null(input$title)) "" else input$title)
+      nm <- gsub("[^A-Za-z0-9_-]+", "_", iconv(nm, to = "ASCII//TRANSLIT"))
+      nm <- substr(gsub("^_+|_+$", "", nm), 1, 40)
+      paste0(if(nzchar(nm) && !is.na(nm)) nm else "saywa_proyecto", "_", format(Sys.Date()), ".saywa")
+    },
+    content = function(file) {
+      vals <- lapply(proyecto_ids, function(id) {
+        v <- isolate(input[[id]])
+        if(is.null(v) && id %in% c("paneles", "elementos")) character(0) else v
+      })
+      names(vals) <- proyecto_ids
+      vals <- vals[!vapply(vals, is.null, logical(1))]
+      saywa::saywa_proyecto_guardar(file, inputs = vals, terreno = isolate(dibujo()),
+        archivos = list(file = isolate(fb_file()), lote_file = isolate(lote_arch())))
+    })
+
+  # the values go twice: the second time, a little later, puts back what other
+  # fields changed on their own (panels of a template, columns of a fieldbook,
+  # water of a soil texture)
+  proy_pend <- reactiveVal(NULL)
+  aplicar_inputs <- function(v) {
+    for(id in intersect(names(v), proyecto_ids)) {
+      x <- v[[id]]
+      if(length(x) == 1 && is.na(x)) x <- ""
+      session$sendInputMessage(id, list(value = x))
+    }
+  }
+  observe({
+    p <- proy_pend(); req(p)
+    if(Sys.time() < p$cuando) { invalidateLater(300); return() }
+    proy_pend(NULL)
+    aplicar_inputs(p$inputs)
+  })
+
+  observeEvent(input$proy_open, {
+    f <- input$proy_open
+    p <- tryCatch(saywa::saywa_proyecto_leer(f$datapath), error = function(e) e)
+    if(inherits(p, "error"))
+      return(showNotification(conditionMessage(p), type = "error", duration = 8))
+    if(!is.null(p$archivos$file)) fb_file(p$archivos$file)
+    if(!is.null(p$archivos$lote_file)) lote_arch(p$archivos$lote_file)
+    dibujo(p$terreno)
+    aplicar_inputs(p$inputs)
+    proy_pend(list(inputs = p$inputs, cuando = Sys.time() + 2.5))
+    lat <- suppressWarnings(as.numeric(p$inputs$lat)); lon <- suppressWarnings(as.numeric(p$inputs$lon))
+    if(length(lat) && length(lon) && is.finite(lat) && is.finite(lon))
+      session$sendCustomMessage("saywa3dfly", list(lon = lon, lat = lat,
+                                                   zoom = if(is.null(p$terreno)) 15 else 17))
+    showNotification(paste0("Proyecto abierto: ", f$name,
+                            if(!is.na(p$creado)) paste0(" (guardado el ", p$creado, ")") else "", "."),
+                     type = "message", duration = 6)
+  })
 }

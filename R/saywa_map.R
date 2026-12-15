@@ -1382,7 +1382,9 @@ saywa_tiles <- function(extent, fondo) {
   lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
   width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
   zoom <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / 1500)))
-  zoom <- max(3, min(17, zoom))
+  # World_Shaded_Relief only has tiles up to level 13: above it Esri answers
+  # "Map data not yet available" over the whole map
+  zoom <- max(3, min(if(identical(fondo, "relieve")) 13 else 17, zoom))
 
   raster <- tryCatch(
     maptiles::get_tiles(sf::st_as_sf(extent), provider = provider, zoom = zoom,

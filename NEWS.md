@@ -1,5 +1,9 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Guardar y abrir proyectos (archivo `.saywa` en la computadora de cada usuario):
+  `saywa_proyecto_guardar()` y `saywa_proyecto_leer()`, y botones en la barra de la app.
+* Corregido: la app se cerraba al subir un fieldbook (columnas de color y etiqueta).
+
 ## Lámina de ubicación
 
 * Armador de láminas: plantillas `"clasica"`, `"columna"`, `"circulos"` (lupas
