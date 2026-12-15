@@ -1,9 +1,11 @@
 Package: saywa
 Title: From the Experimental Design to the Field
 Version: 0.3.0
-Authors@R: 
+Authors@R: c(
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
-           role = c("aut", "cre"))
+           role = c("aut", "cre")),
+    person("Anthony", "Muñoz Vilca", , "7364912231@untrm.edu.pe",
+           role = "aut", comment = "Technical development"))
 Description: Places the field book of an agricultural experiment, as designed
     with 'tarpuy' and 'inti', on the real field. It builds the plots in metres,
     gives them map coordinates and rotates them, exports 'Google Earth', GPS,

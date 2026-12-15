@@ -76,10 +76,20 @@
            new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10) +
            '/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png'
   };
+  // false-colour composites of Sentinel-2, made by Esri ("with DRA": the contrast
+  // adapts to the view): Agriculture (B11, B8, B2) shows healthy crops bright
+  // green; Colour infrared (B8, B4, B3) shows vegetation red
+  function s2tiles(fn) {
+    return TILES.ndvi.split('&renderingRule=')[0] + '&renderingRule=' +
+      encodeURIComponent('{"rasterFunction":"' + fn + '"}');
+  }
+  TILES.agri = s2tiles('Agriculture with DRA');
+  TILES.cir = s2tiles('Color Infrared with DRA');
   var EMPTY = { type: 'FeatureCollection', features: [] };
 
   function baseKey(b) {
-    return b === 'Esri.WorldTopoMap' ? 'topo' : b === 'Sentinel2.NDVI' ? 'ndvi' : 'sat';
+    return b === 'Esri.WorldTopoMap' ? 'topo' : b === 'Sentinel2.NDVI' ? 'ndvi' :
+      b === 'Sentinel2.Agri' ? 'agri' : b === 'Sentinel2.CIR' ? 'cir' : 'sat';
   }
 
   // colour key shown over the map while the NDVI background is on
@@ -137,6 +147,10 @@
           // MapLibre blends them smoothly above that, over the satellite image
           ndvi: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.ndvi],
                   attribution: 'NDVI: ESA Sentinel-2 (Esri)' },
+          agri: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.agri],
+                  attribution: 'ESA Sentinel-2 (Esri)' },
+          cir: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.cir],
+                 attribution: 'ESA Sentinel-2 (Esri)' },
           ndviwide: { type: 'raster', tileSize: 256, maxzoom: 9, tiles: [TILES.ndviwide],
                   attribution: 'NDVI: NASA MODIS (GIBS)' },
           // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
@@ -150,6 +164,14 @@
         layers: [{ id: 'sat', type: 'raster', source: 'sat' },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
                    layout: { visibility: (curBase !== 'sat' || light) ? 'none' : 'visible' } },
+                 // from far away (below zoom 9) the satellite image shows: Esri does
+                 // not compose Sentinel-2 over very large areas
+                 { id: 'agri', type: 'raster', source: 'agri', minzoom: 9,
+                   layout: { visibility: curBase === 'agri' ? 'visible' : 'none' },
+                   paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } },
+                 { id: 'cir', type: 'raster', source: 'cir', minzoom: 9,
+                   layout: { visibility: curBase === 'cir' ? 'visible' : 'none' },
+                   paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } },
                  { id: 'ndviwide', type: 'raster', source: 'ndviwide',
                    layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
                    paint: { 'raster-opacity': 0.72, 'raster-fade-duration': 0 } },
@@ -313,6 +335,8 @@
       map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
       map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
       map.setLayoutProperty('ndviwide', 'visibility', b === 'ndvi' ? 'visible' : 'none');
+      map.setLayoutProperty('agri', 'visibility', b === 'agri' ? 'visible' : 'none');
+      map.setLayoutProperty('cir', 'visibility', b === 'cir' ? 'visible' : 'none');
     }
     ndviLegend(curBase === 'ndvi');
 

@@ -25,8 +25,11 @@
 #'   (default), `"relieve"` or `"satelital"` (Esri); `"altitud"` (elevation
 #'   coloured with hill shading, inside the district, needs `elevatr`);
 #'   `"pendiente"` (slope classes in %, see [saywa_pendiente_clases()]); a
-#'   Sentinel-2 index `"ndvi"`, `"ndre"`, `"ndmi"` or `"ndwi"`; `"vhi"`
-#'   (drought, NOAA 4 km); or `"ninguno"`. See [saywa_indices()]. Requires
+#'   Sentinel-2 index `"ndvi"`, `"ndre"`, `"ndmi"`, `"ndwi"`, `"evi"`,
+#'   `"savi"` or `"gndvi"`; `"vhi"` (drought, NOAA 4 km); a Sentinel-2
+#'   false-colour image `"agricultura"` (B11, B8, B2: healthy crops bright green)
+#'   or `"infrarrojo"` (B8, B4, B3: vegetation red); or `"ninguno"`. See
+#'   [saywa_indices()]. Requires
 #'   internet and the `terra` package; Esri basemaps also need `maptiles`.
 #' @param distrito Character scalar. Name of the district shown in the sheet,
 #'   to correct the name found in the INEI limits (default = `NULL`, keep it).
@@ -132,7 +135,8 @@ saywa_map <- function(georef,
                       sheet = "L-01",
                       date = format(Sys.Date(), "%d/%m/%Y"),
                       fondo = c("topografico", "relieve", "satelital", "altitud", "pendiente",
-                                "ndvi", "ndre", "ndmi", "ndwi", "vhi", "ninguno"),
+                                "ndvi", "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi", "vhi",
+                                "agricultura", "infrarrojo", "ninguno"),
                       distrito = NULL,
                       provincia = NULL,
                       departamento = NULL,
@@ -485,9 +489,14 @@ saywa_map <- function(georef,
     sources <- c(sources, "Elevaci\u00f3n AWS Terrain Tiles (SRTM, Copernicus DEM)")
   # the index goes over the satellite image, as in ArcGIS maps; the altitude
   # goes alone, on white, as in the printed location figures
+  compuesto <- fondo %in% c("agricultura", "infrarrojo")
   tiles <- if(es_indice) saywa_tiles(extent, "satelital") else
+    if(compuesto) saywa_s2_rgb(extent, fondo) else
     if(!fondo %in% c("ninguno", "altitud", "pendiente")) saywa_tiles(extent, fondo) else NULL
-  if(!is.null(tiles)) sources <- c(sources, "Esri")
+  if(!is.null(tiles)) sources <- c(sources, if(compuesto) paste0(
+    "Sentinel-2 (ESA Copernicus), servicio Sentinel-2 Views de Esri: ",
+    if(fondo == "agricultura") "combinaci\u00f3n Agricultura (B11, B8, B2)" else
+      "infrarrojo color (B8, B4, B3)") else "Esri")
   if(!is.null(ndvi_layer)) {
     info <- saywa_index_info(fondo)
     sources <- c(sources, paste(info$sigla, info$fuente))
@@ -1400,6 +1409,59 @@ saywa_tiles <- function(extent, fondo) {
   }
 
   saywa_raster_layer(raster)
+}
+
+# false-colour composite of Sentinel-2 made by Esri for the box of the map (the
+# least cloudy images of the last 14 months), as an RGB raster in its CRS
+saywa_s2_rgb <- function(extent, fondo) {
+  for(p in c("curl", "terra")) {
+    if(!requireNamespace(p, quietly = TRUE)) {
+      warning("Instala '", p, "' para usar este fondo.", call. = FALSE)
+      return(NULL)
+    }
+  }
+  fn <- if(fondo == "agricultura") "Agriculture with DRA" else "Color Infrared with DRA"
+  bb <- sf::st_bbox(extent)
+  epsg <- sf::st_crs(extent)$epsg
+  dx <- bb[["xmax"]] - bb[["xmin"]]
+  dy <- bb[["ymax"]] - bb[["ymin"]]
+  side <- min(2400, max(dx, dy) / 10)
+  w <- max(50, round(side * dx / max(dx, dy)))
+  h <- max(50, round(side * dy / max(dx, dy)))
+  enc <- function(x) utils::URLencode(x, reserved = TRUE)
+  mosaic <- paste0('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover",',
+                   '"ascending":true,"where":"cloudcover < 0.3"}')
+  url <- paste0(
+    "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage?",
+    "bbox=", paste(round(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), 1), collapse = ","),
+    "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", w, ",", h,
+    "&format=png&interpolation=RSP_BilinearInterpolation",
+    "&mosaicRule=", enc(mosaic),
+    "&renderingRule=", enc(paste0('{"rasterFunction":"', fn, '"}')), "&f=image")
+  file <- tempfile(fileext = ".png")
+  on.exit(unlink(file), add = TRUE)
+  r <- tryCatch({
+    h0 <- curl::new_handle(timeout = 120, connecttimeout = 15,
+                           useragent = "saywa R package (github.com/bryanchavez03/saywa)")
+    curl::curl_download(url, file, handle = h0, quiet = TRUE)
+    x <- terra::rast(file)
+    if(terra::nlyr(x) < 3) stop("no es una imagen RGB")
+    # transparent pixels (no image there) go white
+    if(terra::nlyr(x) >= 4) {
+      a <- x[[4]]
+      x <- x[[1:3]]
+      x[a == 0] <- 255
+    }
+    terra::ext(x) <- terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])
+    terra::crs(x) <- paste0("EPSG:", epsg)
+    x
+  }, error = function(e) NULL)
+  if(is.null(r)) {
+    warning("No se pudo descargar la imagen Sentinel-2 (Esri); el mapa se hizo sin fondo.",
+            call. = FALSE)
+    return(NULL)
+  }
+  saywa_raster_layer(r)
 }
 
 saywa_raster_layer <- function(raster) {

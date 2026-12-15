@@ -1,5 +1,12 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Nuevos fondos de la lámina: índices EVI, SAVI y GNDVI (Sentinel-2) y las
+  imágenes en color falso "Agricultura" (B11, B8, B2) e "Infrarrojo color"
+  (B8, B4, B3); los dos colores falsos también en el mapa 3D de Terreno.
+* Corregido: el fondo "relieve" pedía un zoom que Esri no tiene y salía "Map
+  data not yet available".
+* Anthony Muñoz Vilca, coautor (desarrollo técnico).
+
 * Guardar y abrir proyectos (archivo `.saywa` en la computadora de cada usuario):
   `saywa_proyecto_guardar()` y `saywa_proyecto_leer()`, y botones en la barra de la app.
 * Corregido: la app se cerraba al subir un fieldbook (columnas de color y etiqueta).

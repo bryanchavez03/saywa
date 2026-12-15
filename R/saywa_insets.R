@@ -2,14 +2,11 @@
 # ArcGIS location sheets: neighbouring countries, sea, unit boundaries and
 # names, and a photo of the trial pasted on the main map.
 
-# Natural Earth 1:50 m countries of South America (public domain), shipped
-# with the package so the sheet needs no download for them
+# Natural Earth 1:50 m countries of the world (public domain), shipped with
+# the package so the sheet needs no download for them
 saywa_countries <- function() {
   saywa_memo("paises", {
-    # world countries (Natural Earth 1:50 m, public domain); the older South
-    # America file is a fallback
     f <- system.file("extdata", "mundo.gpkg", package = "saywa")
-    if(!nzchar(f)) f <- system.file("extdata", "sudamerica.gpkg", package = "saywa")
     if(!nzchar(f)) return(NULL)
     x <- tryCatch(sf::st_read(f, quiet = TRUE), error = function(e) NULL)
     if(is.null(x)) return(NULL)

@@ -17,7 +17,8 @@ saywa_map(
   sheet = "L-01",
   date = format(Sys.Date(), "\%d/\%m/\%Y"),
   fondo = c("topografico", "relieve", "satelital", "altitud", "pendiente", "ndvi",
-    "ndre", "ndmi", "ndwi", "vhi", "ninguno"),
+    "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi", "vhi", "agricultura", "infrarrojo",
+    "ninguno"),
   distrito = NULL,
   provincia = NULL,
   departamento = NULL,
@@ -73,8 +74,11 @@ del area de estudio" (with accents) is used.}
 (default), \code{"relieve"} or \code{"satelital"} (Esri); \code{"altitud"} (elevation
 coloured with hill shading, inside the district, needs \code{elevatr});
 \code{"pendiente"} (slope classes in \%, see \code{\link[=saywa_pendiente_clases]{saywa_pendiente_clases()}}); a
-Sentinel-2 index \code{"ndvi"}, \code{"ndre"}, \code{"ndmi"} or \code{"ndwi"}; \code{"vhi"}
-(drought, NOAA 4 km); or \code{"ninguno"}. See \code{\link[=saywa_indices]{saywa_indices()}}. Requires
+Sentinel-2 index \code{"ndvi"}, \code{"ndre"}, \code{"ndmi"}, \code{"ndwi"}, \code{"evi"},
+\code{"savi"} or \code{"gndvi"}; \code{"vhi"} (drought, NOAA 4 km); a Sentinel-2
+false-colour image \code{"agricultura"} (B11, B8, B2: healthy crops bright green)
+or \code{"infrarrojo"} (B8, B4, B3: vegetation red); or \code{"ninguno"}. See
+\code{\link[=saywa_indices]{saywa_indices()}}. Requires
 internet and the \code{terra} package; Esri basemaps also need \code{maptiles}.}
 
 \item{distrito}{Character scalar. Name of the district shown in the sheet,

@@ -116,11 +116,6 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
             class = "saywa_ndvi")
 }
 
-# classes used by most agronomic NDVI maps
-saywa_ndvi_classes <- function(indice = "ndvi") {
-  saywa_index_info(indice)$clases
-}
-
 #' Map sheet of NDVI
 #'
 #' Sheet with the NDVI of [saywa_ndvi()] in five classes, the plots on top, the

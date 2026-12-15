@@ -22,6 +22,12 @@ sus clases de interpretación y su fuente, para citarlos en la tesis.
 se satura menos que el NDVI en cultivos densos.
 \item \code{ndmi}: humedad de la vegetación (estrés hídrico), (B8 - B11) / (B8 + B11).
 \item \code{ndwi}: agua y encharcamiento (McFeeters), (B3 - B8) / (B3 + B8).
+\item \code{evi}: vegetación mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
+no se satura en cultivos densos (palma, cacao, bosque).
+\item \code{savi}: vegetación ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
+para cultivos jóvenes o con poca cobertura, donde el suelo se ve.
+\item \code{gndvi}: NDVI verde (Gitelson et al. 1996), (B8 - B3) / (B8 + B3); sigue la
+clorofila y el nitrógeno del cultivo.
 \item \code{vhi}: índice de salud de la vegetación (Kogan), combina la condición
 del NDVI y de la temperatura frente a su historia: menos de 40 es sequía.
 }

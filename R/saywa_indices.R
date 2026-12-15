@@ -10,6 +10,12 @@
 #'   se satura menos que el NDVI en cultivos densos.
 #' * `ndmi`: humedad de la vegetación (estrés hídrico), (B8 - B11) / (B8 + B11).
 #' * `ndwi`: agua y encharcamiento (McFeeters), (B3 - B8) / (B3 + B8).
+#' * `evi`: vegetación mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
+#'   no se satura en cultivos densos (palma, cacao, bosque).
+#' * `savi`: vegetación ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
+#'   para cultivos jóvenes o con poca cobertura, donde el suelo se ve.
+#' * `gndvi`: NDVI verde (Gitelson et al. 1996), (B8 - B3) / (B8 + B3); sigue la
+#'   clorofila y el nitrógeno del cultivo.
 #' * `vhi`: índice de salud de la vegetación (Kogan), combina la condición
 #'   del NDVI y de la temperatura frente a su historia: menos de 40 es sequía.
 #'
@@ -68,6 +74,40 @@ saywa_indices <- function() {
                    c("Vegetaci\u00f3n", "Suelo o vegetaci\u00f3n rala", "Suelo h\u00famedo o encharcado",
                      "Agua libre"),
                    c("#1a9850", "#d9ef8b", "#92c5de", "#2166ac"))),
+    # EVI and SAVI add constants to the reflectance: the service gives it times
+    # 10000, so 1 is 10000 and 0.5 is 5000
+    evi = list(
+      sigla = "EVI", nombre = "\u00cdndice de vegetaci\u00f3n mejorado",
+      que = "vigor de la vegetaci\u00f3n densa (no se satura)",
+      formula = "EVI = 2.5 (NIR \u2212 Rojo) / (NIR + 6 Rojo \u2212 7.5 Azul + 1)",
+      bandas = "B8, B4 y B2", res = "10 m",
+      regla = arith("2.5*(B8-B4)/(B8+6*B4-7.5*B2+10000)"), rango = c(-1, 1), limites = c(-0.1, 0.8),
+      fuente = paste0(s2, "; Huete et al. (2002)"),
+      clases = cls(c(-1, 0.1, 0.2, 0.35, 0.5), c(0.1, 0.2, 0.35, 0.5, 1),
+                   c("Agua o sin vegetaci\u00f3n", "Vegetaci\u00f3n escasa", "Vegetaci\u00f3n moderada",
+                     "Vegetaci\u00f3n densa", "Vegetaci\u00f3n muy densa"),
+                   c("#a50026", "#f46d43", "#fee08b", "#a6d96a", "#1a9850"))),
+    savi = list(
+      sigla = "SAVI", nombre = "\u00cdndice de vegetaci\u00f3n ajustado al suelo",
+      que = "vigor de la vegetaci\u00f3n con suelo visible",
+      formula = "SAVI = 1.5 (NIR \u2212 Rojo) / (NIR + Rojo + 0.5)",
+      bandas = "B8 y B4", res = "10 m",
+      regla = arith("1.5*(B8-B4)/(B8+B4+5000)"), rango = c(-1, 1.5), limites = c(-0.1, 0.8),
+      fuente = paste0(s2, "; Huete (1988)"),
+      clases = cls(c(-1, 0.1, 0.2, 0.35, 0.5), c(0.1, 0.2, 0.35, 0.5, 1.5),
+                   c("Agua o sin vegetaci\u00f3n", "Suelo con poca vegetaci\u00f3n", "Vegetaci\u00f3n escasa",
+                     "Vegetaci\u00f3n moderada", "Vegetaci\u00f3n densa"),
+                   c("#a50026", "#f46d43", "#fee08b", "#a6d96a", "#1a9850"))),
+    gndvi = list(
+      sigla = "GNDVI", nombre = "\u00cdndice de vegetaci\u00f3n verde",
+      que = "clorofila y nitr\u00f3geno del cultivo",
+      formula = "GNDVI = (NIR \u2212 Verde) / (NIR + Verde)", bandas = "B8 y B3", res = "10 m",
+      regla = arith("(B8-B3)/(B8+B3)"), rango = c(-1, 1), limites = c(0, 0.8),
+      fuente = paste0(s2, "; Gitelson et al. (1996)"),
+      clases = cls(c(-1, 0.2, 0.4, 0.55, 0.7), c(0.2, 0.4, 0.55, 0.7, 1),
+                   c("Sin cultivo", "Clorofila baja", "Clorofila media", "Clorofila alta",
+                     "Clorofila muy alta"),
+                   c("#8c510a", "#d8b365", "#f6e8c3", "#5ab4ac", "#01665e"))),
     vhi = list(
       sigla = "VHI", nombre = "\u00cdndice de salud de la vegetaci\u00f3n",
       que = "sequ\u00eda agr\u00edcola",

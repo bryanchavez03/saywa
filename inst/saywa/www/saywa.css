@@ -254,39 +254,6 @@ a:hover { color: #22415f; }
 }
 
 /* -------------------------------------------------------------------------
- * Saywa logo: three stacked stones
- * ---------------------------------------------------------------------- */
-
-.saywa-logo { text-align: center; margin-top: 0.5rem; }
-
-.saywa-logo-stones {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.saywa-logo-stones span {
-  display: block;
-  height: 12px;
-  background: var(--saywa-ink);
-  border-radius: 2px;
-}
-
-.saywa-logo-stones span:nth-child(1) { width: 14px; background: var(--saywa-red); }
-.saywa-logo-stones span:nth-child(2) { width: 22px; }
-.saywa-logo-stones span:nth-child(3) { width: 32px; }
-
-.saywa-logo-text {
-  font-weight: 800;
-  font-size: 1.1rem;
-  margin-top: 4px;
-  color: var(--saywa-ink);
-}
-
-.saywa-logo-text span { color: var(--saywa-red); }
-
-/* -------------------------------------------------------------------------
  * Map
  * ---------------------------------------------------------------------- */
 
@@ -547,15 +514,6 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-wx-h { margin: 14px 0 6px; font-weight: 700; }
 .saywa-wx-table { font-size: .82rem; }
 .saywa-wx-table th { color: #5b6670; font-weight: 600; }
-
-/* ---------------------------------------------------------------------------
-   Inicio 0.3.0: panel SAYWA, tutorial, accesos rapidos, recientes, novedades
-   (same colours, radius and shadows as the rest of the app)
-   ------------------------------------------------------------------------- */
-
-.saywa-about { display: flex; gap: 1rem; align-items: flex-start; }
-.saywa-about-logo { width: 96px; height: auto; flex: 0 0 auto; }
-.saywa-about p { margin-bottom: 0.55rem; }
 
 .saywa-video,
 .saywa-video-wrap iframe { width: 100%; aspect-ratio: 16 / 9; border: 0;
