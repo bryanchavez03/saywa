@@ -905,7 +905,9 @@ navbarPage(
             downloadButton("dis_xlsx", tr(" Descargar fieldbook", " Download fieldbook"),
                            class = "btn-outline-primary"),
             downloadButton("dis_hoja", tr(" Hoja de evaluaci\u00f3n", " Evaluation sheet"),
-                           class = "btn-outline-primary")
+                           class = "btn-outline-primary"),
+            actionButton("dis_cerrar", tr(" Cerrar dise\u00f1o", " Close design"), icon = icon("xmark"),
+                         class = "btn-outline-danger")
           )
         ),
 

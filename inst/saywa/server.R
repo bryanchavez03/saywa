@@ -176,6 +176,27 @@ function(input, output, session) {
                       selected = if(length(blk)) blk[1] else "")
   })
 
+  # Cerrar diseno: quita el fieldbook y los resultados (no borra archivos)
+  an_ok <- reactiveVal(FALSE)
+  observeEvent(input$an_go, an_ok(TRUE), priority = 10)
+  observeEvent(input$dis_cerrar, {
+    showModal(modalDialog(
+      title = tr("Cerrar el dise\u00f1o", "Close the design"),
+      tr("Se quitan el fieldbook cargado y los resultados del an\u00e1lisis. No se borra ning\u00fan archivo de tu computadora.",
+         "The loaded fieldbook and the analysis results are removed. No file on your computer is deleted."),
+      footer = tagList(modalButton(tr("Cancelar", "Cancel")),
+                       actionButton("dis_cerrar_ok", tr("Cerrar", "Close"), class = "btn-danger")),
+      easyClose = TRUE))
+  })
+  observeEvent(input$dis_cerrar_ok, {
+    removeModal()
+    an_ok(FALSE)
+    fb_file(NULL)
+    updateTextInput(session, "gsheet_url", value = "")
+    session$sendCustomMessage("saywa-reset-file", "file")
+    showNotification("Dise\u00f1o cerrado. Puedes crear o subir otro.", type = "message")
+  })
+
   anova_res <- eventReactive(input$an_go, {
     if(!requireNamespace("agricolae", quietly = TRUE)) {
       showNotification('Instala el paquete agricolae: install.packages("agricolae")', type = "error")
@@ -240,7 +261,7 @@ function(input, output, session) {
   })
 
   output$an_res <- renderUI({
-    r <- anova_res()
+    r <- if(isTRUE(an_ok())) anova_res()
     req(r)
     nom <- c(tukey = "Tukey", duncan = "Duncan", lsd = "LSD de Fisher",
              kruskal = "Kruskal-Wallis + Dunn (Holm)")[[r$prueba]]
@@ -254,11 +275,11 @@ function(input, output, session) {
                          if(r$kw) " Kruskal-Wallis no usa el bloque." else ""))
     )
   })
-  output$an_tabla <- renderTable({ r <- anova_res(); req(r); r$tabla }, na = "", digits = 3)
-  output$an_medias <- renderTable({ r <- anova_res(); req(r); r$medias }, digits = 3)
+  output$an_tabla <- renderTable({ r <- if(isTRUE(an_ok())) anova_res(); req(r); r$tabla }, na = "", digits = 3)
+  output$an_medias <- renderTable({ r <- if(isTRUE(an_ok())) anova_res(); req(r); r$medias }, digits = 3)
 
   output$an_plot <- renderPlot({
-    r <- anova_res()
+    r <- if(isTRUE(an_ok())) anova_res()
     req(r)
     d <- r$datos
     ord <- r$medias$tratamiento[order(-r$medias$media)]
@@ -311,7 +332,7 @@ function(input, output, session) {
   })
 
   output$an_diag <- renderPlot({
-    r <- anova_res()
+    r <- if(isTRUE(an_ok())) anova_res()
     req(r)
     sw <- stats::shapiro.test(r$res)$p.value
     bt <- stats::bartlett.test(y ~ trat, r$datos)$p.value
@@ -327,7 +348,7 @@ function(input, output, session) {
   output$an_xlsx <- downloadHandler(
     filename = function() paste0("anova_", input$an_var, ".xlsx"),
     content = function(file) {
-      r <- anova_res()
+      r <- if(isTRUE(an_ok())) anova_res()
       req(r)
       writexl::write_xlsx(Filter(Negate(is.null),
                                  list(anova = r$tabla, medias = r$medias, dunn = r$pares)), file)
