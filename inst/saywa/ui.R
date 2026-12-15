@@ -882,6 +882,34 @@ navbarPage(
         ),
 
         fluidRow(
+          box(
+            title = div(h4(icon("seedling"), tr("Crear dise\u00f1o (inti)", " Create design (inti)")),
+                        align = "center"),
+            width = 12, solidHeader = TRUE, status = "primary",
+            fluidRow(
+              column(3, selectInput("dis_tipo", tr("Dise\u00f1o", "Design"),
+                                    c("DCA (completamente al azar)" = "crd",
+                                      "DBCA (bloques al azar)" = "rcbd"), selected = "rcbd")),
+              column(3, textInput("dis_factor", tr("Factor", "Factor"), value = "tratamiento")),
+              column(2, numericInput("dis_rep", tr("Repeticiones", "Replications"), value = 3, min = 2, max = 20)),
+              column(2, numericInput("dis_filas", tr("Filas (opcional)", "Rows (optional)"), value = NA, min = 1)),
+              column(2, textInput("dis_proyecto", tr("C\u00f3digo", "Code"), value = "ensayo"))
+          ),
+          textAreaInput("dis_niveles", tr("Tratamientos (uno por l\u00ednea o separados por coma)",
+                                          "Treatments (one per line or comma separated)"),
+                        rows = 3, width = "100%", placeholder = "T1, T2, T3, T4"),
+          textInput("dis_vars", tr("Variables a evaluar (separadas por coma)", "Variables to record (comma separated)"),
+                    width = "100%", placeholder = "altura, macollos, rendimiento"),
+          actionButton("dis_crear", tr(" Crear dise\u00f1o", " Create design"), icon = icon("shuffle"),
+                       class = "btn-primary"),
+          downloadButton("dis_xlsx", tr(" Descargar fieldbook", " Download fieldbook"),
+                         class = "btn-outline-primary"),
+          downloadButton("dis_hoja", tr(" Hoja de evaluaci\u00f3n", " Evaluation sheet"),
+                         class = "btn-outline-primary")
+        )
+      ),
+
+        fluidRow(
           box(title = h5(tr("Filas", "Rows")), width = 2, solidHeader = TRUE,
               selectInput("col_rows", NULL, NULL)),
           box(title = h5(tr("Columnas", "Columns")), width = 2, solidHeader = TRUE,

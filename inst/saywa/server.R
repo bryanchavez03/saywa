@@ -106,6 +106,60 @@ function(input, output, session) {
   observeEvent(input$file, fb_file(input$file))
   observeEvent(input$lote_file, lote_arch(input$lote_file))
 
+  # design with inti: the field book goes into the same flow as an uploaded Excel
+  observeEvent(input$dis_crear, {
+    if(!requireNamespace("inti", quietly = TRUE))
+      return(showNotification('Instala el paquete inti: install.packages("inti")', type = "error"))
+    niv <- trimws(strsplit(input$dis_niveles, "[,\n]")[[1]])
+    niv <- unique(niv[nzchar(niv)])
+    if(length(niv) < 2)
+      return(showNotification("Escribe al menos 2 tratamientos.", type = "warning"))
+    fac <- trimws(input$dis_factor)
+    if(!nzchar(fac)) fac <- "tratamiento"
+    filas <- if(isTRUE(is.finite(input$dis_filas))) input$dis_filas else NA
+    d <- tryCatch(inti::design_repblock(nfactors = 1, factors = stats::setNames(list(niv), fac),
+                                        type = input$dis_tipo, rep = input$dis_rep, nrows = filas,
+                                        seed = sample.int(1e5, 1), project = input$dis_proyecto),
+                  error = function(e) e)
+    if(inherits(d, "error")) return(showNotification(conditionMessage(d), type = "error"))
+    f <- file.path(tempdir(), "diseno_saywa.xlsx")
+    writexl::write_xlsx(list(fb = as.data.frame(d$fieldbook)), f)
+    session$sendInputMessage("source", list(value = "excel"))
+    session$sendInputMessage("gsheet_tab", list(value = "fb"))
+    fb_file(list(name = "diseno_saywa.xlsx", datapath = f))
+    showNotification(sprintf("Dise\u00f1o creado: %d parcelas. Ya aparece en el terreno.",
+                             nrow(d$fieldbook)), type = "message")
+  })
+
+  # evaluation sheet: the plots in the order they are walked in the field (row
+  # by row, turning at each end) and an empty column per variable
+  output$dis_hoja <- downloadHandler(
+    filename = function() paste0("hoja_evaluacion_", input$dis_proyecto, ".xlsx"),
+    content = function(file) {
+      fb <- as.data.frame(fieldbook())
+      if(all(c("rows", "cols") %in% names(fb))) {
+        r <- as.numeric(fb$rows)
+        cc <- as.numeric(fb$cols)
+        fb <- fb[order(r, ifelse(r %% 2 == 1, cc, -cc)), , drop = FALSE]
+      }
+      keep <- intersect(c("plots", "qrcode", "block", "rows", "cols", fill_col()), names(fb))
+      hoja <- fb[, keep, drop = FALSE]
+      vars <- trimws(strsplit(input$dis_vars, ",")[[1]])
+      vars <- unique(vars[nzchar(vars)])
+      if(!length(vars)) vars <- "variable_1"
+      for(v in vars) hoja[[v]] <- NA_character_
+      hoja$observaciones <- NA_character_
+      hoja <- cbind(orden = seq_len(nrow(hoja)), hoja)
+      writexl::write_xlsx(list(evaluacion = hoja), file)
+    })
+
+  output$dis_xlsx <- downloadHandler(
+    filename = function() paste0("fieldbook_", input$dis_proyecto, ".xlsx"),
+    content = function(file) {
+      req(fb_file())
+      file.copy(fb_file()$datapath, file)
+    })
+
   # fieldbook ---------------------------------------------------------------
 
   fieldbook <- reactive({
