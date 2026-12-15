@@ -193,4 +193,15 @@ function saywaGo(value) {
 }
 $(document).on('shiny:connected', function () {
   Shiny.addCustomMessageHandler('saywa-go', function (v) { saywaGo(v); });
+  Shiny.addCustomMessageHandler('saywa-reset-file', function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.value = '';
+    var g = el.closest('.form-group');
+    if (!g) return;
+    var t = g.querySelector('input[type=text]');
+    if (t) t.value = '';
+    var b = g.querySelector('.progress');
+    if (b) b.style.visibility = 'hidden';
+  });
 });

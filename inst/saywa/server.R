@@ -185,7 +185,8 @@ function(input, output, session) {
     req(input$an_var %in% names(d), input$an_trat %in% names(d))
     dd <- data.frame(y = suppressWarnings(as.numeric(d[[input$an_var]])),
                      trat = factor(d[[input$an_trat]]))
-    blq <- nzchar(input$an_bloque) && input$an_bloque %in% names(d)
+    kw <- identical(input$an_prueba, "kruskal")
+    blq <- !kw && nzchar(input$an_bloque) && input$an_bloque %in% names(d)
     if(blq) dd$bloque <- factor(d[[input$an_bloque]])
     dd <- droplevels(dd[is.finite(dd$y), , drop = FALSE])
     if(nrow(dd) < 3 || nlevels(dd$trat) < 2) {
@@ -194,38 +195,63 @@ function(input, output, session) {
       return(NULL)
     }
     m <- if(blq) stats::aov(y ~ bloque + trat, dd) else stats::aov(y ~ trat, dd)
+    s <- summary(m)[[1]]
+    k <- if(blq) 2 else 1
     cmp <- switch(input$an_prueba,
                   tukey = agricolae::HSD.test(m, "trat", group = TRUE),
                   duncan = agricolae::duncan.test(m, "trat", group = TRUE),
-                  lsd = agricolae::LSD.test(m, "trat", group = TRUE))
-    tab <- as.data.frame(summary(m)[[1]])
-    tab <- data.frame(Fuente = c(if(blq) "Bloque", input$an_trat, "Error"),
-                      GL = as.integer(tab[["Df"]]), SC = round(tab[["Sum Sq"]], 3),
-                      CM = round(tab[["Mean Sq"]], 3), F = round(tab[["F value"]], 3),
-                      p = ifelse(is.na(tab[["Pr(>F)"]]), NA,
-                                 ifelse(tab[["Pr(>F)"]] < 0.001, "< 0.001",
-                                        formatC(tab[["Pr(>F)"]], format = "f", digits = 3))))
+                  lsd = agricolae::LSD.test(m, "trat", group = TRUE),
+                  kruskal = agricolae::kruskal(dd$y, dd$trat, group = TRUE, p.adj = "holm"))
     gr <- cmp$groups
-    list(tabla = tab,
-         medias = data.frame(tratamiento = rownames(gr), media = round(gr[[1]], 3), grupo = gr$groups),
-         cv = agricolae::cv.model(m), n = nrow(dd),
-         p = summary(m)[[1]][["Pr(>F)"]][if(blq) 2 else 1],
+    medias <- data.frame(tratamiento = rownames(gr),
+                         media = round(as.numeric(tapply(dd$y, dd$trat, mean)[rownames(gr)]), 3),
+                         grupo = gr$groups)
+    pares <- NULL
+    if(kw) {
+      h <- stats::kruskal.test(y ~ trat, dd)
+      n <- nrow(dd)
+      rk <- rank(dd$y)
+      mr <- tapply(rk, dd$trat, mean)
+      ni <- tapply(rk, dd$trat, length)
+      emp <- table(dd$y)
+      s2 <- n * (n + 1) / 12 - sum(emp^3 - emp) / (12 * (n - 1))
+      cb <- utils::combn(levels(dd$trat), 2)
+      z <- (mr[cb[1, ]] - mr[cb[2, ]]) / sqrt(s2 * (1 / ni[cb[1, ]] + 1 / ni[cb[2, ]]))
+      pares <- data.frame(grupo1 = cb[1, ], grupo2 = cb[2, ], z = round(as.numeric(z), 3),
+                          p_holm = stats::p.adjust(2 * stats::pnorm(-abs(as.numeric(z))), "holm"))
+      tab <- data.frame(Prueba = "Kruskal-Wallis", H = round(unname(h$statistic), 3),
+                        GL = as.integer(h$parameter),
+                        p = if(h$p.value < 0.001) "< 0.001" else formatC(h$p.value, format = "f", digits = 3),
+                        epsilon2 = round(unname(h$statistic) / (n - 1), 3))
+      est <- unname(h$statistic); gl <- as.integer(h$parameter); pv <- h$p.value
+    } else {
+      tab <- data.frame(Fuente = c(if(blq) "Bloque", input$an_trat, "Error"),
+                        GL = as.integer(s[["Df"]]), SC = round(s[["Sum Sq"]], 3),
+                        CM = round(s[["Mean Sq"]], 3), F = round(s[["F value"]], 3),
+                        p = ifelse(is.na(s[["Pr(>F)"]]), NA,
+                                   ifelse(s[["Pr(>F)"]] < 0.001, "< 0.001",
+                                          formatC(s[["Pr(>F)"]], format = "f", digits = 3))))
+      est <- s[["F value"]][k]; gl <- as.integer(s[["Df"]][c(k, nrow(s))]); pv <- s[["Pr(>F)"]][k]
+    }
+    list(tabla = tab, medias = medias, pares = pares, kw = kw,
+         cv = agricolae::cv.model(m), n = nrow(dd), p = pv, est = est, gl = gl,
          prueba = input$an_prueba, var = input$an_var, trat = input$an_trat,
-         datos = dd, res = stats::residuals(m),
-         Fv = summary(m)[[1]][["F value"]][if(blq) 2 else 1],
-         gl = summary(m)[[1]][["Df"]][c(if(blq) 2 else 1, if(blq) 3 else 2)])
+         datos = dd, res = stats::residuals(m))
   })
 
   output$an_res <- renderUI({
     r <- anova_res()
     req(r)
+    nom <- c(tukey = "Tukey", duncan = "Duncan", lsd = "LSD de Fisher",
+             kruskal = "Kruskal-Wallis + Dunn (Holm)")[[r$prueba]]
     tagList(
-      tags$h5(class = "mt-3", sprintf("%s: n = %d, CV = %.1f %%", r$var, r$n, r$cv)),
+      tags$h5(class = "mt-3", if(r$kw) sprintf("%s: n = %d", r$var, r$n)
+              else sprintf("%s: n = %d, CV = %.1f %%", r$var, r$n, r$cv)),
       tags$p(if(isTRUE(r$p < 0.05)) "Hay diferencias significativas entre tratamientos (p < 0.05)."
              else "No hay diferencias significativas entre tratamientos (p \u2265 0.05)."),
       tags$small(class = "text-muted",
-                 sprintf("Medias: %s (\u03b1 = 0.05). Las que comparten letra no difieren.",
-                         c(tukey = "Tukey", duncan = "Duncan", lsd = "LSD de Fisher")[[r$prueba]]))
+                 sprintf("%s (\u03b1 = 0.05). Las que comparten letra no difieren.%s", nom,
+                         if(r$kw) " Kruskal-Wallis no usa el bloque." else ""))
     )
   })
   output$an_tabla <- renderTable({ r <- anova_res(); req(r); r$tabla }, na = "", digits = 3)
@@ -242,8 +268,13 @@ function(input, output, session) {
     res$trat <- factor(rownames(res), levels = ord)
     res$grupo <- r$medias$grupo[match(rownames(res), r$medias$tratamiento)]
     rango <- diff(range(d$y))
-    sub <- sprintf("ANOVA: F(%d, %d) = %.2f, p %s, CV = %.1f %%", r$gl[1], r$gl[2], r$Fv,
-                   if(r$p < 0.001) "< 0.001" else sprintf("= %.3f", r$p), r$cv)
+    fp <- function(p) if(p < 0.001) formatC(p, format = "e", digits = 2) else sprintf("%.3f", p)
+    sub <- if(r$kw) sprintf("Kruskal-Wallis: \u03c7\u00b2(%d) = %.2f, p = %s, \u03b5\u00b2 = %.2f, n = %d",
+                            r$gl[1], r$est, fp(r$p), r$est / (r$n - 1), r$n)
+    else sprintf("ANOVA: F(%d, %d) = %.2f, p = %s, CV = %.1f %%",
+                 r$gl[1], r$gl[2], r$est, fp(r$p), r$cv)
+    sig <- if(r$kw) r$pares[r$pares$p_holm < 0.05, ] else NULL
+    llaves <- !is.null(sig) && nrow(sig) > 0 && nrow(sig) <= 6 && !identical(input$an_tipo, "barras")
     g <- if(identical(input$an_tipo, "barras")) {
       ggplot2::ggplot(res, ggplot2::aes(trat, media, fill = trat)) +
         ggplot2::geom_col(width = 0.7) +
@@ -251,16 +282,32 @@ function(input, output, session) {
         ggplot2::geom_text(ggplot2::aes(y = media + ee, label = grupo), vjust = -0.6, size = 5) +
         ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.12)))
     } else {
-      ggplot2::ggplot(d, ggplot2::aes(trat, y, colour = trat)) +
-        ggplot2::geom_boxplot(outlier.shape = NA, width = 0.55, fill = NA) +
-        ggplot2::geom_jitter(width = 0.15, size = 2.2, alpha = 0.7) +
-        ggplot2::geom_text(data = res, ggplot2::aes(y = max + rango * 0.08, label = grupo),
-                           colour = "black", size = 5)
+      ggplot2::ggplot(d, ggplot2::aes(trat, y)) +
+        ggplot2::geom_jitter(ggplot2::aes(colour = trat), width = 0.15, size = 2.6, alpha = 0.45) +
+        ggplot2::geom_boxplot(outlier.shape = NA, width = 0.3, fill = NA, linewidth = 0.7)
     }
-    g + ggplot2::labs(x = r$trat, y = r$var, subtitle = sub,
-                      caption = "Letras iguales: sin diferencia significativa (\u03b1 = 0.05)") +
+    if(llaves) {
+      x1 <- match(sig$grupo1, ord); x2 <- match(sig$grupo2, ord)
+      o <- order(abs(x2 - x1))
+      yb <- max(d$y) + rango * (0.08 + 0.11 * (seq_along(o) - 1))
+      ll <- data.frame(x1 = pmin(x1, x2)[o], x2 = pmax(x1, x2)[o], y = yb,
+                       lab = sprintf("italic(p)[Holm]=='%s'", sapply(sig$p_holm[o], fp)))
+      g <- g +
+        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x1, xend = x2, y = y, yend = y)) +
+        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x1, xend = x1, y = y, yend = y - rango * 0.025)) +
+        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x2, xend = x2, y = y, yend = y - rango * 0.025)) +
+        ggplot2::geom_text(data = ll, ggplot2::aes(x = (x1 + x2) / 2, y = y, label = lab),
+                           parse = TRUE, vjust = -0.4, size = 4) +
+        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.1)))
+    } else if(!identical(input$an_tipo, "barras")) {
+      g <- g + ggplot2::geom_text(data = res, ggplot2::aes(y = max + rango * 0.08, label = grupo), size = 5)
+    }
+    pie <- if(llaves) "Comparaciones: prueba de Dunn (Holm); solo las significativas"
+    else "Letras iguales: sin diferencia significativa (\u03b1 = 0.05)"
+    g + ggplot2::labs(x = r$trat, y = r$var, subtitle = sub, caption = pie) +
       ggplot2::theme_minimal(base_size = 13) +
-      ggplot2::theme(legend.position = "none", panel.grid.major.x = ggplot2::element_blank())
+      ggplot2::theme(legend.position = "none", panel.grid.minor = ggplot2::element_blank(),
+                     axis.title = ggplot2::element_text(face = "bold"))
   })
 
   output$an_diag <- renderPlot({
@@ -276,6 +323,15 @@ function(input, output, session) {
            xlab = "Cuantiles te\u00f3ricos", ylab = "Residuos", pch = 19, col = "#325d88")
     qqline(r$res, col = "#d9534f", lwd = 2)
   })
+
+  output$an_xlsx <- downloadHandler(
+    filename = function() paste0("anova_", input$an_var, ".xlsx"),
+    content = function(file) {
+      r <- anova_res()
+      req(r)
+      writexl::write_xlsx(Filter(Negate(is.null),
+                                 list(anova = r$tabla, medias = r$medias, dunn = r$pares)), file)
+    })
 
   # fieldbook ---------------------------------------------------------------
 
@@ -642,8 +698,8 @@ function(input, output, session) {
                 format(round(a), big.mark = " "), format(round(a / 1e4, 3), nsmall = 3),
                 format(round(per, 1), nsmall = 1), n),
         if(!sin_fb()) tags$small(class = "text-muted",
-          tr(" (con fieldbook, el dibujo es solo referencia: las parcelas siguen tu dise\u00f1o)",
-             " (with a fieldbook the drawing is a reference only)")),
+                                 tr(" (con fieldbook, el dibujo es solo referencia: las parcelas siguen tu dise\u00f1o)",
+                                    " (with a fieldbook the drawing is a reference only)")),
         tags$button(type = "button", class = "btn btn-link btn-sm", onclick = "saywa3dDrawClear()",
                     icon("trash"), tr(" Borrar dibujo", " Clear drawing")))
   })
@@ -696,13 +752,13 @@ function(input, output, session) {
   # zoom 18-19 only where those tiles exist (blankTile=false gives 404).
   add_base <- function(map, provider) {
     map <- leaflet::addProviderTiles(map, provider, group = "base",
-             options = leaflet::providerTileOptions(maxNativeZoom = 17, maxZoom = 22))
+                                     options = leaflet::providerTileOptions(maxNativeZoom = 17, maxZoom = 22))
     if(identical(provider, "Esri.WorldImagery")) {
       map <- leaflet::addTiles(map, group = "base",
-        urlTemplate = paste0("https://server.arcgisonline.com/ArcGIS/rest/services/",
-                             "World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false"),
-        attribution = "Esri",
-        options = leaflet::tileOptions(minZoom = 18, maxNativeZoom = 19, maxZoom = 22))
+                               urlTemplate = paste0("https://server.arcgisonline.com/ArcGIS/rest/services/",
+                                                    "World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false"),
+                               attribution = "Esri",
+                               options = leaflet::tileOptions(minZoom = 18, maxNativeZoom = 19, maxZoom = 22))
     }
     map
   }
@@ -956,30 +1012,30 @@ function(input, output, session) {
     cl <- s$clima
     tagList(
       tags$table(class = "saywa-site-table",
-        tags$tr(tags$th(span(class = "lang-es", "Altitud"), span(class = "lang-en", "Altitude")),
-                tags$td(paste(alt, "m s.n.m."))),
-        if(!is.null(cl)) tags$tr(
-          tags$th(span(class = "lang-es", "Temperatura media"), span(class = "lang-en", "Mean temperature")),
-          tags$td(sprintf("%.1f \u00b0C (%.1f a %.1f)", mean(cl$tmed), min(cl$tmin), max(cl$tmax)))),
-        if(!is.null(cl)) tags$tr(
-          tags$th(span(class = "lang-es", "Precipitaci\u00f3n anual"), span(class = "lang-en", "Annual rainfall")),
-          tags$td(paste(format(sum(cl$pp), big.mark = ","), "mm"))),
-        if(!is.null(cl)) {
-          kg <- tryCatch(saywa::saywa_koppen(cl, lat = s$lat), error = function(e) NULL)
-          if(!is.null(kg)) tags$tr(
-            tags$th(span(class = "lang-es", "Clima (K\u00f6ppen)"), span(class = "lang-en", "Climate (K\u00f6ppen)")),
-            tags$td(paste0(kg$codigo, ", ", kg$nombre)))
-        },
-        if(!is.null(cl)) tags$tr(
-          tags$th(span(class = "lang-es", "Meses secos (P < 2T)"), span(class = "lang-en", "Dry months (P < 2T)")),
-          tags$td(sum(cl$pp < 2 * cl$tmed))),
-        if(!is.null(th <- thorn())) tags$tr(
-          tags$th(span(class = "lang-es", "Clima (Thornthwaite)"), span(class = "lang-en", "Climate (Thornthwaite)")),
-          tags$td(tags$b(th$formula), tags$br(), tags$small(th$descripcion),
-                  tags$br(), tags$small(class = "text-muted",
-                    sprintf("EP %s mm/a\u00f1o, d\u00e9ficit %s mm, exceso %s mm, Im %s",
-                            th$indices[["ep_anual"]], th$indices[["deficit"]], th$indices[["exceso"]],
-                            th$indices[["Im"]]))))
+                 tags$tr(tags$th(span(class = "lang-es", "Altitud"), span(class = "lang-en", "Altitude")),
+                         tags$td(paste(alt, "m s.n.m."))),
+                 if(!is.null(cl)) tags$tr(
+                   tags$th(span(class = "lang-es", "Temperatura media"), span(class = "lang-en", "Mean temperature")),
+                   tags$td(sprintf("%.1f \u00b0C (%.1f a %.1f)", mean(cl$tmed), min(cl$tmin), max(cl$tmax)))),
+                 if(!is.null(cl)) tags$tr(
+                   tags$th(span(class = "lang-es", "Precipitaci\u00f3n anual"), span(class = "lang-en", "Annual rainfall")),
+                   tags$td(paste(format(sum(cl$pp), big.mark = ","), "mm"))),
+                 if(!is.null(cl)) {
+                   kg <- tryCatch(saywa::saywa_koppen(cl, lat = s$lat), error = function(e) NULL)
+                   if(!is.null(kg)) tags$tr(
+                     tags$th(span(class = "lang-es", "Clima (K\u00f6ppen)"), span(class = "lang-en", "Climate (K\u00f6ppen)")),
+                     tags$td(paste0(kg$codigo, ", ", kg$nombre)))
+                 },
+                 if(!is.null(cl)) tags$tr(
+                   tags$th(span(class = "lang-es", "Meses secos (P < 2T)"), span(class = "lang-en", "Dry months (P < 2T)")),
+                   tags$td(sum(cl$pp < 2 * cl$tmed))),
+                 if(!is.null(th <- thorn())) tags$tr(
+                   tags$th(span(class = "lang-es", "Clima (Thornthwaite)"), span(class = "lang-en", "Climate (Thornthwaite)")),
+                   tags$td(tags$b(th$formula), tags$br(), tags$small(th$descripcion),
+                           tags$br(), tags$small(class = "text-muted",
+                                                 sprintf("EP %s mm/a\u00f1o, d\u00e9ficit %s mm, exceso %s mm, Im %s",
+                                                         th$indices[["ep_anual"]], th$indices[["deficit"]], th$indices[["exceso"]],
+                                                         th$indices[["Im"]]))))
       ),
       if(!is.null(cl) && saywa:::saywa_climate_warning(attr(cl, "altitud_celda"), s$altitud))
         div(class = "alert alert-warning py-1 px-2 mt-2 small",
@@ -1070,16 +1126,16 @@ function(input, output, session) {
                         " (hora local). Fuente: Open-Meteo.")),
       tags$h6(class = "saywa-wx-h", "Pron\u00f3stico"),
       tags$table(class = "table table-sm saywa-wx-table",
-        tags$thead(tags$tr(tags$th("D\u00eda"), tags$th("M\u00e1x"), tags$th("M\u00edn"),
-                           tags$th("Lluvia"), tags$th("Prob."), tags$th("Cielo"))),
-        tags$tbody(lapply(seq_len(nrow(x$pronostico)), function(i) {
-          r <- x$pronostico[i, ]
-          tags$tr(tags$td(format(r$fecha, "%d/%m")),
-                  tags$td(sprintf("%.0f\u00b0", r$tmax)), tags$td(sprintf("%.0f\u00b0", r$tmin)),
-                  tags$td(sprintf("%.1f mm", r$lluvia)),
-                  tags$td(if(is.na(r$prob_lluvia)) "-" else paste0(r$prob_lluvia, " %")),
-                  tags$td(r$cielo))
-        })))
+                 tags$thead(tags$tr(tags$th("D\u00eda"), tags$th("M\u00e1x"), tags$th("M\u00edn"),
+                                    tags$th("Lluvia"), tags$th("Prob."), tags$th("Cielo"))),
+                 tags$tbody(lapply(seq_len(nrow(x$pronostico)), function(i) {
+                   r <- x$pronostico[i, ]
+                   tags$tr(tags$td(format(r$fecha, "%d/%m")),
+                           tags$td(sprintf("%.0f\u00b0", r$tmax)), tags$td(sprintf("%.0f\u00b0", r$tmin)),
+                           tags$td(sprintf("%.1f mm", r$lluvia)),
+                           tags$td(if(is.na(r$prob_lluvia)) "-" else paste0(r$prob_lluvia, " %")),
+                           tags$td(r$cielo))
+                 })))
     )
   })
 
@@ -1209,10 +1265,10 @@ function(input, output, session) {
   # each template starts with its own panels; the user can change them
   observeEvent(input$plantilla, {
     updateCheckboxGroupInput(session, "paneles", selected = switch(input$plantilla,
-      clasica = c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin"),
-      columna = c("pais", "nivel1", "nivel2", "leyenda", "cajetin"),
-      circulos = c("pais", "nivel1", "leyenda", "cajetin"),
-      solo_mapa = character(0)))
+                                                                   clasica = c("pais", "nivel1", "nivel2", "croquis", "leyenda", "cajetin"),
+                                                                   columna = c("pais", "nivel1", "nivel2", "leyenda", "cajetin"),
+                                                                   circulos = c("pais", "nivel1", "leyenda", "cajetin"),
+                                                                   solo_mapa = character(0)))
   }, ignoreInit = TRUE)
 
   # zoom circles: "lat, lon, radius, title" per line (radius and title optional)
@@ -1279,17 +1335,17 @@ function(input, output, session) {
   prog_path <- reactiveVal(NULL)
   prog_start <- reactiveVal(Sys.time())
   prog <- reactivePoll(500, session,
-    checkFunc = function() {
-      f <- prog_path()
-      if(is.null(f) || !file.exists(f)) "" else paste(file.mtime(f), file.size(f))
-    },
-    valueFunc = function() {
-      f <- prog_path()
-      if(is.null(f) || !file.exists(f)) return(c(0.02, "Iniciando"))
-      x <- tryCatch(readLines(f, warn = FALSE, encoding = "UTF-8")[1], error = function(e) NA)
-      if(is.na(x) || !grepl("\\|", x)) return(c(0.02, "Iniciando"))
-      strsplit(x, "|", fixed = TRUE)[[1]][1:2]
-    })
+                       checkFunc = function() {
+                         f <- prog_path()
+                         if(is.null(f) || !file.exists(f)) "" else paste(file.mtime(f), file.size(f))
+                       },
+                       valueFunc = function() {
+                         f <- prog_path()
+                         if(is.null(f) || !file.exists(f)) return(c(0.02, "Iniciando"))
+                         x <- tryCatch(readLines(f, warn = FALSE, encoding = "UTF-8")[1], error = function(e) NA)
+                         if(is.na(x) || !grepl("\\|", x)) return(c(0.02, "Iniciando"))
+                         strsplit(x, "|", fixed = TRUE)[[1]][1:2]
+                       })
 
   output$sheet_progress <- renderUI({
     if(!identical(sheet_task$status(), "running")) return(NULL)
@@ -1305,7 +1361,7 @@ function(input, output, session) {
             `aria-valuenow` = pct, `aria-valuemin` = 0, `aria-valuemax` = 100,
             div(class = "saywa-progress-bar", style = sprintf("width:%d%%", pct))),
         if(seg > 60) tags$small(class = "text-muted",
-          "La primera vez en esta computadora descarga l\u00edmites y capas; las siguientes ser\u00e1n m\u00e1s r\u00e1pidas."))
+                                "La primera vez en esta computadora descarga l\u00edmites y capas; las siguientes ser\u00e1n m\u00e1s r\u00e1pidas."))
   })
 
   observeEvent(input$make, {
@@ -1571,15 +1627,15 @@ function(input, output, session) {
       if(!is.null(err)) return(err)
       if(!is.null(lab())) {
         return(tags$p(class = "text-muted",
-          tr("Para el agua del suelo (Riego) falta la textura: ll\u00e9nala o presiona \"Consultar SoilGrids\" (se usar\u00e1 su textura con tu materia org\u00e1nica).",
-             "Soil water (Irrigation) needs texture: fill it in or press \"Query SoilGrids\" (its texture with your organic matter).")))
+                      tr("Para el agua del suelo (Riego) falta la textura: ll\u00e9nala o presiona \"Consultar SoilGrids\" (se usar\u00e1 su textura con tu materia org\u00e1nica).",
+                         "Soil water (Irrigation) needs texture: fill it in or press \"Query SoilGrids\" (its texture with your organic matter).")))
       }
       return(tags$p(class = "text-muted",
                     tr("Presiona \"Consultar SoilGrids\" o llena tu an\u00e1lisis de laboratorio.",
                        "Press \"Query SoilGrids\" or fill in your lab analysis.")))
     }
     tile <- function(valor, es, en, ic) div(class = "saywa-wx-tile", icon(ic),
-      div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", tr(es, en)))
+                                            div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", tr(es, en)))
     f2 <- function(x, d = 2) if(is.finite(x)) formatC(x, format = "f", digits = d) else "\u2014"
     sg0 <- tryCatch(suelo_sg(), error = function(e) NULL)
     dm <- if(!is.null(sg0)) attr(sg0, "distancia_m") else NULL
@@ -1621,10 +1677,10 @@ function(input, output, session) {
     tagList(
       tags$h6(class = "saywa-wx-h", tr("Tu an\u00e1lisis", "Your analysis")),
       tags$table(class = "table table-sm",
-        tags$thead(tags$tr(tags$th("Par\u00e1metro"), tags$th("Valor"), tags$th("Clase"), tags$th("Fuente"))),
-        tags$tbody(lapply(seq_len(nrow(l)), function(i) tags$tr(
-          tags$td(l$parametro[i]), tags$td(paste(num(l$valor[i]), l$unidad[i])),
-          tags$td(fmt(l$clase[i])), tags$td(tags$small(fmt(l$fuente[i]))))))))
+                 tags$thead(tags$tr(tags$th("Par\u00e1metro"), tags$th("Valor"), tags$th("Clase"), tags$th("Fuente"))),
+                 tags$tbody(lapply(seq_len(nrow(l)), function(i) tags$tr(
+                   tags$td(l$parametro[i]), tags$td(paste(num(l$valor[i]), l$unidad[i])),
+                   tags$td(fmt(l$clase[i])), tags$td(tags$small(fmt(l$fuente[i]))))))))
   })
 
   # several samples ---------------------------------------------------------
@@ -1636,9 +1692,9 @@ function(input, output, session) {
     }, error = function(e) NULL)
     validate(need(!is.null(x) && nrow(x) > 0, "No se pudo leer el archivo: usa la plantilla."))
     saywa::saywa_analisis_lote(x,
-      tabla = if(is.null(input$lab_tabla)) "usda" else input$lab_tabla,
-      ce_unidad = if(is.null(input$lab_ce_u)) "dS/m" else input$lab_ce_u,
-      n_unidad = if(is.null(input$lab_n_u)) "%" else input$lab_n_u)
+                               tabla = if(is.null(input$lab_tabla)) "usda" else input$lab_tabla,
+                               ce_unidad = if(is.null(input$lab_ce_u)) "dS/m" else input$lab_ce_u,
+                               n_unidad = if(is.null(input$lab_n_u)) "%" else input$lab_n_u)
   })
   output$lote_nota <- renderUI({
     r <- lote()
@@ -1730,8 +1786,8 @@ function(input, output, session) {
       fin_ciclo <- siembra + ciclo - 1
       if(fin_ciclo > max(d$fecha)) {
         nor <- withProgress(message = "Promedio de 10 a\u00f1os para el resto del ciclo (ERA5)...", value = 0.6,
-          tryCatch(saywa::saywa_clima_normal(input$lat, input$lon, max(d$fecha) + 1, fin_ciclo),
-                   error = function(e) NULL))
+                            tryCatch(saywa::saywa_clima_normal(input$lat, input$lon, max(d$fecha) + 1, fin_ciclo),
+                                     error = function(e) NULL))
         if(is.null(nor)) {
           showNotification("No se pudo traer el promedio de 10 a\u00f1os: el plan llega hasta el pron\u00f3stico.",
                            type = "warning", duration = 8)
@@ -1846,7 +1902,7 @@ function(input, output, session) {
       names(vals) <- proyecto_ids
       vals <- vals[!vapply(vals, is.null, logical(1))]
       saywa::saywa_proyecto_guardar(file, inputs = vals, terreno = isolate(dibujo()),
-        archivos = list(file = isolate(fb_file()), lote_file = isolate(lote_arch())))
+                                    archivos = list(file = isolate(fb_file()), lote_file = isolate(lote_arch())))
     })
 
   # the values go twice: the second time, a little later, puts back what other
