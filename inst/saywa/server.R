@@ -160,6 +160,123 @@ function(input, output, session) {
       file.copy(fb_file()$datapath, file)
     })
 
+
+  # ANOVA of the field book: numeric columns are the variables, the others the
+  # treatment and the block (agricolae: Tukey, Duncan, LSD)
+  observeEvent(fieldbook(), {
+    d <- as.data.frame(fieldbook())
+    sist <- c("plots", "rows", "cols", "block", "ntreat", "sort", "qrcode", "design")
+    num <- setdiff(names(d)[vapply(d, is.numeric, logical(1))], sist)
+    fac <- setdiff(names(d), c(num, sist))
+    updateSelectInput(session, "an_var", choices = num)
+    updateSelectInput(session, "an_trat", choices = fac,
+                      selected = intersect(c(fill_col(), fac), fac)[1])
+    blk <- intersect(c("block", "bloque", "rep", "repeticion"), names(d))
+    updateSelectInput(session, "an_bloque", choices = c("Sin bloque (DCA)" = "", names(d)),
+                      selected = if(length(blk)) blk[1] else "")
+  })
+
+  anova_res <- eventReactive(input$an_go, {
+    if(!requireNamespace("agricolae", quietly = TRUE)) {
+      showNotification('Instala el paquete agricolae: install.packages("agricolae")', type = "error")
+      return(NULL)
+    }
+    d <- as.data.frame(fieldbook())
+    req(input$an_var %in% names(d), input$an_trat %in% names(d))
+    dd <- data.frame(y = suppressWarnings(as.numeric(d[[input$an_var]])),
+                     trat = factor(d[[input$an_trat]]))
+    blq <- nzchar(input$an_bloque) && input$an_bloque %in% names(d)
+    if(blq) dd$bloque <- factor(d[[input$an_bloque]])
+    dd <- droplevels(dd[is.finite(dd$y), , drop = FALSE])
+    if(nrow(dd) < 3 || nlevels(dd$trat) < 2) {
+      showNotification("Faltan datos: la variable necesita valores en al menos 2 tratamientos.",
+                       type = "warning")
+      return(NULL)
+    }
+    m <- if(blq) stats::aov(y ~ bloque + trat, dd) else stats::aov(y ~ trat, dd)
+    cmp <- switch(input$an_prueba,
+                  tukey = agricolae::HSD.test(m, "trat", group = TRUE),
+                  duncan = agricolae::duncan.test(m, "trat", group = TRUE),
+                  lsd = agricolae::LSD.test(m, "trat", group = TRUE))
+    tab <- as.data.frame(summary(m)[[1]])
+    tab <- data.frame(Fuente = c(if(blq) "Bloque", input$an_trat, "Error"),
+                      GL = as.integer(tab[["Df"]]), SC = round(tab[["Sum Sq"]], 3),
+                      CM = round(tab[["Mean Sq"]], 3), F = round(tab[["F value"]], 3),
+                      p = ifelse(is.na(tab[["Pr(>F)"]]), NA,
+                                 ifelse(tab[["Pr(>F)"]] < 0.001, "< 0.001",
+                                        formatC(tab[["Pr(>F)"]], format = "f", digits = 3))))
+    gr <- cmp$groups
+    list(tabla = tab,
+         medias = data.frame(tratamiento = rownames(gr), media = round(gr[[1]], 3), grupo = gr$groups),
+         cv = agricolae::cv.model(m), n = nrow(dd),
+         p = summary(m)[[1]][["Pr(>F)"]][if(blq) 2 else 1],
+         prueba = input$an_prueba, var = input$an_var, trat = input$an_trat,
+         datos = dd, res = stats::residuals(m),
+         Fv = summary(m)[[1]][["F value"]][if(blq) 2 else 1],
+         gl = summary(m)[[1]][["Df"]][c(if(blq) 2 else 1, if(blq) 3 else 2)])
+  })
+
+  output$an_res <- renderUI({
+    r <- anova_res()
+    req(r)
+    tagList(
+      tags$h5(class = "mt-3", sprintf("%s: n = %d, CV = %.1f %%", r$var, r$n, r$cv)),
+      tags$p(if(isTRUE(r$p < 0.05)) "Hay diferencias significativas entre tratamientos (p < 0.05)."
+             else "No hay diferencias significativas entre tratamientos (p \u2265 0.05)."),
+      tags$small(class = "text-muted",
+                 sprintf("Medias: %s (\u03b1 = 0.05). Las que comparten letra no difieren.",
+                         c(tukey = "Tukey", duncan = "Duncan", lsd = "LSD de Fisher")[[r$prueba]]))
+    )
+  })
+  output$an_tabla <- renderTable({ r <- anova_res(); req(r); r$tabla }, na = "", digits = 3)
+  output$an_medias <- renderTable({ r <- anova_res(); req(r); r$medias }, digits = 3)
+
+  output$an_plot <- renderPlot({
+    r <- anova_res()
+    req(r)
+    d <- r$datos
+    ord <- r$medias$tratamiento[order(-r$medias$media)]
+    d$trat <- factor(d$trat, levels = ord)
+    res <- do.call(rbind, lapply(split(d$y, d$trat), function(v)
+      data.frame(media = mean(v), ee = sd(v) / sqrt(length(v)), max = max(v))))
+    res$trat <- factor(rownames(res), levels = ord)
+    res$grupo <- r$medias$grupo[match(rownames(res), r$medias$tratamiento)]
+    rango <- diff(range(d$y))
+    sub <- sprintf("ANOVA: F(%d, %d) = %.2f, p %s, CV = %.1f %%", r$gl[1], r$gl[2], r$Fv,
+                   if(r$p < 0.001) "< 0.001" else sprintf("= %.3f", r$p), r$cv)
+    g <- if(identical(input$an_tipo, "barras")) {
+      ggplot2::ggplot(res, ggplot2::aes(trat, media, fill = trat)) +
+        ggplot2::geom_col(width = 0.7) +
+        ggplot2::geom_errorbar(ggplot2::aes(ymin = media - ee, ymax = media + ee), width = 0.2) +
+        ggplot2::geom_text(ggplot2::aes(y = media + ee, label = grupo), vjust = -0.6, size = 5) +
+        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.12)))
+    } else {
+      ggplot2::ggplot(d, ggplot2::aes(trat, y, colour = trat)) +
+        ggplot2::geom_boxplot(outlier.shape = NA, width = 0.55, fill = NA) +
+        ggplot2::geom_jitter(width = 0.15, size = 2.2, alpha = 0.7) +
+        ggplot2::geom_text(data = res, ggplot2::aes(y = max + rango * 0.08, label = grupo),
+                           colour = "black", size = 5)
+    }
+    g + ggplot2::labs(x = r$trat, y = r$var, subtitle = sub,
+                      caption = "Letras iguales: sin diferencia significativa (\u03b1 = 0.05)") +
+      ggplot2::theme_minimal(base_size = 13) +
+      ggplot2::theme(legend.position = "none", panel.grid.major.x = ggplot2::element_blank())
+  })
+
+  output$an_diag <- renderPlot({
+    r <- anova_res()
+    req(r)
+    sw <- stats::shapiro.test(r$res)$p.value
+    bt <- stats::bartlett.test(y ~ trat, r$datos)$p.value
+    op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
+    on.exit(par(op))
+    hist(r$res, main = sprintf("Residuos (Bartlett p = %.3f)", bt),
+         xlab = "Residuo", ylab = "Frecuencia", col = "#c9d6e6", border = "white")
+    qqnorm(r$res, main = sprintf("Normalidad Q-Q (Shapiro p = %.3f)", sw),
+           xlab = "Cuantiles te\u00f3ricos", ylab = "Residuos", pch = 19, col = "#325d88")
+    qqline(r$res, col = "#d9534f", lwd = 2)
+  })
+
   # fieldbook ---------------------------------------------------------------
 
   fieldbook <- reactive({

@@ -909,6 +909,37 @@ navbarPage(
         )
       ),
 
+
+      fluidRow(
+        box(
+          title = div(h4(icon("chart-column"), tr(" An\u00e1lisis de varianza (ANOVA)", " Analysis of variance (ANOVA)")),
+                      align = "center"),
+          width = 12, solidHeader = TRUE, status = "primary",
+          tags$p(class = "text-muted",
+                 tr("Sube arriba el fieldbook con los datos del campo y elige la variable.",
+                    "Upload the fieldbook with the field data above and choose the variable.")),
+          fluidRow(
+            column(3, selectInput("an_var", tr("Variable", "Variable"), choices = NULL)),
+            column(3, selectInput("an_trat", tr("Tratamiento", "Treatment"), choices = NULL)),
+            column(3, selectInput("an_bloque", tr("Bloque (DBCA)", "Block (RCBD)"), choices = NULL)),
+            column(3, selectInput("an_prueba", tr("Comparaci\u00f3n de medias", "Mean comparison"),
+                                  c("Tukey" = "tukey", "Duncan" = "duncan", "LSD (Fisher)" = "lsd")))
+          ),
+          actionButton("an_go", tr(" Analizar", " Analyse"), icon = icon("calculator"), class = "btn-primary"),
+          downloadButton("an_xlsx", tr(" Resultados (Excel)", " Results (Excel)"), class = "btn-outline-primary"),
+          uiOutput("an_res"),
+          tableOutput("an_tabla"),
+          tableOutput("an_medias"),
+          radioButtons("an_tipo", NULL, inline = TRUE,
+                       choices = setNames(c("cajas", "barras"),
+                                          c(tr("Cajas y puntos", "Box and points"),
+                                            tr("Barras con error", "Bars with error")))),
+          div(class = "saywa-chart", plotOutput("an_plot", height = "380px")),
+          tags$h6(class = "mt-3", tr("Supuestos del ANOVA", "ANOVA assumptions")),
+          div(class = "saywa-chart", plotOutput("an_diag", height = "300px")))
+        )
+      ),
+
         fluidRow(
           box(title = h5(tr("Filas", "Rows")), width = 2, solidHeader = TRUE,
               selectInput("col_rows", NULL, NULL)),
