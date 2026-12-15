@@ -39,6 +39,7 @@ Suggests:
     googlesheets4,
     htmltools,
     inti,
+    agricolae,
     jpeg,
     jsonlite,
     leaflet,

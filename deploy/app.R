@@ -20,6 +20,7 @@ if (FALSE) {
   library(xml2); library(elevatr); library(nasapower); library(qrcode)
   library(systemfonts); library(png); library(jpeg); library(ragg)
   library(mirai); library(promises); library(svglite)
+  library(inti); library(agricolae); library(ggplot2)
 }
 
 shiny::shinyAppDir(system.file("saywa", package = "saywa"))
