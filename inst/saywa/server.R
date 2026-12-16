@@ -2022,10 +2022,17 @@ function(input, output, session) {
                    nrow(m), mean(ok), max(m$altura_max, na.rm = TRUE), mean(m$cobertura, na.rm = TRUE)))
   })
 
+  # alto del PNG proporcional al area, para que el mapa no deje margen blanco
+  dron_alto <- function(d) {
+    ce <- terra::ext(d$chm)
+    asp <- (terra::ymax(ce) - terra::ymin(ce)) / (terra::xmax(ce) - terra::xmin(ce))
+    max(8, min(24, 17 * asp)) + 2.6
+  }
+
   output$dron_plot <- renderImage({
     d <- dron_res(); req(d)
     f <- tempfile(fileext = ".png")
-    ggplot2::ggsave(f, saywa::saywa_dron_plot(d), width = 17, height = 13,
+    ggplot2::ggsave(f, saywa::saywa_dron_plot(d), width = 17, height = dron_alto(d),
                     units = "cm", dpi = 130, bg = "white")
     list(src = f, contentType = "image/png", alt = "dron",
          style = "width:100%;max-width:720px;height:auto;display:block;margin:0 auto;")
@@ -2041,7 +2048,7 @@ function(input, output, session) {
     filename = function() "altura_dosel.png",
     content = function(file) {
       d <- dron_res(); req(d)
-      ggplot2::ggsave(file, saywa::saywa_dron_plot(d), width = 17, height = 13,
+      ggplot2::ggsave(file, saywa::saywa_dron_plot(d), width = 17, height = dron_alto(d),
                       units = "cm", dpi = 600, bg = "white")
     })
 
