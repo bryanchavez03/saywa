@@ -1,5 +1,9 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Nueva pestaña Dron: altura del dosel por parcela a partir del DSM y el DTM
+  (GeoTIFF de WebODM, Pix4D o Agisoft); usa las funciones `saywa_dron()`,
+  `saywa_dron_metrics()` y `saywa_dron_plot()`, muestra el gráfico y la tabla,
+  y une la altura al libro de campo para el ANOVA.
 * Nuevos fondos de la lámina: índices EVI, SAVI y GNDVI (Sentinel-2) y las
   imágenes en color falso "Agricultura" (B11, B8, B2) e "Infrarrojo color"
   (B8, B4, B3); los dos colores falsos también en el mapa 3D de Terreno.
@@ -74,6 +78,12 @@
   mapa 3D salta al lugar elegido; modo liviano para computadoras lentas.
 * Nueva pestaña Riego (FAO-56): Kc del cultivo, balance hídrico diario y
   calendario de riego.
+
+## Quitado
+
+* Se retiró la pestaña Laboratorio y las funciones `saywa_lab()` y
+  `saywa_lab_plot()` (croquis de macetas, placas y bandejas sin GPS), que ya
+  no se usaban.
 
 # saywa 0.2.2
 

@@ -979,6 +979,58 @@ navbarPage(
   ),
 
   # -------------------------------------------------------------------------
+  # Panel dron: altura del dosel por parcela desde DSM + DTM (fotogrametria)
+  # -------------------------------------------------------------------------
+
+  tabPanel(
+    title = tr("Dron", "Drone"),
+    value = "Dron",
+    icon = icon("helicopter"),
+    fluidRow(
+      column(
+        width = 3,
+        card(tr(" Vuelo", " Flight"), "plane-up",
+             tags$p(class = "text-muted",
+                    tr("Sube el modelo de superficie (DSM) y el del terreno (DTM) que exporta tu software de fotogrametr\u00eda (WebODM, Pix4D, Agisoft), en GeoTIFF georreferenciado (UTM).",
+                       "Upload the surface (DSM) and terrain (DTM) models exported by your photogrammetry software (WebODM, Pix4D, Agisoft), as georeferenced GeoTIFF (UTM).")),
+             fileInput("dron_dsm", tr("DSM (modelo de superficie)", "DSM (surface model)"),
+                       accept = c(".tif", ".tiff"), buttonLabel = tr("Buscar", "Browse"),
+                       placeholder = tr("Ning\u00fan archivo", "No file")),
+             fileInput("dron_dtm", tr("DTM (modelo del terreno)", "DTM (terrain model)"),
+                       accept = c(".tif", ".tiff"), buttonLabel = tr("Buscar", "Browse"),
+                       placeholder = tr("Ning\u00fan archivo", "No file")),
+             numericInput("dron_res", tr("Tama\u00f1o de celda (m)", "Cell size (m)"),
+                          0.10, min = 0.02, max = 1, step = 0.01),
+             div(style = "margin-top:10px",
+                 actionButton("dron_go", tr("Calcular altura del dosel", "Compute canopy height"),
+                              icon = icon("ruler-vertical"), class = "btn btn-primary saywa-cta")),
+             tags$small(class = "text-muted",
+                        tr("Necesitas el terreno con parcelas (Terreno y Dise\u00f1o experimental). En la web los archivos muy grandes pueden no subir; en tu computadora no hay ese l\u00edmite.",
+                           "You need the field with plots (Field and Experimental design). On the web very large files may fail to upload; on your computer there is no such limit."))),
+        card(tr(" Nube de puntos y 3D", " Point cloud and 3D"), "cube",
+             tags$small(class = "text-muted",
+                        tr("La carga de la nube de puntos (.laz) y la vista 3D llegar\u00e1n en una siguiente versi\u00f3n. Lo mismo el ortomosaico como fondo de la l\u00e1mina.",
+                           "Point cloud (.laz) upload and the 3D view will come in a later version, together with the orthomosaic as the layout background.")))
+      ),
+      column(
+        width = 9,
+        card(tr(" Altura del dosel por parcela", " Canopy height by plot"), "ruler-vertical",
+             tags$p(class = "text-muted",
+                    tr("Altura del dosel (CHM = DSM \u2212 DTM): la altura de las plantas sobre el suelo, resumida en cada parcela. La columna de altura se une al libro de campo para el ANOVA.",
+                       "Canopy height (CHM = DSM \u2212 DTM): plant height above the ground, summarized per plot. The height column joins the field book for the ANOVA.")),
+             uiOutput("dron_resumen"),
+             div(class = "saywa-preview-bar",
+                 downloadButton("dl_dron_png", "PNG 600 dpi", class = "btn-sm btn-outline-primary"),
+                 downloadButton("dl_dron_xlsx", tr("Altura por parcela (Excel)", "Height by plot (Excel)"),
+                                class = "btn-sm btn-outline-primary")),
+             div(class = "saywa-sheet-img", imageOutput("dron_plot", height = "auto"))),
+        card(tr(" Tabla por parcela", " Table by plot"), "table",
+             DT::DTOutput("dron_tabla"))
+      )
+    )
+  ),
+
+  # -------------------------------------------------------------------------
   # Navbar: idioma y enlaces (como tarpuy y yupana)
   # -------------------------------------------------------------------------
 

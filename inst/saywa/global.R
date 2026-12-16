@@ -7,6 +7,10 @@
 
 library(shiny)
 
+# drone DSM/DTM GeoTIFFs are large; lift Shiny's 5 MB upload cap (local use).
+# On shinyapps.io the platform still imposes its own limit.
+options(shiny.maxRequestSize = 1024 * 1024^2)
+
 # text in two languages: both are sent, the ES/EN selector shows one ---------
 
 tr <- function(es, en) {

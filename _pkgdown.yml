@@ -48,10 +48,6 @@ reference:
       - saywa_koppen
       - saywa_clima
       - saywa_clima_plot
-  - title: "Laboratorio, invernadero y vivero"
-    contents:
-      - saywa_lab
-      - saywa_lab_plot
   - title: "Dron"
     contents:
       - starts_with("saywa_dron")

@@ -1972,4 +1972,83 @@ function(input, output, session) {
                             if(!is.na(p$creado)) paste0(" (guardado el ", p$creado, ")") else "", "."),
                      type = "message", duration = 6)
   })
+
+  # -------------------------------------------------------------------------
+  # Dron: altura del dosel por parcela desde DSM + DTM (CHM = DSM - DTM)
+  # -------------------------------------------------------------------------
+
+  dron_res <- eventReactive(input$dron_go, {
+    g <- tryCatch(georef(), error = function(e) NULL)
+    if(is.null(g) || !nrow(g) || !"plots" %in% names(g)) {
+      showNotification(paste("Primero define el terreno con parcelas: ubica el campo en Terreno y",
+                             "crea o sube el dise\u00f1o en Dise\u00f1o experimental."),
+                       type = "warning", duration = 9)
+      return(NULL)
+    }
+    if(is.null(input$dron_dsm) || is.null(input$dron_dtm)) {
+      showNotification("Sube el DSM y el DTM en GeoTIFF (.tif).", type = "warning", duration = 8)
+      return(NULL)
+    }
+    res <- if(is.numeric(input$dron_res) && input$dron_res > 0) input$dron_res else 0.10
+    withProgress(message = "Calculando la altura del dosel...", value = 0.5, {
+      tryCatch(
+        saywa::saywa_dron(g, dsm = input$dron_dsm$datapath, dtm = input$dron_dtm$datapath, res = res),
+        error = function(e) {
+          showNotification(paste("No se pudo calcular:", conditionMessage(e)),
+                           type = "error", duration = 12)
+          NULL
+        })
+    })
+  })
+
+  # tabla: metricas por parcela, unidas al libro de campo cuando existe
+  dron_tab <- reactive({
+    d <- dron_res(); req(d)
+    m <- saywa::saywa_dron_metrics(d)
+    fb <- tryCatch(as.data.frame(fieldbook()), error = function(e) NULL)
+    if(!is.null(fb) && "plots" %in% names(fb)) {
+      fb$plots <- as.character(fb$plots); m$plots <- as.character(m$plots)
+      extra <- setdiff(names(fb), names(m))
+      m <- merge(fb[, c("plots", extra), drop = FALSE], m, by = "plots", all.y = TRUE)
+    }
+    m
+  })
+
+  output$dron_resumen <- renderUI({
+    m <- dron_tab(); req(m)
+    ok <- stats::na.omit(m$altura_media)
+    tags$p(class = "mt-1",
+           sprintf("%d parcelas \u00b7 altura media %.2f m \u00b7 m\u00e1xima %.2f m \u00b7 cobertura media %.0f %%",
+                   nrow(m), mean(ok), max(m$altura_max, na.rm = TRUE), mean(m$cobertura, na.rm = TRUE)))
+  })
+
+  output$dron_plot <- renderImage({
+    d <- dron_res(); req(d)
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, saywa::saywa_dron_plot(d), width = 17, height = 13,
+                    units = "cm", dpi = 130, bg = "white")
+    list(src = f, contentType = "image/png", alt = "dron",
+         style = "width:100%;max-width:720px;height:auto;display:block;margin:0 auto;")
+  }, deleteFile = TRUE)
+
+  output$dron_tabla <- DT::renderDT({
+    m <- dron_tab(); req(m)
+    DT::datatable(m, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE)) |>
+      DT::formatRound(intersect(c("altura_media", "altura_p95", "altura_max", "cobertura"), names(m)), 2)
+  })
+
+  output$dl_dron_png <- downloadHandler(
+    filename = function() "altura_dosel.png",
+    content = function(file) {
+      d <- dron_res(); req(d)
+      ggplot2::ggsave(file, saywa::saywa_dron_plot(d), width = 17, height = 13,
+                      units = "cm", dpi = 600, bg = "white")
+    })
+
+  output$dl_dron_xlsx <- downloadHandler(
+    filename = function() "altura_dosel_por_parcela.xlsx",
+    content = function(file) {
+      m <- dron_tab(); req(m)
+      writexl::write_xlsx(list(altura = m), file)
+    })
 }
