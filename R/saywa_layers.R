@@ -1,16 +1,16 @@
-#' Capas de la lámina para editarla en QGIS o ArcGIS
+#' Capas de la lamina para editarla en QGIS o ArcGIS
 #'
-#' Guarda en un GeoPackage (`.gpkg`) todas las capas que usó [saywa_map()]:
-#' Perú, departamento, provincia, distrito, ríos, vías, parcelas y el punto del
-#' área de estudio. Un solo archivo que QGIS y ArcGIS Pro abren con todas sus
-#' capas, para armar o retocar la lámina con sus propias herramientas.
+#' Guarda en un GeoPackage (`.gpkg`) todas las capas que uso [saywa_map()]:
+#' Peru, departamento, provincia, distrito, rios, vias, parcelas y el punto del
+#' area de estudio. Un solo archivo que QGIS y ArcGIS Pro abren con todas sus
+#' capas, para armar o retocar la lamina con sus propias herramientas.
 #'
 #' Sin `file`, devuelve la lista de capas (`sf`) para usarlas en R. Los paneles
-#' de la lámina también se guardan por separado como `ggplot` en
+#' de la lamina tambien se guardan por separado como `ggplot` en
 #' `attr(mapa, "saywa_panels")` (principal, leyenda, peru, departamento,
-#' provincia, croquis, cajetin), para cambiar uno y volver a armar la lámina.
+#' provincia, croquis, cajetin), para cambiar uno y volver a armar la lamina.
 #'
-#' @param mapa Lámina devuelta por [saywa_map()].
+#' @param mapa Lamina devuelta por [saywa_map()].
 #' @param file Ruta del `.gpkg`. `NULL` devuelve las capas.
 #'
 #' @return La ruta del archivo (invisible) o una lista de objetos `sf`.

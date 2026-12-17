@@ -1,22 +1,22 @@
-#' Guardar la lámina en PNG o PDF, en A3 o A4
+#' Guardar la lamina en PNG o PDF, en A3 o A4
 #'
-#' La lámina de `saywa_map()` está diseñada para A3 apaisado (42 x 29.7 cm).
-#' En A4 se entrega como una reducción de esa misma lámina, igual que una
-#' fotocopia reducida: todo queda en su lugar y el texto sale un 30 % más
-#' pequeño.
+#' La lamina de `saywa_map()` esta disenada para A3 apaisado (42 x 29.7 cm).
+#' En A4 se entrega como una reduccion de esa misma lamina, igual que una
+#' fotocopia reducida: todo queda en su lugar y el texto sale un 30 % mas
+#' pequeno.
 #'
 #' En PDF se prueba primero el dispositivo cairo y, si no carga (en macOS
 #' necesita XQuartz), el dispositivo Quartz del sistema.
 #'
-#' @param plot Lámina devuelta por `saywa_map()`.
-#' En SVG (y en PDF A3) la lámina es vectorial y los textos siguen siendo
+#' @param plot Lamina devuelta por `saywa_map()`.
+#' En SVG (y en PDF A3) la lamina es vectorial y los textos siguen siendo
 #' texto: se abre en Inkscape (gratis), Illustrator, CorelDRAW o PowerPoint
 #' (Insertar > Imagen > "Convertir en forma") para mover recuadros, cambiar
 #' textos, colores o agregar logos.
 #'
-#' @param file Ruta del archivo; la extensión (`.png`, `.pdf` o `.svg`) decide el formato.
+#' @param file Ruta del archivo; la extension (`.png`, `.pdf` o `.svg`) decide el formato.
 #' @param paper `"A3"` o `"A4"`.
-#' @param dpi Resolución del PNG.
+#' @param dpi Resolucion del PNG.
 #'
 #' @return La ruta del archivo, de forma invisible.
 #' @export

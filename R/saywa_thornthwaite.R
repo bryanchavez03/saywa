@@ -1,29 +1,29 @@
 # Thornthwaite climate classification -------------------------------------------
 
-#' Clasificación climática de Thornthwaite
+#' Clasificacion climatica de Thornthwaite
 #'
-#' Clasificación climática de Thornthwaite (1948) en el punto del ensayo, con
-#' las normales mensuales de temperatura y precipitación (por ejemplo las de
+#' Clasificacion climatica de Thornthwaite (1948) en el punto del ensayo, con
+#' las normales mensuales de temperatura y precipitacion (por ejemplo las de
 #' NASA POWER que da [saywa_site()]):
-#' evapotranspiración potencial (EP) de Thornthwaite corregida por la duración
-#' del día, balance hídrico mensual con 100 mm de agua útil en el suelo
-#' (Thornthwaite y Mather, 1955), índices hídrico, de aridez y de humedad, y la
-#' fórmula climática de cuatro letras: tipo de humedad, variación estacional
-#' de la humedad, eficiencia térmica y concentración estival de la eficiencia
-#' térmica.
+#' evapotranspiracion potencial (EP) de Thornthwaite corregida por la duracion
+#' del dia, balance hidrico mensual con 100 mm de agua util en el suelo
+#' (Thornthwaite y Mather, 1955), indices hidrico, de aridez y de humedad, y la
+#' formula climatica de cuatro letras: tipo de humedad, variacion estacional
+#' de la humedad, eficiencia termica y concentracion estival de la eficiencia
+#' termica.
 #'
-#' Es la clasificación original de Thornthwaite (1948). El mapa de
-#' clasificación climática del SENAMHI usa una adaptación propia del método
-#' (otros índices y letras), así que sus códigos no son comparables uno a uno.
+#' Es la clasificacion original de Thornthwaite (1948). El mapa de
+#' clasificacion climatica del SENAMHI usa una adaptacion propia del metodo
+#' (otros indices y letras), asi que sus codigos no son comparables uno a uno.
 #'
 #' @param clima `data.frame` con 12 filas (enero a diciembre) y las columnas
-#'   `tmed` (°C) y `pp` (mm por mes); por ejemplo `saywa_site(...)$clima`.
-#' @param lat Latitud (grados), para la duración del día y las estaciones.
-#' @param agua_util Agua útil del suelo para el balance (mm), por defecto 100.
+#'   `tmed` ( grados C) y `pp` (mm por mes); por ejemplo `saywa_site(...)$clima`.
+#' @param lat Latitud (grados), para la duracion del dia y las estaciones.
+#' @param agua_util Agua util del suelo para el balance (mm), por defecto 100.
 #'
 #' @return Lista con `mensual` (T, P, EP, EP sin corregir, almacenamiento,
-#'   evapotranspiración real, déficit y exceso por mes), `indices` (EP anual,
-#'   déficit, exceso, Ih, Ia, Im, concentración estival), `formula` (por
+#'   evapotranspiracion real, deficit y exceso por mes), `indices` (EP anual,
+#'   deficit, exceso, Ih, Ia, Im, concentracion estival), `formula` (por
 #'   ejemplo "B2 r B'2 a'") y `descripcion`.
 #' @references Thornthwaite, C. W. (1948). An approach toward a rational
 #'   classification of climate. Geographical Review, 38(1), 55-94.
@@ -134,10 +134,10 @@ saywa_thornthwaite <- function(clima, lat, agua_util = 100) {
        fuente = "Thornthwaite (1948); balance h\u00eddrico de Thornthwaite y Mather (1955)")
 }
 
-#' Gráfico del balance hídrico de Thornthwaite
+#' Grafico del balance hidrico de Thornthwaite
 #'
-#' Precipitación, evapotranspiración potencial y real por mes, con el déficit
-#' y el exceso de agua sombreados; la fórmula climática en el subtítulo.
+#' Precipitacion, evapotranspiracion potencial y real por mes, con el deficit
+#' y el exceso de agua sombreados; la formula climatica en el subtitulo.
 #'
 #' @param x Resultado de [saywa_thornthwaite()].
 #' @param font Fuente.

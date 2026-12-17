@@ -324,7 +324,7 @@ saywa_annotate_label <- function(..., border = 0.25) {
   do.call(ggplot2::annotate, c(list("label"), list(...), b))
 }
 
-#' Leer una capa propia para la lámina
+#' Leer una capa propia para la lamina
 #'
 #' Lee una capa vectorial para agregarla a [saywa_map()] con `capas_extra`:
 #' Shapefile (un `.zip` con sus archivos `.shp`, `.shx`, `.dbf` y `.prj`, o el
@@ -441,7 +441,7 @@ saywa_dem_raster <- function(extent) {
 #'
 #' Clases de pendiente en porcentaje usadas en los mapas de pendientes de
 #' estudios de suelos y de ordenamiento territorial, de "plana o casi a nivel"
-#' (0-2 %) a "extremadamente empinada" (más de 75 %).
+#' (0-2 %) a "extremadamente empinada" (mas de 75 %).
 #'
 #' @return `data.frame` con `desde`, `hasta` (%), `clase` y `color`.
 #' @export

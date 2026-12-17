@@ -9,7 +9,7 @@ library(saywa)
 
 use_mirai <- requireNamespace("mirai", quietly = TRUE)
 has_task_button <- utils::packageVersion("bslib") >= "0.7.0"
-sheet_timeout <- getOption("saywa.sheet_timeout", 180)   # seconds
+sheet_timeout <- getOption("saywa.sheet_timeout", 360)   # seconds
 
 if(use_mirai) {
   # one worker is enough on shinyapps.io; if the app was stopped badly in this

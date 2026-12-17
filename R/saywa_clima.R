@@ -1,22 +1,22 @@
-#' Clima del ensayo: tiempo actual, pronóstico y campaña (Open-Meteo)
+#' Clima del ensayo: tiempo actual, pronostico y campana (Open-Meteo)
 #'
-#' Consulta Open-Meteo (gratis, sin clave) en la ubicación del ensayo:
-#' el tiempo de ahora, el pronóstico de los próximos días y el clima diario
-#' de toda la campaña (de la siembra a la cosecha, o hasta hoy), con los
-#' grados-día acumulados.
+#' Consulta Open-Meteo (gratis, sin clave) en la ubicacion del ensayo:
+#' el tiempo de ahora, el pronostico de los proximos dias y el clima diario
+#' de toda la campana (de la siembra a la cosecha, o hasta hoy), con los
+#' grados-dia acumulados.
 #'
-#' Los datos vienen de modelos meteorológicos (pronóstico de 1 a 11 km y
-#' reanálisis ERA5 para el histórico), no de una estación. El histórico
-#' llega con unos 5 días de retraso; los últimos días se completan con el
-#' modelo de pronóstico.
+#' Los datos vienen de modelos meteorologicos (pronostico de 1 a 11 km y
+#' reanalisis ERA5 para el historico), no de una estacion. El historico
+#' llega con unos 5 dias de retraso; los ultimos dias se completan con el
+#' modelo de pronostico.
 #'
 #' @param lat,lon Coordenadas del ensayo (grados decimales).
 #' @param siembra Fecha de siembra (`Date` o texto "AAAA-MM-DD"). `NULL`
-#'   para consultar solo el tiempo actual y el pronóstico.
+#'   para consultar solo el tiempo actual y el pronostico.
 #' @param cosecha Fecha de cosecha. `NULL` o futura: hasta hoy.
-#' @param tbase Temperatura base del cultivo para los grados-día, en °C
-#'   (10 para arroz y maíz, 5 para papa y trigo).
-#' @param dias Días de pronóstico (1 a 16).
+#' @param tbase Temperatura base del cultivo para los grados-dia, en  grados C
+#'   (10 para arroz y maiz, 5 para papa y trigo).
+#' @param dias Dias de pronostico (1 a 16).
 #'
 #' @return Una lista de clase `saywa_clima` con `actual` (una fila),
 #'   `pronostico` y `campania` (tablas diarias), y `lugar`.
@@ -140,22 +140,22 @@ print.saywa_clima <- function(x, ...) {
   invisible(x)
 }
 
-#' Gráfico del clima de la campaña (figura para tesis)
+#' Grafico del clima de la campana (figura para tesis)
 #'
-#' Figura de varios paneles con el formato de un artículo científico,
-#' pensada para el ancho de una página A4 (16 cm):
+#' Figura de varios paneles con el formato de un articulo cientifico,
+#' pensada para el ancho de una pagina A4 (16 cm):
 #' (a) temperatura diaria (rango, media y temperatura base),
-#' (b) precipitación y evapotranspiración de referencia (ET0) diarias,
-#' (c) balance hídrico acumulado (lluvia frente a ET0; el área naranja es el
-#' déficit que tuvo que cubrir el riego) y
-#' (d) grados-día acumulados. El eje X marca la fecha y los días después de
+#' (b) precipitacion y evapotranspiracion de referencia (ET0) diarias,
+#' (c) balance hidrico acumulado (lluvia frente a ET0; el area naranja es el
+#' deficit que tuvo que cubrir el riego) y
+#' (d) grados-dia acumulados. El eje X marca la fecha y los dias despues de
 #' la siembra (dds).
 #'
-#' @param x Objeto de [saywa_clima()] con campaña (`siembra` indicada).
+#' @param x Objeto de [saywa_clima()] con campana (`siembra` indicada).
 #' @param font Fuente.
-#' @param resumen Lógico. Línea con el resumen de la campaña arriba de la
-#'   figura (`TRUE`). Usa `FALSE` si el título va en el texto de la tesis.
-#' @return Un objeto ggplot (cowplot). Guárdalo a 16 x 20 cm, por ejemplo
+#' @param resumen Logico. Linea con el resumen de la campana arriba de la
+#'   figura (`TRUE`). Usa `FALSE` si el titulo va en el texto de la tesis.
+#' @return Un objeto ggplot (cowplot). Guardalo a 16 x 20 cm, por ejemplo
 #'   `ggplot2::ggsave("clima.png", p, width = 16, height = 20, units = "cm", dpi = 600)`.
 #' @export
 saywa_clima_plot <- function(x, font = "sans", resumen = TRUE) {
@@ -404,13 +404,13 @@ saywa_merge_extra <- function(d, extra) {
   d
 }
 
-#' Gráfico de humedad, radiación, viento y presión de la campaña
+#' Grafico de humedad, radiacion, viento y presion de la campana
 #'
 #' Cuatro paneles diarios con los datos de Open-Meteo (ERA5 para el pasado y
-#' el modelo para los últimos días): humedad relativa media, radiación solar,
-#' viento máximo y presión a nivel del mar.
+#' el modelo para los ultimos dias): humedad relativa media, radiacion solar,
+#' viento maximo y presion a nivel del mar.
 #'
-#' @param x Objeto de [saywa_clima()] con campaña.
+#' @param x Objeto de [saywa_clima()] con campana.
 #' @param font Fuente.
 #' @return Un objeto ggplot.
 #' @export

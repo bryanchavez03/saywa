@@ -1,25 +1,25 @@
-#' Índices espectrales disponibles
+#' Indices espectrales disponibles
 #'
-#' Índices que saywa calcula con imágenes reales: los de Sentinel-2 (10 a
-#' 20 m, la escena más reciente con pocas nubes, servicio Sentinel-2 Views de
-#' Esri) y el VHI de sequía de NOAA (4 km, semanal). Cada uno trae su fórmula,
-#' sus clases de interpretación y su fuente, para citarlos en la tesis.
+#' Indices que saywa calcula con imagenes reales: los de Sentinel-2 (10 a
+#' 20 m, la escena mas reciente con pocas nubes, servicio Sentinel-2 Views de
+#' Esri) y el VHI de sequia de NOAA (4 km, semanal). Cada uno trae su formula,
+#' sus clases de interpretacion y su fuente, para citarlos en la tesis.
 #'
-#' * `ndvi`: vigor de la vegetación, (B8 - B4) / (B8 + B4).
-#' * `ndre`: clorofila y nitrógeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
+#' * `ndvi`: vigor de la vegetacion, (B8 - B4) / (B8 + B4).
+#' * `ndre`: clorofila y nitrogeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
 #'   se satura menos que el NDVI en cultivos densos.
-#' * `ndmi`: humedad de la vegetación (estrés hídrico), (B8 - B11) / (B8 + B11).
+#' * `ndmi`: humedad de la vegetacion (estres hidrico), (B8 - B11) / (B8 + B11).
 #' * `ndwi`: agua y encharcamiento (McFeeters), (B3 - B8) / (B3 + B8).
-#' * `evi`: vegetación mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
+#' * `evi`: vegetacion mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
 #'   no se satura en cultivos densos (palma, cacao, bosque).
-#' * `savi`: vegetación ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
-#'   para cultivos jóvenes o con poca cobertura, donde el suelo se ve.
+#' * `savi`: vegetacion ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
+#'   para cultivos jovenes o con poca cobertura, donde el suelo se ve.
 #' * `gndvi`: NDVI verde (Gitelson et al. 1996), (B8 - B3) / (B8 + B3); sigue la
-#'   clorofila y el nitrógeno del cultivo.
-#' * `vhi`: índice de salud de la vegetación (Kogan), combina la condición
-#'   del NDVI y de la temperatura frente a su historia: menos de 40 es sequía.
+#'   clorofila y el nitrogeno del cultivo.
+#' * `vhi`: indice de salud de la vegetacion (Kogan), combina la condicion
+#'   del NDVI y de la temperatura frente a su historia: menos de 40 es sequia.
 #'
-#' @return Lista con un elemento por índice.
+#' @return Lista con un elemento por indice.
 #' @export
 saywa_indices <- function() {
   # BandArithmetic counts the 13 bands of the service by position:

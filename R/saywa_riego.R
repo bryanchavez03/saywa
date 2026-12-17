@@ -2,7 +2,7 @@
 #'
 #' Valores de Kc inicial, de mediados de temporada y final del Cuadro 12 de
 #' FAO-56 (Allen et al., 1998) para algunos cultivos. Son valores para un clima
-#' subhúmedo (humedad relativa mínima de 45 % y viento de 2 m/s); FAO-56
+#' subhumedo (humedad relativa minima de 45 % y viento de 2 m/s); FAO-56
 #' recomienda ajustarlos al clima local. Para otros cultivos usa
 #' `cultivo = "Personalizado"` en la app o escribe tus propios Kc.
 #'
@@ -33,7 +33,7 @@ saywa_kc_fao <- function() {
 #'
 #' Humedad a capacidad de campo y en el punto de marchitez permanente por
 #' clase textural, del Cuadro 19 de FAO-56. FAO-56 da un rango para cada
-#' clase; aquí se usa el punto medio. Si tienes análisis de suelo, usa tus
+#' clase; aqui se usa el punto medio. Si tienes analisis de suelo, usa tus
 #' propios valores.
 #'
 #' @return `data.frame` con `textura`, `cc` (capacidad de campo) y `pmp`
@@ -69,41 +69,41 @@ saywa_kc_curve <- function(dds, kc, etapas = NULL) {
   out
 }
 
-#' Planificación del riego con FAO-56
+#' Planificacion del riego con FAO-56
 #'
-#' Calcula la evapotranspiración del cultivo (ETc = Kc x ETo) y un balance
-#' hídrico diario de la zona de raíces (FAO-56, ecuación 85) para saber cuándo
-#' y cuánto regar: el riego se aplica cuando el agotamiento supera el agua
-#' fácilmente aprovechable (AFA = p x ADT) y repone el suelo hasta capacidad de
-#' campo. La lluvia efectiva es la que queda en la zona de raíces (la que
-#' excede la capacidad de campo se pierde por percolación); no se considera
-#' escorrentía ni ascenso capilar.
+#' Calcula la evapotranspiracion del cultivo (ETc = Kc x ETo) y un balance
+#' hidrico diario de la zona de raices (FAO-56, ecuacion 85) para saber cuando
+#' y cuanto regar: el riego se aplica cuando el agotamiento supera el agua
+#' facilmente aprovechable (AFA = p x ADT) y repone el suelo hasta capacidad de
+#' campo. La lluvia efectiva es la que queda en la zona de raices (la que
+#' excede la capacidad de campo se pierde por percolacion); no se considera
+#' escorrentia ni ascenso capilar.
 #'
-#' No inventa datos: los días sin ETo se omiten con un aviso, y el volumen o la
-#' duración solo se calculan si das el área y el caudal del sistema.
+#' No inventa datos: los dias sin ETo se omiten con un aviso, y el volumen o la
+#' duracion solo se calculan si das el area y el caudal del sistema.
 #'
 #' @param clima `data.frame` diario con `fecha`, `et0` (mm) y `lluvia` (mm),
-#'   y opcionalmente `fuente`. Por ejemplo, la campaña y el pronóstico de
+#'   y opcionalmente `fuente`. Por ejemplo, la campana y el pronostico de
 #'   [saywa_clima()].
-#' @param siembra Fecha de siembra (para los días después de la siembra).
+#' @param siembra Fecha de siembra (para los dias despues de la siembra).
 #' @param kc Un Kc (etapa actual) o tres valores `c(inicial, medio, final)`.
-#' @param etapas Con tres Kc: duración en días de las etapas inicial, de
+#' @param etapas Con tres Kc: duracion en dias de las etapas inicial, de
 #'   desarrollo, de mediados de temporada y final (FAO-56, Cuadro 11). Sin
-#'   etapas se usa el primer Kc todos los días.
-#' @param cc,pmp Humedad volumétrica a capacidad de campo y en el punto de
+#'   etapas se usa el primer Kc todos los dias.
+#' @param cc,pmp Humedad volumetrica a capacidad de campo y en el punto de
 #'   marchitez (m3/m3). Ver [saywa_suelos_fao()].
-#' @param zr Profundidad de raíces (m).
-#' @param p Fracción de agotamiento sin estrés (FAO-56, Cuadro 22; 0.5 es un
-#'   valor común para muchos cultivos).
-#' @param eficiencia Eficiencia de aplicación del sistema de riego (0 a 1).
-#' @param area_ha Área regada (ha). Opcional: para el volumen en m3.
-#' @param caudal_m3h Caudal del sistema (m3/h). Opcional: para la duración.
-#' @param agotamiento_inicial Agotamiento al inicio, en fracción del ADT
+#' @param zr Profundidad de raices (m).
+#' @param p Fraccion de agotamiento sin estres (FAO-56, Cuadro 22; 0.5 es un
+#'   valor comun para muchos cultivos).
+#' @param eficiencia Eficiencia de aplicacion del sistema de riego (0 a 1).
+#' @param area_ha Area regada (ha). Opcional: para el volumen en m3.
+#' @param caudal_m3h Caudal del sistema (m3/h). Opcional: para la duracion.
+#' @param agotamiento_inicial Agotamiento al inicio, en fraccion del ADT
 #'   (0 = suelo a capacidad de campo).
 #'
-#' @return Objeto `saywa_riego`: lista con `diario` (balance día por día),
+#' @return Objeto `saywa_riego`: lista con `diario` (balance dia por dia),
 #'   `calendario` (riegos), `resumen` y `parametros`.
-#' @references Allen et al. (1998), FAO-56, capítulo 8.
+#' @references Allen et al. (1998), FAO-56, capitulo 8.
 #' @export
 #'
 #' @examples
@@ -195,11 +195,11 @@ saywa_riego <- function(clima, siembra, kc, etapas = NULL, cc, pmp, zr, p = 0.5,
             class = "saywa_riego")
 }
 
-#' Gráfico del balance hídrico y del riego
+#' Grafico del balance hidrico y del riego
 #'
 #' Dos paneles: (a) ETc y lluvia diarias con los riegos y (b) agotamiento de
-#' la zona de raíces frente al agua fácilmente aprovechable (AFA) y total
-#' (ADT). Los días de pronóstico van sombreados.
+#' la zona de raices frente al agua facilmente aprovechable (AFA) y total
+#' (ADT). Los dias de pronostico van sombreados.
 #'
 #' @param x Objeto de [saywa_riego()].
 #' @param font Fuente.
@@ -258,16 +258,16 @@ saywa_riego_plot <- function(x, font = "sans") {
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
 }
 
-#' Clima esperado de los días que faltan del ciclo
+#' Clima esperado de los dias que faltan del ciclo
 #'
-#' Promedio de ETo y lluvia diarias de los últimos años (reanálisis ERA5 de
-#' Open-Meteo) para cada día del calendario, para completar el plan de riego
-#' hasta la cosecha cuando ya no hay pronóstico. Es lo esperado, no un
-#' pronóstico: el día de riego real se ajusta con el clima que ocurra.
+#' Promedio de ETo y lluvia diarias de los ultimos anos (reanalisis ERA5 de
+#' Open-Meteo) para cada dia del calendario, para completar el plan de riego
+#' hasta la cosecha cuando ya no hay pronostico. Es lo esperado, no un
+#' pronostico: el dia de riego real se ajusta con el clima que ocurra.
 #'
 #' @param lat,lon Coordenadas.
 #' @param desde,hasta Fechas que faltan del ciclo.
-#' @param anios Número de años completos anteriores a promediar (10).
+#' @param anios Numero de anos completos anteriores a promediar (10).
 #'
 #' @return `data.frame` con `fecha`, `et0`, `lluvia` y `fuente`; atributo
 #'   `anios` con el periodo usado.

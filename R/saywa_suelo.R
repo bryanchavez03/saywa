@@ -18,11 +18,11 @@ saywa_suelo_props <- function() {
 
 #' Suelo del lugar (SoilGrids)
 #'
-#' Propiedades del suelo en un punto según SoilGrids 2.0 (ISRIC, 250 m):
-#' arena, limo, arcilla, pH, carbono orgánico, CIC, densidad aparente y agua a
+#' Propiedades del suelo en un punto segun SoilGrids 2.0 (ISRIC, 250 m):
+#' arena, limo, arcilla, pH, carbono organico, CIC, densidad aparente y agua a
 #' capacidad de campo (33 kPa) y punto de marchitez (1500 kPa), por
-#' profundidad. Son estimaciones de un modelo global, no un análisis del
-#' campo: para decisiones usa el análisis de laboratorio.
+#' profundidad. Son estimaciones de un modelo global, no un analisis del
+#' campo: para decisiones usa el analisis de laboratorio.
 #'
 #' @param lat,lon Coordenadas del punto (grados decimales).
 #' @param profundidades Profundidades de SoilGrids, por defecto las cuatro
@@ -169,12 +169,12 @@ saywa_suelo_pixel <- function(f, x, y, ancho) {
   c(m[idx[b, 1], idx[b, 2]], round(dd[b]))
 }
 
-#' Resumen del suelo en la zona de raíces
+#' Resumen del suelo en la zona de raices
 #'
 #' Promedio de las capas de [saywa_suelo()] hasta una profundidad, pesado por
 #' el espesor de cada capa, con la clase textural USDA y el agua del suelo.
 #' Si SoilGrids no da el agua a 33 y 1500 kPa, se estima con Saxton y Rawls
-#' (2006) a partir de arena, arcilla y materia orgánica.
+#' (2006) a partir de arena, arcilla y materia organica.
 #'
 #' @param x Resultado de [saywa_suelo()].
 #' @param hasta Profundidad en cm (por defecto 30).
@@ -205,12 +205,12 @@ saywa_suelo_resumen <- function(x, hasta = 30) {
 
 #' Clase textural USDA
 #'
-#' Clase textural del triángulo del USDA (Soil Survey Manual, 2017) a partir
+#' Clase textural del triangulo del USDA (Soil Survey Manual, 2017) a partir
 #' de los porcentajes de arena, limo y arcilla.
 #'
 #' @param arena,limo,arcilla Porcentajes (se normalizan para sumar 100).
 #'
-#' @return Nombre de la clase en español.
+#' @return Nombre de la clase en espanol.
 #' @export
 #' @examples
 #' saywa_textura(40, 40, 20)   # Franco
@@ -238,10 +238,10 @@ saywa_textura <- function(arena, limo, arcilla) {
 #' Contenido de agua a capacidad de campo (33 kPa) y punto de marchitez
 #' permanente (1500 kPa) estimados con las ecuaciones de Saxton y Rawls (2006,
 #' Soil Sci. Soc. Am. J. 70:1569-1578) a partir de la textura y la materia
-#' orgánica.
+#' organica.
 #'
 #' @param arena,arcilla Porcentajes.
-#' @param mo Materia orgánica (%). Si falta se usa 2,5 %, como sugieren los
+#' @param mo Materia organica (%). Si falta se usa 2,5 %, como sugieren los
 #'   autores, y se avisa.
 #'
 #' @return Lista con `cc`, `pmp` (m3/m3) y `adt_mm_m` (mm por m).
@@ -263,14 +263,14 @@ saywa_agua_suelo <- function(arena, arcilla, mo = NA) {
   list(cc = cc, pmp = pmp, adt_mm_m = (cc - pmp) * 1000)
 }
 
-#' Tabla de interpretación del laboratorio LABISAG - UNTRM
+#' Tabla de interpretacion del laboratorio LABISAG - UNTRM
 #'
-#' Rangos de la "Tabla de interpretación" del Laboratorio de Investigación de
-#' Suelos y Aguas (LABISAG) de la Universidad Nacional Toribio Rodríguez de
+#' Rangos de la "Tabla de interpretacion" del Laboratorio de Investigacion de
+#' Suelos y Aguas (LABISAG) de la Universidad Nacional Toribio Rodriguez de
 #' Mendoza de Amazonas, tal como vienen en sus informes de ensayo (formato
-#' CCFT-036-II, versión 02, 04/2024). Cada fila: parámetro, cortes y clases.
+#' CCFT-036-II, version 02, 04/2024). Cada fila: parametro, cortes y clases.
 #'
-#' @return Lista con un elemento por parámetro: `cortes`, `clases` y `unidad`.
+#' @return Lista con un elemento por parametro: `cortes`, `clases` y `unidad`.
 #' @export
 saywa_tabla_labisag <- function() {
   list(
@@ -314,31 +314,31 @@ saywa_rango <- function(v, t) {
   t$clases[k + 1]
 }
 
-#' Interpretación del análisis de suelo
+#' Interpretacion del analisis de suelo
 #'
-#' Lee los resultados de un análisis de laboratorio (con los campos de los
-#' informes de los laboratorios del Perú) y los interpreta solo con tablas
-#' publicadas: con `tabla = "usda"`, la clase textural y la reacción del suelo
+#' Lee los resultados de un analisis de laboratorio (con los campos de los
+#' informes de los laboratorios del Peru) y los interpreta solo con tablas
+#' publicadas: con `tabla = "usda"`, la clase textural y la reaccion del suelo
 #' por pH y la salinidad (USDA, Soil Survey Manual, 2017); con `tabla =
-#' "labisag"`, la tabla de interpretación del laboratorio LABISAG - UNTRM para
-#' todos sus parámetros ([saywa_tabla_labisag()]). Calcula lo que calcula el
+#' "labisag"`, la tabla de interpretacion del laboratorio LABISAG - UNTRM para
+#' todos sus parametros ([saywa_tabla_labisag()]). Calcula lo que calcula el
 #' laboratorio: CIC efectiva (suma de cationes), porcentaje de bases, de acidez
-#' cambiable, de saturación de aluminio y de saturación de bases, materia
-#' orgánica desde el carbono orgánico (x 1,724) y K desde K2O (x 0,830).
+#' cambiable, de saturacion de aluminio y de saturacion de bases, materia
+#' organica desde el carbono organico (x 1,724) y K desde K2O (x 0,830).
 #'
 #' @param arena,limo,arcilla Porcentajes (opcionales).
 #' @param ph pH.
-#' @param ce Conductividad eléctrica, en `ce_unidad`.
+#' @param ce Conductividad electrica, en `ce_unidad`.
 #' @param ce_unidad `"dS/m"` (por defecto) o `"mS/m"`.
-#' @param mo Materia orgánica (%). Si falta y hay `c_org`, MO = C x 1,724.
-#' @param c_org Carbono orgánico (%).
-#' @param n Nitrógeno total, en `n_unidad`.
+#' @param mo Materia organica (%). Si falta y hay `c_org`, MO = C x 1,724.
+#' @param c_org Carbono organico (%).
+#' @param n Nitrogeno total, en `n_unidad`.
 #' @param n_unidad `"%"` (por defecto) o `"mg/g"` (1 mg/g = 0,1 %).
-#' @param p Fósforo disponible (ppm).
+#' @param p Fosforo disponible (ppm).
 #' @param k2o Potasio disponible como K2O (ppm).
 #' @param k Potasio disponible como K (ppm). Si solo se da `k2o`, K = K2O x 0,830.
 #' @param ca,mg,k_cam,na,al,h Cationes cambiables (meq/100 g = cmol(c)/kg).
-#' @param al_h Al + H juntos, si el informe los da así.
+#' @param al_h Al + H juntos, si el informe los da asi.
 #' @param cice CIC efectiva (meq/100 g). Si falta y hay cationes, es su suma.
 #' @param cic CIC (meq/100 g), por ejemplo con acetato de amonio.
 #' @param da Densidad aparente (g/cm3), opcional.
@@ -468,21 +468,21 @@ saywa_analisis <- function(arena = NA, limo = NA, arcilla = NA, ph = NA, ce = NA
   out
 }
 
-#' Análisis de varias muestras de suelo
+#' Analisis de varias muestras de suelo
 #'
 #' Interpreta varias muestras a la vez (una por fila, como en los informes con
 #' varias zonas o parcelas) con [saywa_analisis()] y las junta en una tabla:
-#' una fila por muestra, con el valor y la clase de cada parámetro.
+#' una fila por muestra, con el valor y la clase de cada parametro.
 #'
-#' @param x `data.frame` (por ejemplo leído de Excel) con una fila por muestra.
-#'   Columnas reconocidas (mayúsculas, tildes y espacios dan igual): `muestra`,
+#' @param x `data.frame` (por ejemplo leido de Excel) con una fila por muestra.
+#'   Columnas reconocidas (mayusculas, tildes y espacios dan igual): `muestra`,
 #'   `arena`, `limo`, `arcilla`, `ph`, `ce`, `mo`, `c_org`, `n`, `p`, `k2o`, `k`,
 #'   `ca`, `mg`, `k_cam`, `na`, `al`, `h`, `al_h`, `cic`, `cice`, `da`. Ver
 #'   [saywa_plantilla_suelo()].
 #' @param ... Opciones de [saywa_analisis()]: `tabla`, `ce_unidad`, `n_unidad`.
 #'
 #' @return Lista con `valores` (una fila por muestra) y `clases` (la clase de
-#'   cada parámetro interpretado).
+#'   cada parametro interpretado).
 #' @export
 #' @examples
 #' x <- data.frame(muestra = c("Z2", "Z3"), ph = c(4.07, 4.04), ce = c(0.12, 0.07),
@@ -532,10 +532,10 @@ saywa_analisis_lote <- function(x, ...) {
   list(valores = valores, clases = clases[, keep, drop = FALSE])
 }
 
-#' Plantilla de Excel para el análisis de suelo
+#' Plantilla de Excel para el analisis de suelo
 #'
 #' Columnas que entiende [saywa_analisis_lote()], con las unidades en la
-#' segunda fila de la hoja "unidades". Llénala con una muestra por fila.
+#' segunda fila de la hoja "unidades". Llenala con una muestra por fila.
 #'
 #' @param archivo Ruta del .xlsx (necesita `writexl`).
 #' @return La ruta, invisible.

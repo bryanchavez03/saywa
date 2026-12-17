@@ -83,19 +83,19 @@ saywa_geoboundaries <- function(iso3, level) {
   })
 }
 
-#' Límites administrativos de cualquier país
+#' Limites administrativos de cualquier pais
 #'
-#' Límites administrativos con las mismas columnas que los del INEI
-#' (`departamento`, `provincia`, `distrito`), para hacer la lámina de
-#' ubicación fuera del Perú. Se descargan de geoBoundaries (gbOpen, licencia
-#' CC BY 4.0): primer, segundo y, si el país lo tiene, tercer nivel
-#' administrativo. Si el país tiene solo dos niveles, el segundo se usa como
+#' Limites administrativos con las mismas columnas que los del INEI
+#' (`departamento`, `provincia`, `distrito`), para hacer la lamina de
+#' ubicacion fuera del Peru. Se descargan de geoBoundaries (gbOpen, licencia
+#' CC BY 4.0): primer, segundo y, si el pais lo tiene, tercer nivel
+#' administrativo. Si el pais tiene solo dos niveles, el segundo se usa como
 #' `provincia` y como `distrito`.
 #'
-#' @param iso3 Código ISO 3166-1 alfa-3 del país (por ejemplo `"ESP"`).
-#'   Con `lon` y `lat`, se busca el país del punto.
-#' @param lon,lat Coordenadas de un punto del país (opcional).
-#' @param nivel3 Lógico. Descargar el tercer nivel (más detalle, más lento).
+#' @param iso3 Codigo ISO 3166-1 alfa-3 del pais (por ejemplo `"ESP"`).
+#'   Con `lon` y `lat`, se busca el pais del punto.
+#' @param lon,lat Coordenadas de un punto del pais (opcional).
+#' @param nivel3 Logico. Descargar el tercer nivel (mas detalle, mas lento).
 #'
 #' @return Objeto `sf` con `departamento`, `provincia`, `distrito`, y los
 #'   atributos `pais`, `iso3`, `niveles` y `fuente`; `NULL` si no se pudo
@@ -166,16 +166,16 @@ saywa_limites <- function(iso3 = NULL, lon = NULL, lat = NULL, nivel3 = TRUE) {
 
 #' Terreno desde puntos o un archivo
 #'
-#' Arma el polígono del terreno a partir de las esquinas tomadas en el campo
+#' Arma el poligono del terreno a partir de las esquinas tomadas en el campo
 #' (por ejemplo con el GPS del celular o copiadas de Google Maps) o de un
 #' archivo KML, GPX, GeoJSON, GeoPackage o Shapefile en .zip. Con puntos, se
-#' unen en el orden dado; si así los lados se cruzan (puntos tomados en
+#' unen en el orden dado; si asi los lados se cruzan (puntos tomados en
 #' desorden), se ordenan alrededor del centro.
 #'
-#' @param x Texto con una esquina por línea (`"lat, lon"`, como copia Google
+#' @param x Texto con una esquina por linea (`"lat, lon"`, como copia Google
 #'   Maps), `data.frame` con `lat` y `lon`, o ruta de un archivo.
 #'
-#' @return `sfc` con un polígono en WGS 84; atributo `ordenado` (`TRUE` si los
+#' @return `sfc` con un poligono en WGS 84; atributo `ordenado` (`TRUE` si los
 #'   puntos se reordenaron) y `origen`.
 #' @export
 #' @examples

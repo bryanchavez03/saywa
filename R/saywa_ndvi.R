@@ -124,8 +124,8 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
 #'
 #' @param x Object returned by [saywa_ndvi()].
 #' @param title,project,author,advisor,institution Character scalars. Texts of
-#'   the sheet (optional). `title = NULL` uses "Índice de vegetación (NDVI) del
-#'   área de estudio".
+#'   the sheet (optional). `title = NULL` uses "Indice de vegetacion (NDVI) del
+#'   area de estudio".
 #' @param suave Logical. As ArcGIS draws a classified index (default =
 #'   `TRUE`): the Sentinel-2 pixels are resampled bilinearly to a finer grid
 #'   (1/4 of the pixel) and classed afterwards, so the borders of each class

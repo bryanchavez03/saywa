@@ -270,11 +270,8 @@ navbarPage(
              radioButtons("base_map", tr("Fondo", "Basemap"), inline = TRUE,
                           choiceNames = list(tr("Sat\u00e9lite", "Satellite"),
                                              tr("Topogr\u00e1fico", "Topographic"),
-                                             tr("NDVI", "NDVI"),
-                                             tr("Agricultura", "Agriculture"),
-                                             tr("Infrarrojo", "Infrared")),
-                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI",
-                                           "Sentinel2.Agri", "Sentinel2.CIR"))),
+                                             tr("NDVI", "NDVI")),
+                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI"))),
         # the field from corners taken on the ground or from a file
         card(tr(" Mi terreno", " My field"), "draw-polygon",
              tags$p(class = "text-muted",

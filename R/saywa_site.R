@@ -3,15 +3,15 @@
 #' Consulta dos servicios abiertos, sin clave: la altitud en el punto con
 #' el modelo Copernicus DEM de Open-Meteo (si no responde, los AWS Terrain
 #' Tiles del paquete \pkg{elevatr}) y el clima mensual promedio
-#' con NASA POWER (paquete \pkg{nasapower}). Sirve para describir el área de
+#' con NASA POWER (paquete \pkg{nasapower}). Sirve para describir el area de
 #' estudio en la tesis.
 #'
 #' @param lon,lat Coordenadas del ensayo en grados decimales (WGS84).
-#' @param z Nivel de zoom del modelo de elevación de respaldo (AWS). 12
-#'   equivale a unos 30 m por píxel en la zona andina.
+#' @param z Nivel de zoom del modelo de elevacion de respaldo (AWS). 12
+#'   equivale a unos 30 m por pixel en la zona andina.
 #'
 #' @return Una lista con `altitud` (m s.n.m.) y `clima`, un data.frame con
-#'   una fila por mes: `mes`, `tmax`, `tmin`, `tmed` (°C) y `pp` (mm/mes).
+#'   una fila por mes: `mes`, `tmax`, `tmin`, `tmed` ( grados C) y `pp` (mm/mes).
 #'   Si un servicio no responde, su parte es `NA` o `NULL` y se emite un aviso.
 #'
 #' @examples
@@ -127,16 +127,16 @@ saywa_power_elevation <- function(res) {
 #' Climograma del sitio (Walter-Lieth)
 #'
 #' Climograma en la escala de Walter y Lieth, la usada en tesis y estudios de
-#' suelos: 10 °C de temperatura equivalen a 20 mm de precipitación
-#' (P = 2T), así que un mes es seco cuando su barra queda por debajo de la
-#' línea de temperatura media; esos meses se pintan en naranja. Sobre
+#' suelos: 10  grados C de temperatura equivalen a 20 mm de precipitacion
+#' (P = 2T), asi que un mes es seco cuando su barra queda por debajo de la
+#' linea de temperatura media; esos meses se pintan en naranja. Sobre
 #' 100 mm la escala de lluvia se comprime (1:10), como en el diagrama
 #' original, para que los meses muy lluviosos de la selva no aplasten el
-#' resto. La banda gris va de la mínima a la máxima media mensual.
+#' resto. La banda gris va de la minima a la maxima media mensual.
 #'
 #' @param clima data.frame devuelto en `saywa_site()$clima`.
-#' @param font Fuente del gráfico.
-#' @param altitud Altitud del ensayo (m s.n.m.), para el subtítulo y el
+#' @param font Fuente del grafico.
+#' @param altitud Altitud del ensayo (m s.n.m.), para el subtitulo y el
 #'   aviso de representatividad. Opcional.
 #'
 #' @return Un objeto ggplot.
@@ -234,14 +234,14 @@ saywa_climate_warning <- function(celda, altitud) {
     abs(celda - altitud) > 400
 }
 
-#' Clasificación climática de Köppen-Geiger
+#' Clasificacion climatica de K\u00f6ppen-Geiger
 #'
 #' Clasifica el clima mensual de `saywa_site()$clima` con los criterios de
-#' Peel, Finlayson y McMahon (2007). Sirve para la descripción del área
+#' Peel, Finlayson y McMahon (2007). Sirve para la descripcion del area
 #' de estudio; el resultado es tan bueno como los datos de entrada.
 #'
-#' @param clima data.frame con `tmed` (°C) y `pp` (mm/mes), de enero a diciembre.
-#' @param lat Latitud, para saber qué meses son verano (por defecto sur).
+#' @param clima data.frame con `tmed` ( grados C) y `pp` (mm/mes), de enero a diciembre.
+#' @param lat Latitud, para saber que meses son verano (por defecto sur).
 #'
 #' @return Lista con `codigo` (por ejemplo `"BWh"`) y `nombre`.
 #' @export
