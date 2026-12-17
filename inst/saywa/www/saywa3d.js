@@ -292,7 +292,14 @@
 
       ready = true;
       apply(pending || d);
-      map.easeTo({ pitch: light ? 45 : 62, bearing: -25, duration: light ? 0 : 2200 });
+      // Tilt to the 3D view only once the tiles are in. Tilting over a relief
+      // whose DEM/imagery has not arrived (slow network, blocking VPN) shows a
+      // "smeared" horizon; staying flat until 'idle' avoids it. If the tiles
+      // never load, the map just stays flat and the user can tilt by hand.
+      var tilt = function () {
+        map.easeTo({ pitch: light ? 45 : 62, bearing: -25, duration: light ? 0 : 2200 });
+      };
+      if (map.areTilesLoaded()) tilt(); else map.once('idle', tilt);
     });
   }
 
