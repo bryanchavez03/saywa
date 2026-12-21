@@ -83,7 +83,7 @@
       encodeURIComponent('{"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[' + id + ']}'));
   }
   function whenLoaded(m, sc) {
-    if (m.isStyleLoaded()) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
+    if (ready && m === map) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
   }
   function applyScene(m, sc) {
     if (!m || m !== map) return;
@@ -196,7 +196,7 @@
                  { id: 'cir', type: 'raster', source: 'cir', minzoom: 9,
                    layout: { visibility: curBase === 'cir' ? 'visible' : 'none' },
                    paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } },
-                 { id: 'ndvi', type: 'raster', source: 'ndvi', minzoom: 10,
+                 { id: 'ndvi', type: 'raster', source: 'ndvi', minzoom: 7,
                    layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
                    paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
                             'raster-fade-duration': 0 } }]
