@@ -1028,6 +1028,53 @@ navbarPage(
   ),
 
   # -------------------------------------------------------------------------
+  # Cartografia: mapa de uso de suelo / cartografia basica desde shapefiles o gdb
+  # -------------------------------------------------------------------------
+  tabPanel(
+    title = tr("Cartograf\u00eda", "Cartography"),
+    value = "Carto",
+    icon = icon("map"),
+    fluidRow(
+      column(
+        width = 3,
+        card(tr(" Capas", " Layers"), "layer-group",
+             tags$p(class = "text-muted",
+                    tr("Sube tus capas en un .zip: un shapefile (el .shp con sus archivos) o una geodatabase (la .gdb comprimida). Se arma un mapa cartogr\u00e1fico de tu zona, para cualquier regi\u00f3n.",
+                       "Upload your layers as a .zip: a shapefile (the .shp with its sidecar files) or a geodatabase (the zipped .gdb). A cartographic map of your area is built, for any region.")),
+             fileInput("carto_zip", tr("Capas (.zip)", "Layers (.zip)"),
+                       accept = ".zip", buttonLabel = tr("Buscar", "Browse"),
+                       placeholder = tr("Ning\u00fan archivo", "No file")),
+             tags$small(class = "text-muted",
+                        tr("En la web sube zonas peque\u00f1as (un predio, un distrito). Para un departamento entero usa SAYWA instalado en R, sin l\u00edmite de tama\u00f1o.",
+                           "On the web upload small areas (a plot, a district). For a whole department use SAYWA installed in R, with no size limit.")),
+             uiOutput("carto_roles")),
+        card(tr(" Cajet\u00edn", " Title block"), "table-list",
+             textInput("carto_titulo", tr("T\u00edtulo", "Title"),
+                       tr("Mapa de cartograf\u00eda b\u00e1sica", "Base cartography map")),
+             textInput("carto_sub", tr("Subt\u00edtulo", "Subtitle"), ""),
+             textInput("carto_inst", tr("Instituci\u00f3n", "Institution"), ""),
+             textInput("carto_escala", tr("Escala", "Scale"), ""),
+             textInput("carto_fuente", tr("Fuente", "Source"),
+                       tr("Geodatabase / shapefile", "Geodatabase / shapefile")),
+             div(style = "margin-top:10px",
+                 actionButton("carto_go", tr("Generar mapa", "Generate map"),
+                              icon = icon("map"), class = "btn btn-primary saywa-cta")))
+      ),
+      column(
+        width = 9,
+        card(tr(" Mapa cartogr\u00e1fico", " Cartographic map"), "map",
+             tags$p(class = "text-muted",
+                    tr("Elige qu\u00e9 capa es el l\u00edmite, las divisiones, el agua, los r\u00edos, las v\u00edas y los poblados; ajusta el cajet\u00edn y genera. Descarga en PNG o PDF.",
+                       "Choose which layer is the boundary, divisions, water, rivers, roads and towns; adjust the title block and generate. Download as PNG or PDF.")),
+             div(class = "saywa-preview-bar",
+                 downloadButton("dl_carto_png", "PNG 300 dpi", class = "btn-sm btn-outline-primary"),
+                 downloadButton("dl_carto_pdf", "PDF", class = "btn-sm btn-outline-primary")),
+             div(class = "saywa-sheet-img", imageOutput("carto_plot", height = "auto")))
+      )
+    )
+  ),
+
+  # -------------------------------------------------------------------------
   # Navbar: idioma y enlaces (como tarpuy y yupana)
   # -------------------------------------------------------------------------
 

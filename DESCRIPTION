@@ -34,6 +34,7 @@ Suggests:
     colourpicker,
     curl,
     DT,
+    ggrepel,
     elevatr,
     geoperu,
     googlesheets4,

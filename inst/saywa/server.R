@@ -2058,4 +2058,101 @@ function(input, output, session) {
       m <- dron_tab(); req(m)
       writexl::write_xlsx(list(altura = m), file)
     })
+
+  # -------------------------------------------------------------------------
+  # Cartografia: mapa de uso de suelo / cartografia basica desde shapefiles o gdb
+  # -------------------------------------------------------------------------
+  carto_src <- reactiveVal(NULL)    # carpeta con las capas descomprimidas
+  carto_capas <- reactiveVal(NULL)  # data.frame de capas disponibles
+
+  observeEvent(input$carto_zip, {
+    req(input$carto_zip)
+    d <- file.path(tempdir(), paste0("carto_", as.integer(stats::runif(1, 1, 1e6))))
+    dir.create(d, showWarnings = FALSE)
+    ok <- tryCatch({ utils::unzip(input$carto_zip$datapath, exdir = d); TRUE },
+                   error = function(e) FALSE)
+    if (!ok) {
+      showNotification("No se pudo descomprimir el .zip.", type = "error", duration = 8)
+      carto_src(NULL); carto_capas(NULL); return()
+    }
+    cap <- tryCatch(saywa::saywa_carto_capas(d), error = function(e) {
+      showNotification(paste("No se encontraron capas:", conditionMessage(e)),
+                       type = "error", duration = 10); NULL })
+    carto_src(if (is.null(cap)) NULL else d)
+    carto_capas(cap)
+  })
+
+  output$carto_roles <- renderUI({
+    cap <- carto_capas(); req(cap)
+    pols <- cap$capa[grepl("Polygon|POLYGON", cap$geometria)]
+    lins <- cap$capa[grepl("Line|LINE", cap$geometria)]
+    pts  <- cap$capa[grepl("Point|POINT", cap$geometria)]
+    sel <- function(x) c(stats::setNames("", tr("(ninguna)", "(none)")),
+                         stats::setNames(x, x))
+    tagList(
+      tags$hr(),
+      tags$small(class = "text-muted fw-bold", tr("Asigna cada capa:", "Assign each layer:")),
+      selectInput("carto_limite", tr("L\u00edmite / \u00e1mbito", "Boundary"),
+                  choices = sel(pols), selected = if (length(pols)) pols[1] else ""),
+      selectInput("carto_div", tr("Divisiones", "Divisions"), choices = sel(pols)),
+      selectInput("carto_agua", tr("Masas de agua", "Water bodies"), choices = sel(pols)),
+      selectInput("carto_rios", tr("R\u00edos / drenajes", "Rivers"),
+                  choices = sel(c(lins, pols))),
+      selectInput("carto_vias", tr("V\u00edas", "Roads"), choices = sel(lins)),
+      selectInput("carto_pob", tr("Centros poblados", "Towns"), choices = sel(pts))
+    )
+  })
+
+  carto_map <- eventReactive(input$carto_go, {
+    d <- carto_src()
+    if (is.null(d)) {
+      showNotification("Primero sube un .zip con tus capas.", type = "warning", duration = 7)
+      return(NULL)
+    }
+    lim <- input$carto_limite
+    if (is.null(lim) || !nzchar(lim)) {
+      showNotification("Elige la capa del l\u00edmite / \u00e1mbito.", type = "warning", duration = 7)
+      return(NULL)
+    }
+    nz <- function(x) if (!is.null(x) && nzchar(x)) x else NULL
+    withProgress(message = "Generando el mapa cartogr\u00e1fico...", value = 0.5, {
+      tryCatch(
+        saywa::saywa_carto(
+          d, limite = lim,
+          divisiones = nz(input$carto_div),
+          agua = nz(input$carto_agua),
+          rios = nz(input$carto_rios),
+          vias = nz(input$carto_vias), vias_campo = "NIVVIA",
+          poblados = nz(input$carto_pob),
+          titulo = input$carto_titulo, subtitulo = input$carto_sub,
+          institucion = input$carto_inst, escala = input$carto_escala,
+          fuente_txt = input$carto_fuente),
+        error = function(e) {
+          showNotification(paste("No se pudo generar:", conditionMessage(e)),
+                           type = "error", duration = 12); NULL })
+    })
+  })
+
+  output$carto_plot <- renderImage({
+    m <- carto_map(); req(m)
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, m, width = 24, height = 18, units = "cm", dpi = 130, bg = "white")
+    list(src = f, contentType = "image/png", alt = "carto",
+         style = "width:100%;max-width:900px;height:auto;display:block;margin:0 auto;")
+  }, deleteFile = TRUE)
+
+  output$dl_carto_png <- downloadHandler(
+    filename = function() "mapa_cartografia.png",
+    content = function(file) {
+      m <- carto_map(); req(m)
+      ggplot2::ggsave(file, m, width = 24, height = 18, units = "cm", dpi = 300, bg = "white")
+    })
+
+  output$dl_carto_pdf <- downloadHandler(
+    filename = function() "mapa_cartografia.pdf",
+    content = function(file) {
+      m <- carto_map(); req(m)
+      ggplot2::ggsave(file, m, width = 24, height = 18, units = "cm",
+                      device = "pdf", bg = "white")
+    })
 }

@@ -1,5 +1,11 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Nueva pestaña Cartografía: sube tus capas en un .zip (shapefile o
+  geodatabase .gdb de ArcGIS), asigna cuál es el límite, las divisiones, el
+  agua, los ríos, las vías y los poblados, escribe el cajetín y descarga el
+  mapa en PNG o PDF. Funciones `saywa_carto()` y `saywa_carto_capas()`. Lee
+  las curvas de ArcGIS con `terra` y recorta cada capa al límite (evita los
+  vértices corruptos que inundaban el mapa).
 * Nueva pestaña Dron: altura del dosel por parcela a partir del DSM y el DTM
   (GeoTIFF de WebODM, Pix4D o Agisoft); usa las funciones `saywa_dron()`,
   `saywa_dron_metrics()` y `saywa_dron_plot()`, muestra el gráfico y la tabla,
