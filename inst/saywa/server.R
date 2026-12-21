@@ -2111,13 +2111,17 @@ function(input, output, session) {
     pols <- cap$capa[grepl("Polygon|POLYGON", cap$geometria)]
     lins <- cap$capa[grepl("Line|LINE", cap$geometria)]
     pts  <- cap$capa[grepl("Point|POINT", cap$geometria)]
-    sel <- function(x) c(stats::setNames("", tr("(ninguna)", "(none)")),
+    sel <- function(x) c(stats::setNames("", "(ninguna)"),
                          stats::setNames(x, x))
     tagList(
       tags$hr(),
       tags$small(class = "text-muted fw-bold", tr("Asigna cada capa:", "Assign each layer:")),
       selectInput("carto_limite", tr("L\u00edmite / \u00e1mbito", "Boundary"),
-                  choices = sel(pols), selected = if (length(pols)) pols[1] else ""),
+                  choices = sel(pols),
+                  selected = {
+                    l0 <- pols[grepl("limit|ambit|predio|parcela|area", pols, ignore.case = TRUE)]
+                    if (length(l0)) l0[1] else if (length(pols)) pols[1] else ""
+                  }),
       selectInput("carto_div", tr("Divisiones", "Divisions"), choices = sel(pols)),
       conditionalPanel("input.carto_div !== ''",
         selectInput("carto_div_campo", tr("Nombre de cada divisi\u00f3n", "Name of each division"),
@@ -2134,7 +2138,7 @@ function(input, output, session) {
         selectInput("carto_pob_campo", tr("Nombre del poblado", "Town name"), choices = NULL),
         selectInput("carto_pob_cat", tr("Filtrar por (campo)", "Filter by (field)"), choices = NULL),
         selectizeInput("carto_pob_val", tr("Mostrar solo", "Show only"), choices = NULL,
-                       multiple = TRUE, options = list(placeholder = tr("todos", "all"))),
+                       multiple = TRUE, options = list(placeholder = "todos")),
         checkboxInput("carto_pob_etq", tr("Escribir sus nombres (hasta 60)", "Write their names (up to 60)"),
                       FALSE))
     )
@@ -2149,20 +2153,20 @@ function(input, output, session) {
   adivina <- function(f, pat) { k <- grep(pat, f, ignore.case = TRUE); if (length(k)) f[k[1]] else "" }
   observeEvent(input$carto_div, {
     f <- carto_campos(input$carto_div)
-    updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", tr("(sin nombres)", "(no names)")),
+    updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", "(sin nombres)"),
                                                               stats::setNames(f, f)),
                       selected = adivina(f, "^NOM|NAME|NOMB"))
   }, ignoreNULL = TRUE)
   observeEvent(input$carto_vias, {
     f <- carto_campos(input$carto_vias)
-    updateSelectInput(session, "carto_vias_campo", choices = c(stats::setNames("", tr("(un solo color)", "(one color)")),
+    updateSelectInput(session, "carto_vias_campo", choices = c(stats::setNames("", "(un solo color)"),
                                                                stats::setNames(f, f)),
                       selected = adivina(f, "NIVVIA|TIPO|CLASE|JERAR|CATEG"))
   }, ignoreNULL = TRUE)
   observeEvent(input$carto_pob, {
     f <- carto_campos(input$carto_pob)
     updateSelectInput(session, "carto_pob_campo", choices = f, selected = adivina(f, "^NOM|NAME|NOMB"))
-    updateSelectInput(session, "carto_pob_cat", choices = c(stats::setNames("", tr("(no filtrar)", "(no filter)")),
+    updateSelectInput(session, "carto_pob_cat", choices = c(stats::setNames("", "(no filtrar)"),
                                                             stats::setNames(f, f)),
                       selected = adivina(f, "CATEG|CATG|CAPITAL|JERAR"))
   }, ignoreNULL = TRUE)
