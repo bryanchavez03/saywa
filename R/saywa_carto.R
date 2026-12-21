@@ -145,8 +145,13 @@ saywa_carto <- function(fuente,
     }
     if (nrow(po) > 0) {
       po_pt <- suppressWarnings(sf::st_point_on_surface(po))
+      muchos <- nrow(po_pt) > 500
+      if (muchos)
+        message("SAYWA: hay ", nrow(po_pt), " poblados y el mapa se satura; ",
+                "filtra por una categor\u00eda (por ejemplo, capitales).")
       g <- g + ggplot2::geom_sf(data = po_pt, color = col[["poblado"]],
-                                size = 0.7)
+                                size = if (muchos) 0.25 else 0.7,
+                                alpha = if (muchos) 0.4 else 1)
       if (isTRUE(pob_etiquetar) && nrow(po_pt) > 60)
         message("SAYWA: hay ", nrow(po_pt), " poblados; los nombres se escriben ",
                 "solo hasta 60. Filtra por una categor\u00eda (por ejemplo, capitales).")
