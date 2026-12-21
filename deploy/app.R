@@ -8,7 +8,7 @@ library(saywa)
 
 # shinyapps.io: sin limite propio la lamina podia quedarse esperando a un
 # servidor de mapas que no responde
-options(saywa.sheet_timeout = 180, saywa.osm_budget = 45)
+options(saywa.sheet_timeout = 360, saywa.osm_budget = 45)
 
 # paquetes que la app usa por dentro (Suggests de saywa): se listan aqui para que
 # shinyapps.io los instale; este bloque nunca se ejecuta
@@ -20,7 +20,7 @@ if (FALSE) {
   library(xml2); library(elevatr); library(nasapower); library(qrcode)
   library(systemfonts); library(png); library(jpeg); library(ragg)
   library(mirai); library(promises); library(svglite)
-  library(inti); library(agricolae); library(ggplot2)
+  library(inti); library(agricolae); library(ggplot2); library(ggrepel); library(lwgeom)
 }
 
 shiny::shinyAppDir(system.file("saywa", package = "saywa"))

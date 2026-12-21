@@ -590,7 +590,9 @@ navbarPage(
   # Panel clima: historico de referencia (NASA POWER) y tiempo de la campana
   # (Open-Meteo: observado, reanalisis y pronostico)
   # -------------------------------------------------------------------------
-
+  navbarMenu(
+    title = tr("Sitio", "Site"),
+    icon = icon("seedling"),
   tabPanel(
     title = tr("Clima", "Weather"),
     value = "Clima",
@@ -840,6 +842,7 @@ navbarPage(
              DT::DTOutput("riego_cal"))
       )
     )
+  )
   ),
 
   # -------------------------------------------------------------------------
@@ -1003,11 +1006,7 @@ navbarPage(
                               icon = icon("ruler-vertical"), class = "btn btn-primary saywa-cta")),
              tags$small(class = "text-muted",
                         tr("Necesitas el terreno con parcelas (Terreno y Dise\u00f1o experimental). En la web los archivos muy grandes pueden no subir; en tu computadora no hay ese l\u00edmite.",
-                           "You need the field with plots (Field and Experimental design). On the web very large files may fail to upload; on your computer there is no such limit."))),
-        card(tr(" Nube de puntos y 3D", " Point cloud and 3D"), "cube",
-             tags$small(class = "text-muted",
-                        tr("La carga de la nube de puntos (.laz) y la vista 3D llegar\u00e1n en una siguiente versi\u00f3n. Lo mismo el ortomosaico como fondo de la l\u00e1mina.",
-                           "Point cloud (.laz) upload and the 3D view will come in a later version, together with the orthomosaic as the layout background.")))
+                           "You need the field with plots (Field and Experimental design). On the web very large files may fail to upload; on your computer there is no such limit.")))
       ),
       column(
         width = 9,
