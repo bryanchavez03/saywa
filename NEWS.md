@@ -1,5 +1,13 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Clima, Suelo y Riego quedan juntos en el menú "Sitio".
+* Dron: se quitó la tarjeta que anunciaba la nube de puntos.
+* Web: tiempo máximo de la lámina de 6 minutos (antes quedaba en 3) e
+  instalación de `ggrepel` y `lwgeom`.
+* NDVI del mapa 3D: la imagen de Sentinel-2 la busca R (como en la lámina
+  NDVI), no el navegador; así la leyenda muestra su fecha y sus nubes.
+* Corregido: faltaba documentar `pob_cat`, `pob_valores` y `pob_etiquetar` de
+  `saywa_carto()` (R CMD check daba WARNING y fallaba en GitHub).
 * Corregido: el área del terreno dibujado salía ~0,5 % mayor (se medía sobre
   una esfera); ahora se mide sobre el elipsoide WGS 84, como ArcGIS (con `lwgeom`).
 * Corregido: el NDVI del mapa 3D cambiaba de color con el zoom y salía en

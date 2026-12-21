@@ -20,6 +20,10 @@
 #'   rivers, roads and populated places. `NULL` skips that role.
 #' @param div_campo,pob_campo Character scalars or `NULL`. Attribute field with
 #'   the label for the divisions and for the populated places.
+#' @param pob_cat,pob_valores Field of the populated places and the values of
+#'   that field to show (for example, only capitals). `NULL` shows them all.
+#' @param pob_etiquetar Logical. Write the names of the populated places (only
+#'   when there are 60 or fewer).
 #' @param vias_campo Character scalar or `NULL`. Attribute field used to color
 #'   the roads by type (for example `NIVVIA`). `NULL` draws them in one color.
 #' @param titulo,subtitulo Character scalars. Title and subtitle of the map.

@@ -77,28 +77,13 @@
   var S2 = 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer';
   var MOSAIC_ANY = encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}');
   var ndviScene = null;   // {id, fecha, nubes} of the locked scene
+  var lastScene = null;   // scene sent by R for the current place (saywa3dscene)
   function lockTiles(url, id) {
     return url.replace('&mosaicRule=' + MOSAIC_ANY, '&mosaicRule=' +
       encodeURIComponent('{"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[' + id + ']}'));
   }
-  function findScene(lonlat, done) {
-    if (!lonlat || !isFinite(lonlat[0]) || !isFinite(lonlat[1])) { done(null); return; }
-    var tries = [0.1, 0.3];
-    (function next() {
-      var c = tries.shift();
-      if (c === undefined) { done(null); return; }
-      var q = S2 + '/query?where=' + encodeURIComponent('cloudcover < ' + c) +
-        '&geometry=' + encodeURIComponent(lonlat[0] + ',' + lonlat[1]) +
-        '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects' +
-        '&outFields=objectid,acquisitiondate,cloudcover' +
-        '&orderByFields=' + encodeURIComponent('acquisitiondate DESC') +
-        '&returnGeometry=false&resultRecordCount=1&f=json';
-      fetch(q).then(function (r) { return r.json(); }).then(function (j) {
-        var a = j && j.features && j.features[0] && j.features[0].attributes;
-        if (!a) { next(); return; }
-        done({ id: a.objectid, fecha: new Date(a.acquisitiondate), nubes: a.cloudcover });
-      }).catch(function () { done(null); });
-    })();
+  function whenLoaded(m, sc) {
+    if (m.isStyleLoaded()) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
   }
   function applyScene(m, sc) {
     if (!m || m !== map) return;
@@ -114,9 +99,7 @@
   }
   function sceneText() {
     if (!ndviScene) return 'Sentinel-2 \u00b7 10 m \u00b7 varias fechas (sin escena \u00fanica)';
-    var f = ndviScene.fecha, d = ('0' + f.getDate()).slice(-2) + '/' +
-      ('0' + (f.getMonth() + 1)).slice(-2) + '/' + f.getFullYear();
-    return 'Sentinel-2 \u00b7 10 m \u00b7 imagen del ' + d + ' \u00b7 nubes ' +
+    return 'Sentinel-2 \u00b7 10 m \u00b7 imagen del ' + ndviScene.fecha + ' \u00b7 nubes ' +
       Math.round((ndviScene.nubes || 0) * 100) + ' %';
   }
   // false-colour composites of Sentinel-2, made by Esri ("with DRA": the contrast
@@ -238,11 +221,7 @@
       map = new maplibregl.Map(opts);
       window.saywa3dMap = map;   // for tests and the browser console
       ndviScene = null;
-      (function (m, c) {
-        findScene(c, function (sc) {
-          if (m.isStyleLoaded()) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
-        });
-      })(map, d.origin || (d.bounds ? [(d.bounds[0] + d.bounds[2]) / 2, (d.bounds[1] + d.bounds[3]) / 2] : null));
+      if (lastScene) whenLoaded(map, lastScene);
     } catch (e) {
       console.warn('saywa: 3D no disponible', e);
       map = null;
@@ -677,6 +656,11 @@
     });
     // a place was searched, pasted or typed: go there at once, from top view
     // (the tilt comes back when the plots arrive and the camera fits them)
+    // the Sentinel-2 scene of this place, found by R (as for the NDVI sheet)
+    Shiny.addCustomMessageHandler('saywa3dscene', function (sc) {
+      lastScene = (sc && sc.id !== undefined && sc.id !== null) ? sc : null;
+      if (map) whenLoaded(map, lastScene);
+    });
     Shiny.addCustomMessageHandler('saywa3dfly', function (d) {
       var c = [Number(d.lon), Number(d.lat)];
       if (!isFinite(c[0]) || !isFinite(c[1])) return;

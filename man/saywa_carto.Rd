@@ -49,6 +49,12 @@ rivers, roads and populated places. \code{NULL} skips that role.}
 \item{div_campo, pob_campo}{Character scalars or \code{NULL}. Attribute field with
 the label for the divisions and for the populated places.}
 
+\item{pob_cat, pob_valores}{Field of the populated places and the values of
+that field to show (for example, only capitals). \code{NULL} shows them all.}
+
+\item{pob_etiquetar}{Logical. Write the names of the populated places (only
+when there are 60 or fewer).}
+
 \item{vias_campo}{Character scalar or \code{NULL}. Attribute field used to color
 the roads by type (for example \code{NIVVIA}). \code{NULL} draws them in one color.}
 

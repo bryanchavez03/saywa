@@ -259,3 +259,42 @@ saywa_ndvi_map <- function(x, title = NULL,
                         colour = "grey35") +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
 }
+
+# Most recent Sentinel-2 scene with few clouds over a point, for the 3D map:
+# list(id, fecha = "dd/mm/aaaa", nubes) or NULL. Same query as saywa_ndvi().
+saywa_s2_escena <- function(lon, lat, nubes = c(0.1, 0.3)) {
+  if(!requireNamespace("curl", quietly = TRUE) ||
+     !requireNamespace("jsonlite", quietly = TRUE)) return(NULL)
+  zone <- min(floor((lon + 180) / 6) + 1, 60)
+  epsg <- if(lat < 0) 32700 + zone else 32600 + zone
+  xy <- sf::st_coordinates(sf::st_transform(
+    sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326), epsg))
+  env <- jsonlite::toJSON(list(xmin = xy[1, 1] - 50, ymin = xy[1, 2] - 50,
+                               xmax = xy[1, 1] + 50, ymax = xy[1, 2] + 50,
+                               spatialReference = list(wkid = epsg)), auto_unbox = TRUE)
+  enc <- function(x) utils::URLencode(x, reserved = TRUE)
+  base <- "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer"
+  for(nb in nubes) {
+    q <- paste0(base, "/query?where=", enc(paste("cloudcover <", nb)),
+                "&geometry=", enc(env), "&geometryType=esriGeometryEnvelope",
+                "&spatialRel=esriSpatialRelIntersects&inSR=", epsg,
+                "&outFields=objectid,acquisitiondate,cloudcover",
+                "&orderByFields=", enc("acquisitiondate DESC"),
+                "&returnGeometry=false&resultRecordCount=1&f=json")
+    res <- tryCatch({
+      r <- curl::curl_fetch_memory(q, handle = curl::new_handle(
+        timeout = 20, connecttimeout = 10,
+        useragent = "saywa R package (github.com/bryanchavez03/saywa)"))
+      if(r$status_code != 200) NULL else jsonlite::fromJSON(rawToChar(r$content))
+    }, error = function(e) NULL)
+    at <- res$features$attributes
+    if(NROW(at)) {
+      return(list(id = at$objectid[1],
+                  fecha = format(as.Date(as.POSIXct(at$acquisitiondate[1] / 1000,
+                                                    origin = "1970-01-01", tz = "UTC")),
+                                 "%d/%m/%Y"),
+                  nubes = at$cloudcover[1]))
+    }
+  }
+  NULL
+}

@@ -1023,6 +1023,19 @@ function(input, output, session) {
     session$sendCustomMessage("saywa3d", msg)
   })
 
+  # NDVI del 3D: una sola imagen de Sentinel-2 para el lugar, buscada aqui en R
+  # (como la lamina NDVI); el navegador solo la usa y pone su fecha en la leyenda
+  escena3d_key <- reactiveVal("")
+  observe({
+    p <- pos()
+    req(is.numeric(p$lat), is.numeric(p$lon), identical(input$base_map, "Sentinel2.NDVI"))
+    key <- paste(round(p$lon, 2), round(p$lat, 2))
+    if(identical(isolate(escena3d_key()), key)) return()
+    escena3d_key(key)
+    sc <- tryCatch(saywa:::saywa_s2_escena(p$lon, p$lat), error = function(e) NULL)
+    session$sendCustomMessage("saywa3dscene", if(is.null(sc)) list(id = NULL) else sc)
+  })
+
   # sitio: altitud (elevatr) y clima (NASA POWER) ---------------------------------
 
   site <- eventReactive(input$site_go, {
