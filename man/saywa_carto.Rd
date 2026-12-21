@@ -3,6 +3,8 @@
 \name{saywa_carto}
 \alias{saywa_carto}
 \alias{saywa_carto_capas}
+\alias{saywa_carto_campos}
+\alias{saywa_carto_valores}
 \title{Cartographic (land-use / base cartography) map from shapefiles or a geodatabase}
 \usage{
 saywa_carto(
@@ -29,6 +31,10 @@ saywa_carto(
 )
 
 saywa_carto_capas(fuente)
+
+saywa_carto_campos(fuente, capa)
+
+saywa_carto_valores(fuente, capa, campo)
 }
 \arguments{
 \item{fuente}{Path to the source (see \code{\link[=saywa_carto]{saywa_carto()}}).}
@@ -55,12 +61,22 @@ cajetin: institution, data source and scale.}
 
 \item{colores}{Named character vector with the colors. Recognized names:
 \code{limite}, \code{relleno}, \code{division}, \code{agua}, \code{rio}, \code{via}, \code{poblado}.}
+
+\item{capa}{Character scalar. Name of one layer of \code{fuente}.}
+
+\item{campo}{Character scalar. Name of an attribute field of \code{capa}.}
 }
 \value{
 A \code{ggplot} object (printable and saved with \code{\link[ggplot2:ggsave]{ggplot2::ggsave()}}).
 
 \code{saywa_carto_capas()} returns a \code{data.frame} with the available
 layers (name, geometry type and number of records).
+
+\code{saywa_carto_campos()} returns the names of the attribute fields of
+\code{capa} (read without its geometry, so it is fast with big layers).
+
+\code{saywa_carto_valores()} returns the distinct values of \code{campo}
+(sorted), to choose which places to show.
 }
 \description{
 Reads the vector layers the user provides (an ESRI geodatabase \code{.gdb}, a

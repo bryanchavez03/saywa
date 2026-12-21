@@ -719,7 +719,9 @@ function(input, output, session) {
 
   output$dibujo_info <- renderUI({
     g <- dibujo(); req(g)
-    s2 <- suppressMessages(sf::sf_use_s2(TRUE)); on.exit(suppressMessages(sf::sf_use_s2(s2)))
+    # elipsoide WGS 84 (como ArcGIS) si hay lwgeom: la esfera de s2 daba ~0,5 % de mas
+    s2 <- suppressMessages(sf::sf_use_s2(!requireNamespace("lwgeom", quietly = TRUE)))
+    on.exit(suppressMessages(sf::sf_use_s2(s2)))
     a <- as.numeric(sf::st_area(g)); per <- as.numeric(sf::st_length(sf::st_cast(g, "MULTILINESTRING")))
     n <- nrow(sf::st_coordinates(g)) - 1
     div(class = "saywa-draw-info",
@@ -2067,6 +2069,15 @@ function(input, output, session) {
 
   observeEvent(input$carto_zip, {
     req(input$carto_zip)
+    # en shinyapps.io una geodatabase de un departamento tumba la app: tope de 100 MB
+    if (identical(Sys.getenv("R_CONFIG_ACTIVE"), "shinyapps") &&
+        isTRUE(input$carto_zip$size > 100 * 1024^2)) {
+      showNotification(paste("El .zip pesa", round(input$carto_zip$size / 1024^2),
+                             "MB. En la web el l\u00edmite es 100 MB: recorta tus capas a tu zona",
+                             "o usa SAYWA instalado en R (sin l\u00edmite)."),
+                       type = "error", duration = 15)
+      carto_src(NULL); carto_capas(NULL); return()
+    }
     d <- file.path(tempdir(), paste0("carto_", as.integer(stats::runif(1, 1, 1e6))))
     dir.create(d, showWarnings = FALSE)
     ok <- tryCatch({ utils::unzip(input$carto_zip$datapath, exdir = d); TRUE },
@@ -2095,13 +2106,62 @@ function(input, output, session) {
       selectInput("carto_limite", tr("L\u00edmite / \u00e1mbito", "Boundary"),
                   choices = sel(pols), selected = if (length(pols)) pols[1] else ""),
       selectInput("carto_div", tr("Divisiones", "Divisions"), choices = sel(pols)),
+      conditionalPanel("input.carto_div !== ''",
+        selectInput("carto_div_campo", tr("Nombre de cada divisi\u00f3n", "Name of each division"),
+                    choices = NULL)),
       selectInput("carto_agua", tr("Masas de agua", "Water bodies"), choices = sel(pols)),
       selectInput("carto_rios", tr("R\u00edos / drenajes", "Rivers"),
                   choices = sel(c(lins, pols))),
       selectInput("carto_vias", tr("V\u00edas", "Roads"), choices = sel(lins)),
-      selectInput("carto_pob", tr("Centros poblados", "Towns"), choices = sel(pts))
+      conditionalPanel("input.carto_vias !== ''",
+        selectInput("carto_vias_campo", tr("Tipo de v\u00eda (campo)", "Road type (field)"),
+                    choices = NULL)),
+      selectInput("carto_pob", tr("Centros poblados", "Towns"), choices = sel(pts)),
+      conditionalPanel("input.carto_pob !== ''",
+        selectInput("carto_pob_campo", tr("Nombre del poblado", "Town name"), choices = NULL),
+        selectInput("carto_pob_cat", tr("Filtrar por (campo)", "Filter by (field)"), choices = NULL),
+        selectizeInput("carto_pob_val", tr("Mostrar solo", "Show only"), choices = NULL,
+                       multiple = TRUE, options = list(placeholder = tr("todos", "all"))),
+        checkboxInput("carto_pob_etq", tr("Escribir sus nombres (hasta 60)", "Write their names (up to 60)"),
+                      FALSE))
     )
   })
+
+  # campos de cada capa elegida; se propone el que parece nombre o tipo
+  carto_campos <- function(capa) {
+    d <- carto_src()
+    if (is.null(d) || is.null(capa) || !nzchar(capa)) return(character(0))
+    tryCatch(saywa::saywa_carto_campos(d, capa), error = function(e) character(0))
+  }
+  adivina <- function(f, pat) { k <- grep(pat, f, ignore.case = TRUE); if (length(k)) f[k[1]] else "" }
+  observeEvent(input$carto_div, {
+    f <- carto_campos(input$carto_div)
+    updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", tr("(sin nombres)", "(no names)")),
+                                                              stats::setNames(f, f)),
+                      selected = adivina(f, "^NOM|NAME|NOMB"))
+  }, ignoreNULL = TRUE)
+  observeEvent(input$carto_vias, {
+    f <- carto_campos(input$carto_vias)
+    updateSelectInput(session, "carto_vias_campo", choices = c(stats::setNames("", tr("(un solo color)", "(one color)")),
+                                                               stats::setNames(f, f)),
+                      selected = adivina(f, "NIVVIA|TIPO|CLASE|JERAR|CATEG"))
+  }, ignoreNULL = TRUE)
+  observeEvent(input$carto_pob, {
+    f <- carto_campos(input$carto_pob)
+    updateSelectInput(session, "carto_pob_campo", choices = f, selected = adivina(f, "^NOM|NAME|NOMB"))
+    updateSelectInput(session, "carto_pob_cat", choices = c(stats::setNames("", tr("(no filtrar)", "(no filter)")),
+                                                            stats::setNames(f, f)),
+                      selected = adivina(f, "CATEG|CATG|CAPITAL|JERAR"))
+  }, ignoreNULL = TRUE)
+  observeEvent(list(input$carto_pob, input$carto_pob_cat), {
+    v <- character(0)
+    if (!is.null(input$carto_pob_cat) && nzchar(input$carto_pob_cat)) {
+      u <- tryCatch(saywa::saywa_carto_valores(carto_src(), input$carto_pob, input$carto_pob_cat),
+                    error = function(e) character(0))
+      if (length(u) <= 50) v <- u
+    }
+    updateSelectizeInput(session, "carto_pob_val", choices = v, selected = character(0))
+  }, ignoreInit = TRUE)
 
   carto_map <- eventReactive(input$carto_go, {
     d <- carto_src()
@@ -2116,17 +2176,26 @@ function(input, output, session) {
     }
     nz <- function(x) if (!is.null(x) && nzchar(x)) x else NULL
     withProgress(message = "Generando el mapa cartogr\u00e1fico...", value = 0.5, {
-      tryCatch(
+      tryCatch(withCallingHandlers(
         saywa::saywa_carto(
           d, limite = lim,
-          divisiones = nz(input$carto_div),
+          divisiones = nz(input$carto_div), div_campo = nz(input$carto_div_campo),
           agua = nz(input$carto_agua),
           rios = nz(input$carto_rios),
-          vias = nz(input$carto_vias), vias_campo = "NIVVIA",
-          poblados = nz(input$carto_pob),
+          vias = nz(input$carto_vias), vias_campo = nz(input$carto_vias_campo),
+          poblados = nz(input$carto_pob), pob_campo = nz(input$carto_pob_campo),
+          pob_cat = nz(input$carto_pob_cat),
+          pob_valores = if (length(input$carto_pob_val)) input$carto_pob_val else NULL,
+          pob_etiquetar = isTRUE(input$carto_pob_etq),
           titulo = input$carto_titulo, subtitulo = input$carto_sub,
           institucion = input$carto_inst, escala = input$carto_escala,
           fuente_txt = input$carto_fuente),
+        message = function(m) {
+          if (startsWith(conditionMessage(m), "SAYWA: ")) {
+            showNotification(sub("^SAYWA: ", "", conditionMessage(m)), type = "warning", duration = 10)
+            invokeRestart("muffleMessage")
+          }
+        }),
         error = function(e) {
           showNotification(paste("No se pudo generar:", conditionMessage(e)),
                            type = "error", duration = 12); NULL })

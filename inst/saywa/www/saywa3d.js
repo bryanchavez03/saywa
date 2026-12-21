@@ -70,12 +70,55 @@
           // the other until the view is covered: the latest image alone is a
           // strip and left half the map without NDVI
           '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}') +
-          '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}'),
-      // NDVI MODIS (NASA GIBS, 250 m, 8 dias): ya calculado para todo el mundo, para ver de lejos
-      ndviwide: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_NDVI_8Day/default/' +
-           new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10) +
-           '/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png'
+          '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
   };
+  // one Sentinel-2 scene for the whole view: without it every tile picked its own
+  // least cloudy image (patches of different dates and colours, empty squares)
+  var S2 = 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer';
+  var MOSAIC_ANY = encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}');
+  var ndviScene = null;   // {id, fecha, nubes} of the locked scene
+  function lockTiles(url, id) {
+    return url.replace('&mosaicRule=' + MOSAIC_ANY, '&mosaicRule=' +
+      encodeURIComponent('{"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[' + id + ']}'));
+  }
+  function findScene(lonlat, done) {
+    if (!lonlat || !isFinite(lonlat[0]) || !isFinite(lonlat[1])) { done(null); return; }
+    var tries = [0.1, 0.3];
+    (function next() {
+      var c = tries.shift();
+      if (c === undefined) { done(null); return; }
+      var q = S2 + '/query?where=' + encodeURIComponent('cloudcover < ' + c) +
+        '&geometry=' + encodeURIComponent(lonlat[0] + ',' + lonlat[1]) +
+        '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects' +
+        '&outFields=objectid,acquisitiondate,cloudcover' +
+        '&orderByFields=' + encodeURIComponent('acquisitiondate DESC') +
+        '&returnGeometry=false&resultRecordCount=1&f=json';
+      fetch(q).then(function (r) { return r.json(); }).then(function (j) {
+        var a = j && j.features && j.features[0] && j.features[0].attributes;
+        if (!a) { next(); return; }
+        done({ id: a.objectid, fecha: new Date(a.acquisitiondate), nubes: a.cloudcover });
+      }).catch(function () { done(null); });
+    })();
+  }
+  function applyScene(m, sc) {
+    if (!m || m !== map) return;
+    ndviScene = sc;
+    if (sc) {
+      ['ndvi', 'agri', 'cir'].forEach(function (k) {
+        var src = m.getSource(k);
+        if (src && src.setTiles) src.setTiles([lockTiles(TILES[k], sc.id)]);
+      });
+    }
+    var box = document.getElementById('saywa-ndvi-key');
+    if (box) box.querySelector('small').innerHTML = sceneText();
+  }
+  function sceneText() {
+    if (!ndviScene) return 'Sentinel-2 \u00b7 10 m \u00b7 varias fechas (sin escena \u00fanica)';
+    var f = ndviScene.fecha, d = ('0' + f.getDate()).slice(-2) + '/' +
+      ('0' + (f.getMonth() + 1)).slice(-2) + '/' + f.getFullYear();
+    return 'Sentinel-2 \u00b7 10 m \u00b7 imagen del ' + d + ' \u00b7 nubes ' +
+      Math.round((ndviScene.nubes || 0) * 100) + ' %';
+  }
   // false-colour composites of Sentinel-2, made by Esri ("with DRA": the contrast
   // adapts to the view): Agriculture (B11, B8, B2) shows healthy crops bright
   // green; Colour infrared (B8, B4, B3) shows vegetation red
@@ -101,7 +144,7 @@
       box.className = 'saywa-ndvi-key';
       box.innerHTML = '<b>NDVI</b><div class="bar"></div>' +
         '<div class="ends"><span>suelo</span><span>vigoroso</span></div>' +
-        '<small>Sentinel-2 \u00b7 10 m \u00b7 \u00faltimas im\u00e1genes</small>';
+        '<small>' + sceneText() + '</small>';
       document.getElementById('map3d').appendChild(box);
     }
     box.style.display = on ? '' : 'none';
@@ -151,8 +194,6 @@
                   attribution: 'ESA Sentinel-2 (Esri)' },
           cir: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.cir],
                  attribution: 'ESA Sentinel-2 (Esri)' },
-          ndviwide: { type: 'raster', tileSize: 256, maxzoom: 9, tiles: [TILES.ndviwide],
-                  attribution: 'NDVI: NASA MODIS (GIBS)' },
           // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
           // MapLibre docs). The AWS bucket is blocked on some campus networks
           // maxzoom 12: Mapterhorn is ~30 m (zoom 12) in Peru; without it the map
@@ -172,9 +213,6 @@
                  { id: 'cir', type: 'raster', source: 'cir', minzoom: 9,
                    layout: { visibility: curBase === 'cir' ? 'visible' : 'none' },
                    paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } },
-                 { id: 'ndviwide', type: 'raster', source: 'ndviwide',
-                   layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
-                   paint: { 'raster-opacity': 0.72, 'raster-fade-duration': 0 } },
                  { id: 'ndvi', type: 'raster', source: 'ndvi', minzoom: 10,
                    layout: { visibility: curBase === 'ndvi' ? 'visible' : 'none' },
                    paint: { 'raster-opacity': 0.72, 'raster-resampling': 'linear',
@@ -199,6 +237,12 @@
     try {
       map = new maplibregl.Map(opts);
       window.saywa3dMap = map;   // for tests and the browser console
+      ndviScene = null;
+      (function (m, c) {
+        findScene(c, function (sc) {
+          if (m.isStyleLoaded()) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
+        });
+      })(map, d.origin || (d.bounds ? [(d.bounds[0] + d.bounds[2]) / 2, (d.bounds[1] + d.bounds[3]) / 2] : null));
     } catch (e) {
       console.warn('saywa: 3D no disponible', e);
       map = null;
@@ -341,7 +385,6 @@
       // light mode (under the NDVI they are hardly seen and cost many requests)
       map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
       map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
-      map.setLayoutProperty('ndviwide', 'visibility', b === 'ndvi' ? 'visible' : 'none');
       map.setLayoutProperty('agri', 'visibility', b === 'agri' ? 'visible' : 'none');
       map.setLayoutProperty('cir', 'visibility', b === 'cir' ? 'visible' : 'none');
     }

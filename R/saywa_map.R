@@ -1378,22 +1378,34 @@ saywa_tiles <- function(extent, fondo) {
     satelital = "World_Imagery"
   )
 
-  provider <- maptiles::create_provider(
-    name = paste0("esri_", fondo),
-    url = paste0("https://server.arcgisonline.com/ArcGIS/rest/services/",
-                 service, "/MapServer/tile/{z}/{y}/{x}.jpg"),
-    citation = "Esri"
-  )
 
-  # Esri has no imagery above zoom 17 in many rural areas ("Map data not yet
-  # available"): ask for about 1500 px across the map, never above zoom 17
+  # about 1500 px across a wide map; a plot or a field (< 3 km) gets 3000 px,
+  # so an A3 sheet at 300 dpi is not an enlarged image (few tiles there)
   bbx <- sf::st_bbox(sf::st_transform(extent, 4326))
   lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
   width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
-  zoom <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / 1500)))
+  px <- if(width_m < 3000) 3000 else 1500
+  zoom_want <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / px)))
   # World_Shaded_Relief only has tiles up to level 13: above it Esri answers
-  # "Map data not yet available" over the whole map
-  zoom <- max(3, min(if(identical(fondo, "relieve")) 13 else 17, zoom))
+  # "Map data not yet available" over the whole map. Imagery exists at zoom 17
+  # everywhere; zoom 18-19 only where Esri has it, so it is used only after
+  # checking that every tile of the map exists there
+  zoom <- max(3, min(if(identical(fondo, "relieve")) 13 else 17, zoom_want))
+  sharp <- FALSE
+  if(identical(fondo, "satelital") && zoom_want > 17 &&
+     requireNamespace("curl", quietly = TRUE)) {
+    for(z in min(19, zoom_want):18) {
+      if(saywa_esri_tiles_ok("World_Imagery", bbx, z)) { zoom <- z; sharp <- TRUE; break }
+    }
+  }
+
+  provider <- maptiles::create_provider(
+    name = paste0("esri_", fondo, if(sharp) "_hi"),
+    url = paste0("https://server.arcgisonline.com/ArcGIS/rest/services/",
+                 service, "/MapServer/tile/{z}/{y}/{x}.jpg",
+                 if(sharp) "?blankTile=false"),
+    citation = "Esri"
+  )
 
   raster <- tryCatch(
     maptiles::get_tiles(sf::st_as_sf(extent), provider = provider, zoom = zoom,
@@ -1789,4 +1801,26 @@ saywa_curved_arrow <- function(x, y, bend = 0.25, colour = "#2F5D8A",
   poly <- rbind(left, base + nb * head, tip, base - nb * head, right[rev(seq_len(nrow(right))), ])
   ggplot2::annotate("polygon", x = poly[, 1] / width, y = poly[, 2] / height,
                     fill = colour, colour = NA)
+}
+
+# TRUE when Esri has every tile of the area at zoom z (it answers 404 to
+# blankTile=false where it has no imagery). At most 64 tiles are checked.
+saywa_esri_tiles_ok <- function(service, bbx, z) {
+  n <- 2^z
+  tx <- function(lon) floor((lon + 180) / 360 * n)
+  ty <- function(lat) {
+    r <- lat * pi / 180
+    floor((1 - log(tan(r) + 1 / cos(r)) / pi) / 2 * n)
+  }
+  xs <- tx(bbx[["xmin"]]):tx(bbx[["xmax"]])
+  ys <- ty(bbx[["ymax"]]):ty(bbx[["ymin"]])
+  if(length(xs) * length(ys) > 64) return(FALSE)
+  for(i in xs) for(j in ys) {
+    u <- sprintf(paste0("https://server.arcgisonline.com/ArcGIS/rest/services/",
+                        "%s/MapServer/tile/%d/%d/%d?blankTile=false"), service, z, j, i)
+    st <- tryCatch(curl::curl_fetch_memory(u, handle = curl::new_handle(
+      nobody = TRUE, timeout = 10))$status_code, error = function(e) 0)
+    if(!identical(as.integer(st), 200L)) return(FALSE)
+  }
+  TRUE
 }

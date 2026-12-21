@@ -1,5 +1,18 @@
 # saywa 0.3.0 (en desarrollo)
 
+* Corregido: el área del terreno dibujado salía ~0,5 % mayor (se medía sobre
+  una esfera); ahora se mide sobre el elipsoide WGS 84, como ArcGIS (con `lwgeom`).
+* Corregido: el NDVI del mapa 3D cambiaba de color con el zoom y salía en
+  cuadros de distintas fechas. Ahora usa una sola imagen de Sentinel-2 para
+  toda la vista, con su fecha y su % de nubes en la leyenda; se quitó el NDVI
+  de MODIS.
+* Lámina: la imagen satelital de una parcela o un terreno (< 3 km) se pide con
+  el doble de detalle y a zoom 18-19 donde Esri lo tiene (antes, tope 17).
+* La barra de pestañas ya no se parte en dos filas en laptops y Mac
+  (1024-1500 px).
+* Cartografía: se elige el campo con el nombre de las divisiones y de los
+  poblados, el tipo de vía y qué poblados mostrar (por ejemplo, solo
+  capitales); en la web, tope de 100 MB por .zip.
 * Nueva pestaña Cartografía: sube tus capas en un .zip (shapefile o
   geodatabase .gdb de ArcGIS), asigna cuál es el límite, las divisiones, el
   agua, los ríos, las vías y los poblados, escribe el cajetín y descarga el

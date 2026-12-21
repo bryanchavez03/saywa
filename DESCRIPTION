@@ -35,6 +35,7 @@ Suggests:
     curl,
     DT,
     ggrepel,
+    lwgeom,
     elevatr,
     geoperu,
     googlesheets4,

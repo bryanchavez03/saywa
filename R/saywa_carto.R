@@ -106,16 +106,23 @@ saywa_carto <- function(fuente,
   # roads, optionally classified by type
   if (!is.null(vi)) {
     if (!is.null(vias_campo) && vias_campo %in% names(vi)) {
-      vi[[vias_campo]] <- .carto_via_tipo(vi[[vias_campo]])
-      pal <- c("V\u00eda nacional" = "#cc2222",
-               "V\u00eda departamental" = "#e8820e",
-               "V\u00eda vecinal" = "#b59a6a",
-               "Otra v\u00eda" = "#9a9a9a")
-      g <- g + ggplot2::geom_sf(data = vi,
-                                ggplot2::aes(color = .data[[vias_campo]]),
-                                linewidth = 0.35) +
-        ggplot2::scale_color_manual(values = pal, name = "V\u00edas",
-                                    drop = TRUE)
+      tipo <- .carto_via_tipo(vi[[vias_campo]])
+      if (all(tipo == "Otra v\u00eda") &&
+          length(unique(vi[[vias_campo]])) <= 12) {
+        # not the Peruvian 1/2/3 levels: one color per value of the field
+        vi$.via <- factor(vi[[vias_campo]])
+        esc <- ggplot2::scale_color_discrete(name = "V\u00edas")
+      } else {
+        vi$.via <- droplevels(tipo)
+        esc <- ggplot2::scale_color_manual(
+          values = c("V\u00eda nacional" = "#cc2222",
+                     "V\u00eda departamental" = "#e8820e",
+                     "V\u00eda vecinal" = "#b59a6a",
+                     "Otra v\u00eda" = "#9a9a9a"),
+          name = "V\u00edas", drop = TRUE)
+      }
+      g <- g + ggplot2::geom_sf(data = vi, ggplot2::aes(color = .data[[".via"]]),
+                                linewidth = 0.35, key_glyph = "path") + esc
     } else {
       g <- g + ggplot2::geom_sf(data = vi, color = col[["via"]],
                                 linewidth = 0.3)
@@ -136,6 +143,9 @@ saywa_carto <- function(fuente,
       po_pt <- suppressWarnings(sf::st_point_on_surface(po))
       g <- g + ggplot2::geom_sf(data = po_pt, color = col[["poblado"]],
                                 size = 0.7)
+      if (isTRUE(pob_etiquetar) && nrow(po_pt) > 60)
+        message("SAYWA: hay ", nrow(po_pt), " poblados; los nombres se escriben ",
+                "solo hasta 60. Filtra por una categor\u00eda (por ejemplo, capitales).")
       if (isTRUE(pob_etiquetar) && !is.null(pob_campo) &&
           pob_campo %in% names(po_pt) && nrow(po_pt) <= 60) {
         if (requireNamespace("ggrepel", quietly = TRUE)) {
@@ -247,8 +257,8 @@ saywa_carto_capas <- function(fuente) {
   out
 }
 
-# read one layer, linearizing ArcGIS curves via terra when possible
-.carto_leer <- function(fuente, capa) {
+# where a layer lives: file path and layer name (NULL for a shapefile)
+.carto_path <- function(fuente, capa) {
   src <- .carto_source(fuente)
   path <- src$path
   layer <- capa
@@ -259,6 +269,42 @@ saywa_carto_capas <- function(fuente) {
   } else if (src$tipo == "shp") {
     layer <- NULL
   }
+  list(path = path, layer = layer)
+}
+
+#' @rdname saywa_carto
+#' @param capa Character scalar. Name of one layer of `fuente`.
+#' @return `saywa_carto_campos()` returns the names of the attribute fields of
+#'   `capa` (read without its geometry, so it is fast with big layers).
+#' @export
+saywa_carto_campos <- function(fuente, capa) {
+  pl <- .carto_path(fuente, capa)
+  if (requireNamespace("terra", quietly = TRUE)) {
+    v <- try(suppressWarnings(
+      if (is.null(pl$layer)) terra::vect(pl$path, proxy = TRUE)
+      else terra::vect(pl$path, layer = pl$layer, proxy = TRUE)), silent = TRUE)
+    if (!inherits(v, "try-error")) return(names(v))
+  }
+  x <- sf::st_read(pl$path, layer = pl$layer, quiet = TRUE)
+  setdiff(names(x), attr(x, "sf_column"))
+}
+
+#' @rdname saywa_carto
+#' @param campo Character scalar. Name of an attribute field of `capa`.
+#' @return `saywa_carto_valores()` returns the distinct values of `campo`
+#'   (sorted), to choose which places to show.
+#' @export
+saywa_carto_valores <- function(fuente, capa, campo) {
+  x <- .carto_leer(fuente, capa)
+  if (!campo %in% names(x)) stop("La capa no tiene el campo '", campo, "'.")
+  sort(unique(as.character(sf::st_drop_geometry(x)[[campo]])))
+}
+
+# read one layer, linearizing ArcGIS curves via terra when possible
+.carto_leer <- function(fuente, capa) {
+  pl <- .carto_path(fuente, capa)
+  path <- pl$path
+  layer <- pl$layer
   x <- NULL
   if (requireNamespace("terra", quietly = TRUE)) {
     v <- try(suppressWarnings(
@@ -312,7 +358,7 @@ saywa_carto_capas <- function(fuente) {
   wkt <- tryCatch(crs$wkt, error = function(e) "")
   z <- regmatches(wkt, regexpr("UTM zone [0-9]+[A-Z]?", wkt))
   if (length(z) && nzchar(z[1]))
-    return(paste("Sistema", z[1], "WGS 84"))
+    return(paste("WGS 84 / UTM zona", sub("UTM zone ", "", z[1])))
   if (!is.na(crs$epsg)) return(paste("EPSG:", crs$epsg))
   ""
 }
