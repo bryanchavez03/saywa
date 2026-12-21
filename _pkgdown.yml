@@ -51,3 +51,13 @@ reference:
   - title: "Dron"
     contents:
       - starts_with("saywa_dron")
+  - title: "Riego y suelos"
+    contents:
+      - saywa_riego
+      - saywa_riego_plot
+      - saywa_kc_fao
+      - saywa_suelos_fao
+  - title: "Cartografía"
+    contents:
+      - saywa_carto
+      - saywa_read_layer
