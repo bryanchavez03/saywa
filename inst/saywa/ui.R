@@ -516,7 +516,8 @@ navbarPage(
                # sheet, or a close-up map of the field with a satellite index
                column(7, selectInput("sheet_type", tr("Tipo de l\u00e1mina", "Sheet type"),
                                      choices = c("L\u00e1mina de ubicaci\u00f3n (pa\u00eds, regi\u00f3n, distrito)" = "ubicacion",
-                                                 "Mapa del campo con un \u00edndice (NDVI, NDRE, NDMI, NDWI)" = "ndvi"),
+                                                 "Mapa del campo con un \u00edndice (NDVI, NDRE, NDMI, NDWI)" = "ndvi",
+                                                 "Plano de mi terreno (v\u00e9rtices, \u00e1rea y coordenadas)" = "plano"),
                                      width = "100%")),
                # with bslib >= 0.7 the button shows "Generando..." and stays
                # disabled while the sheet is built in the background
@@ -530,6 +531,12 @@ navbarPage(
                               icon = icon("rotate"), class = "btn btn-primary saywa-cta")
                },
                align = "right"))),
+             conditionalPanel("input.sheet_type == 'plano'",
+                              tags$small(tr("Usa el terreno dibujado en Terreno (o sus esquinas). Fondo: la imagen sat\u00e9lite, o la foto del dron si la subes.",
+                                            "Uses the field drawn in Field (or its corners). Background: satellite image, or the drone photo if you upload it.")),
+                              fileInput("ortomosaico", tr("Foto del dron (ortomosaico GeoTIFF, opcional)", "Drone photo (orthomosaic GeoTIFF, optional)"),
+                                        accept = c(".tif", ".tiff"), buttonLabel = tr("Elegir", "Browse"),
+                                        placeholder = tr("Ninguno: imagen sat\u00e9lite", "None: satellite image"))),
              conditionalPanel("input.sheet_type == 'ndvi'",
                               selectInput("indice", tr("\u00cdndice", "Index"),
                                           choices = c("NDVI \u2013 vigor de la vegetaci\u00f3n" = "ndvi",

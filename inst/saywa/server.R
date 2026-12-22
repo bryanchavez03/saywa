@@ -68,7 +68,9 @@ saywa_build_sheet <- function(args) {
 
   warnings <- character(0)
   plot <- withCallingHandlers(
-    if(identical(args$tipo, "ndvi")) {
+    if(identical(args$tipo, "plano")) {
+      do.call(saywa:::saywa_plano, c(args$plano, args$common))
+    } else if(identical(args$tipo, "ndvi")) {
       x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes,
                              indice = if(is.null(args$indice)) "ndvi" else args$indice)
       do.call(saywa::saywa_ndvi_map, c(list(x), args$common))
@@ -666,8 +668,11 @@ function(input, output, session) {
     if(is.null(xy) || length(xy) < 3) { dibujo(NULL); return() }
     m <- do.call(rbind, lapply(xy, function(p) as.numeric(unlist(p))[1:2]))
     m <- rbind(m, m[1, ])
-    g <- tryCatch(sf::st_make_valid(sf::st_sfc(sf::st_polygon(list(m)), crs = 4326)),
-                  error = function(e) NULL)
+    # un dibujo con lados que se cruzan (como un 8) no sirve: se avisa y no se usa
+    s2 <- suppressMessages(sf::sf_use_s2(FALSE))
+    g <- tryCatch(sf::st_sfc(sf::st_polygon(list(m)), crs = 4326), error = function(e) NULL)
+    if(!is.null(g) && !isTRUE(sf::st_is_valid(g))) g <- NULL
+    suppressMessages(sf::sf_use_s2(s2))
     if(is.null(g) || sf::st_is_empty(g)) {
       showNotification("No se pudo usar el dibujo: revisa que los lados no se crucen.", type = "warning")
       return()
@@ -1339,6 +1344,15 @@ function(input, output, session) {
     common <- list(project = input$project, author = input$author,
                    advisor = input$advisor, institution = input$institution,
                    style = style())
+    if(identical(input$sheet_type, "plano")) {
+      ter <- dibujo()
+      if(is.null(ter)) ter <- sf::st_union(sf::st_geometry(georef()))
+      titulo <- if(identical(input$title, "Mapa de ubicaci\u00f3n del \u00e1rea de estudio")) NULL else input$title
+      return(list(tipo = "plano", common = common, plano = list(
+        terreno = ter, title = titulo, sheet = input$sheet, date = input$date,
+        fondo = if(identical(input$fondo, "topografico")) "topografico" else "satelital",
+        ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else NULL)))
+    }
     if(identical(input$sheet_type, "ndvi")) {
       return(list(tipo = "ndvi", georef = georef(), common = common,
                   radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100,
@@ -1523,7 +1537,8 @@ function(input, output, session) {
   sheet_file <- function(ext) {
     downloadHandler(
       filename = function() {
-        tipo <- if(identical(sheet()$tipo, "ndvi")) "_lamina_ndvi_" else "_lamina_"
+        tipo <- switch(if(is.null(sheet()$tipo)) "" else sheet()$tipo,
+                       ndvi = "_lamina_ndvi_", plano = "_plano_terreno_", "_lamina_")
         paste0(base_name(), tipo, if(ext == "svg") "A3_editable" else input$paper, ".", ext)
       },
       content = function(file) {

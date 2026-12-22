@@ -206,7 +206,10 @@ saywa_carto <- function(fuente,
   marco <- c(xmin = bb[["xmin"]] - pad, xmax = bb[["xmax"]] + pad,
              ymin = bb[["ymin"]] - pad, ymax = bb[["ymax"]] + pad)
 
+  marco_sf <- sf::st_as_sfc(sf::st_bbox(marco, crs = crs0))
   g <- g +
+    saywa_scalebar(marco_sf, "sans") +
+    saywa_north(marco_sf) +
     ggplot2::labs(title = titulo,
                   subtitle = if (nzchar(subtitulo)) subtitulo else NULL,
                   caption = cap, x = NULL, y = NULL) +
