@@ -205,3 +205,39 @@ $(document).on('shiny:connected', function () {
     if (b) b.style.visibility = 'hidden';
   });
 });
+
+// lamina en la web: el servidor manda su avance mientras trabaja
+(function () {
+  var t0 = null, last = null, timer = null;
+  function draw() {
+    var box = document.getElementById('sheet_progress');
+    if (!box || !last) return;
+    var pct = Math.max(2, Math.min(100, Math.round(100 * last.p)));
+    var seg = Math.round((Date.now() - t0) / 1000);
+    box.innerHTML = '<div class="saywa-progress"><div class="saywa-progress-top"><span>' +
+      '<i class="fas fa-spinner fa-spin"></i> ' + last.m + '</span><span class="text-muted">' +
+      pct + ' % \u00b7 ' + seg + ' s</span></div><div class="saywa-progress-track">' +
+      '<div class="saywa-progress-bar" style="width:' + pct + '%"></div></div></div>';
+  }
+  function clear() {
+    clearInterval(timer); last = null;
+    var box = document.getElementById('sheet_progress');
+    if (box && box.querySelector('.saywa-progress')) box.innerHTML = '';
+  }
+  // la lamina (o su error) llego: fuera la barra
+  $(document).on('shiny:value shiny:error', function (e) {
+    if (e.name === 'sheet_plot' && last) setTimeout(clear, 300);
+  });
+  $(document).on('shiny:connected', function () {
+    Shiny.addCustomMessageHandler('saywa-sheet-prog', function (d) {
+      if (!last || d.p <= 0.06) t0 = Date.now();
+      last = d; draw();
+      clearInterval(timer);
+      timer = setInterval(function () {
+        var box = document.getElementById('sheet_progress');
+        if (!box || !box.querySelector('.saywa-progress')) { clearInterval(timer); last = null; return; }
+        draw();
+      }, 1000);
+    });
+  });
+})();

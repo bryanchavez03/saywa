@@ -57,6 +57,7 @@ saywa_build_sheet <- function(args) {
   # progress for the bar of Mapa terreno: "fraction|message" in a small file
   avance <- function(p, m) {
     if(!is.null(args$progreso)) try(writeLines(sprintf("%.2f|%s", p, m), args$progreso), silent = TRUE)
+    if(is.function(args$enviar)) try(args$enviar(p, m), silent = TRUE)
   }
   old_prog <- options(saywa.progress = avance)
   on.exit(options(old_prog), add = TRUE)
@@ -1422,6 +1423,9 @@ function(input, output, session) {
     writeLines("0.02|Iniciando", f)
     prog_path(f); prog_start(Sys.time())
     args$progreso <- f
+    # en la web la lamina se arma en este proceso: el avance se manda al navegador
+    if(!use_mirai) args$enviar <- function(p, m)
+      session$sendCustomMessage("saywa-sheet-prog", list(p = p, m = m))
     sheet_task$invoke(args)
   })
 
