@@ -7,7 +7,7 @@ library(saywa)
 
 # background process for the map sheet --------------------------------------
 
-use_mirai <- requireNamespace("mirai", quietly = TRUE)
+use_mirai <- requireNamespace("mirai", quietly = TRUE) && isTRUE(getOption("saywa.mirai", TRUE))
 has_task_button <- utils::packageVersion("bslib") >= "0.7.0"
 sheet_timeout <- getOption("saywa.sheet_timeout", 360)   # seconds
 
