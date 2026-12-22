@@ -1,49 +1,81 @@
-# saywa 0.3.0 (en desarrollo)
+# saywa 0.4.0 (en desarrollo)
 
-* Clima, Suelo y Riego quedan juntos en el menú "Sitio".
-* Dron: se quitó la tarjeta que anunciaba la nube de puntos.
-* Web: tiempo máximo de la lámina de 6 minutos (antes quedaba en 3) e
-  instalación de `ggrepel` y `lwgeom`.
-* NDVI del mapa 3D: la imagen de Sentinel-2 la busca R (como en la lámina
-  NDVI), no el navegador; así la leyenda muestra su fecha y sus nubes.
-* Corregido: faltaba documentar `pob_cat`, `pob_valores` y `pob_etiquetar` de
-  `saywa_carto()` (R CMD check daba WARNING y fallaba en GitHub).
-* Corregido: el área del terreno dibujado salía ~0,5 % mayor (se medía sobre
-  una esfera); ahora se mide sobre el elipsoide WGS 84, como ArcGIS (con `lwgeom`).
-* Corregido: el NDVI del mapa 3D cambiaba de color con el zoom y salía en
-  cuadros de distintas fechas. Ahora usa una sola imagen de Sentinel-2 para
-  toda la vista, con su fecha y su % de nubes en la leyenda; se quitó el NDVI
-  de MODIS.
-* Lámina: la imagen satelital de una parcela o un terreno (< 3 km) se pide con
-  el doble de detalle y a zoom 18-19 donde Esri lo tiene (antes, tope 17).
-* La barra de pestañas ya no se parte en dos filas en laptops y Mac
-  (1024-1500 px).
-* Cartografía: se elige el campo con el nombre de las divisiones y de los
-  poblados, el tipo de vía y qué poblados mostrar (por ejemplo, solo
-  capitales); en la web, tope de 100 MB por .zip.
+Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
+
+## Lámina de mi terreno (nueva)
+
+* Nuevo tipo de lámina "Plano de mi terreno": el mapa grande es el terreno
+  (no la región), con su borde, los vértices, la medida de cada lado,
+  coordenadas UTM en los bordes, norte, escala gráfica y cajetín; a la derecha
+  la información del terreno, la leyenda, el cuadro de coordenadas y la
+  ubicación en el país, al estilo de las láminas de unidad productiva hechas
+  en ArcGIS. La hoja se propone como P-01.
+* Índices de Sentinel-2 (NDVI, NDRE, NDMI, NDWI, EVI, SAVI, GNDVI) recortados
+  al terreno, suavizados como en ArcGIS, con la hectárea y el % de cada clase.
+  Clases fijas (para comparar fechas) o del terreno (cinco grupos con la misma
+  área, para ver zonas aunque todo caiga en una sola clase fija).
+* La escena del índice muestra su fecha, cuántos días tiene y sus nubes; el %
+  de nubes se puede elegir (más % = imagen más reciente).
+* Fondo: imagen de Esri (más nítida; el proveedor no indica su fecha), la
+  foto de Sentinel-2 del mismo día que el índice, o el ortomosaico del dron
+  (GeoTIFF).
+* `saywa_parcela()`: de las esquinas del GPS (tabla, CSV, KML, GPX, GeoJSON o
+  SHP) al polígono, con área, perímetro y cuadro de coordenadas.
+
+## Cartografía (nueva)
+
 * Nueva pestaña Cartografía: sube tus capas en un .zip (shapefile o
   geodatabase .gdb de ArcGIS), asigna cuál es el límite, las divisiones, el
   agua, los ríos, las vías y los poblados, escribe el cajetín y descarga el
-  mapa en PNG o PDF. Funciones `saywa_carto()` y `saywa_carto_capas()`. Lee
-  las curvas de ArcGIS con `terra` y recorta cada capa al límite (evita los
-  vértices corruptos que inundaban el mapa).
+  mapa en PNG o PDF. Funciones `saywa_carto()`, `saywa_carto_capas()`,
+  `saywa_carto_campos()` y `saywa_carto_valores()`. Lee las curvas de ArcGIS
+  con `terra` y recorta cada capa al límite (evita los vértices corruptos que
+  inundaban el mapa).
+* Coordenadas UTM en los cuatro bordes (en metros, no en grados), norte y
+  escala gráfica; las capas en grados se pasan solas a su zona UTM.
+* Se elige el campo con el nombre de las divisiones y de los poblados, el tipo
+  de vía y qué poblados mostrar (por ejemplo, solo capitales); con más de 500
+  poblados se dibujan finos y se avisa; se propone sola la capa del límite.
+* En la web, tope de 100 MB por .zip.
+
+## Dron (nueva)
+
 * Nueva pestaña Dron: altura del dosel por parcela a partir del DSM y el DTM
-  (GeoTIFF de WebODM, Pix4D o Agisoft); usa las funciones `saywa_dron()`,
+  (GeoTIFF de WebODM, Pix4D o Agisoft); usa `saywa_dron()`,
   `saywa_dron_metrics()` y `saywa_dron_plot()`, muestra el gráfico y la tabla,
   y une la altura al libro de campo para el ANOVA.
-* Nuevos fondos de la lámina: índices EVI, SAVI y GNDVI (Sentinel-2) y las
-  imágenes en color falso "Agricultura" (B11, B8, B2) e "Infrarrojo color"
-  (B8, B4, B3); los dos colores falsos también en el mapa 3D de Terreno.
-* Corregido: el fondo "relieve" pedía un zoom que Esri no tiene y salía "Map
-  data not yet available".
-* Anthony Muñoz Vilca, coautor (desarrollo técnico).
 
-* Guardar y abrir proyectos (archivo `.saywa` en la computadora de cada usuario):
-  `saywa_proyecto_guardar()` y `saywa_proyecto_leer()`, y botones en la barra de la app.
-* Corregido: la app se cerraba al subir un fieldbook (columnas de color y etiqueta).
+## Terreno y mapa 3D
+
+* El área del terreno dibujado salía ~0,5 % mayor (se medía sobre una esfera);
+  ahora el área, los lados y el perímetro se miden sobre el elipsoide WGS 84,
+  como ArcGIS (con `lwgeom`).
+* NDVI del mapa 3D: una sola imagen de Sentinel-2 para toda la vista, buscada
+  por R, con su fecha y su % de nubes en la leyenda; antes cambiaba de color
+  con el zoom y salía en cuadros de distintas fechas (se quitó el NDVI de
+  MODIS). Se ve desde más lejos (zoom 7).
+* Un terreno dibujado con lados que se cruzan (como un 8) ya no cierra la app
+  con un error: se avisa y no se usa.
+
+## Corregido
+
+* La última clase de los índices y de la pendiente nunca se asignaba: la
+  "vegetación densa" (más de 0,6) salía en 0 % y se pintaba como "moderada",
+  y la pendiente más fuerte no aparecía (lámina NDVI, fondos de índice,
+  pendiente y lámina del terreno).
+* Faltaba documentar argumentos de `saywa_carto()` (R CMD check daba WARNING).
+* Índice de pkgdown con riego, suelos y cartografía.
+
+* Anthony Muñoz Vilca, coautor (desarrollo técnico).
 
 ## Lámina de ubicación
 
+* La imagen satelital de una parcela o un terreno (< 3 km) se pide con el
+  doble de detalle y a zoom 18-19 donde Esri lo tiene (antes, tope 17).
+* Nuevos fondos: índices EVI, SAVI y GNDVI (Sentinel-2) y las imágenes en
+  color falso "Agricultura" (B11, B8, B2) e "Infrarrojo color" (B8, B4, B3).
+* Corregido: el fondo "relieve" pedía un zoom que Esri no tiene y salía "Map
+  data not yet available".
 * Armador de láminas: plantillas `"clasica"`, `"columna"`, `"circulos"` (lupas
   circulares unidas al mapa con líneas punteadas y la foto en un círculo) y
   `"solo_mapa"`; paneles que se prenden y apagan (`paneles`), lupas propias
@@ -91,6 +123,14 @@
 
 ## App
 
+* Web (shinyapps.io): la lámina se arma en el mismo proceso, porque el
+  proceso aparte se quedaba sin memoria y la lámina fallaba con "19 |
+  Connection reset"; la barra muestra el avance real y un aviso pide no
+  recargar la página. El tiempo máximo es de 6 minutos.
+* Clima, Suelo y Riego quedan juntos en el menú "Sitio".
+* La barra de pestañas ya no se parte en dos filas en laptops y Mac
+  (1024-1500 px).
+* Dron: se quitó la tarjeta que anunciaba la nube de puntos.
 * Terreno: herramienta Medir y selector de imágenes de otras fechas (Esri
   Wayback) para comparar con la actual.
 * Lámina: `voltear` para poner los mapas de ubicación a la izquierda o abajo;
