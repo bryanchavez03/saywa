@@ -21,18 +21,24 @@ saywa_carto(
   pob_cat = NULL,
   pob_valores = NULL,
   pob_etiquetar = FALSE,
+  uso = NULL,
+  uso_campo = NULL,
+  uso_etiquetar = TRUE,
   titulo = "Mapa de cartografía básica",
   subtitulo = "",
   institucion = "",
   fuente_txt = "",
   escala = "",
   fecha = format(Sys.Date(), "\%d/\%m/\%Y"),
+  autor = "",
+  lamina = "C-01",
+  nombres_oficiales = TRUE,
   colores = NULL
 )
 
 saywa_carto_capas(fuente)
 
-saywa_carto_campos(fuente, capa)
+saywa_carto_campos(fuente, capa, ejemplo = FALSE)
 
 saywa_carto_valores(fuente, capa, campo)
 }
@@ -49,31 +55,54 @@ rivers, roads and populated places. \code{NULL} skips that role.}
 \item{div_campo, pob_campo}{Character scalars or \code{NULL}. Attribute field with
 the label for the divisions and for the populated places.}
 
+\item{vias_campo}{Character scalar or \code{NULL}. Attribute field used to color
+the roads by type (for example \code{NIVVIA}). \code{NULL} draws them in one color.}
+
 \item{pob_cat, pob_valores}{Field of the populated places and the values of
 that field to show (for example, only capitals). \code{NULL} shows them all.}
 
 \item{pob_etiquetar}{Logical. Write the names of the populated places (only
 when there are 60 or fewer).}
 
-\item{vias_campo}{Character scalar or \code{NULL}. Attribute field used to color
-the roads by type (for example \code{NIVVIA}). \code{NULL} draws them in one color.}
+\item{uso, uso_campo}{Character scalars or \code{NULL}. Polygon layer with the land
+use (or the plots of a farm) and its attribute field with the class
+(forest, crop, fallow...). Each class gets its color, hectares and
+percentage in the legend, clipped to the boundary.}
+
+\item{uso_etiquetar}{Logical. Write the class and hectares of each land-use
+polygon on the map (only when there are 40 or fewer).}
 
 \item{titulo, subtitulo}{Character scalars. Title and subtitle of the map.}
 
-\item{institucion, fuente_txt, escala}{Character scalars. Text shown in the
-cajetin: institution, data source and scale.}
+\item{institucion, fuente_txt}{Character scalars. Institution and data source
+shown in the sheet.}
+
+\item{escala}{Scale of the map, such as \code{"1:500 000"} or \code{500000}. Empty (the
+default) uses the largest usual scale at which the area fits; the printed
+scale is always the drawn one, on an A3 sheet (42 x 29.7 cm).}
 
 \item{fecha}{Character scalar. Date for the cajetin (default = today).}
+
+\item{autor, lamina}{Character scalars. Author and sheet code of the title
+block.}
+
+\item{nombres_oficiales}{Logical. When the label field of the divisions holds
+Peruvian UBIGEO codes (2, 4 or 6 digits), write the official name of the
+department, province or district instead (needs the \code{geoperu} package).}
 
 \item{colores}{Named character vector with the colors. Recognized names:
 \code{limite}, \code{relleno}, \code{division}, \code{agua}, \code{rio}, \code{via}, \code{poblado}.}
 
 \item{capa}{Character scalar. Name of one layer of \code{fuente}.}
 
+\item{ejemplo}{Logical. Name each field with an example of its content, such as
+\code{NOMDIS (ej.: 100701)}, to choose without knowing the table.}
+
 \item{campo}{Character scalar. Name of an attribute field of \code{capa}.}
 }
 \value{
-A \code{ggplot} object (printable and saved with \code{\link[ggplot2:ggsave]{ggplot2::ggsave()}}).
+A \code{ggplot} object laid out for an A3 sheet; save it with
+\code{\link[=saywa_save]{saywa_save()}}.
 
 \code{saywa_carto_capas()} returns a \code{data.frame} with the available
 layers (name, geometry type and number of records).
@@ -105,6 +134,6 @@ m <- saywa_carto("mi_zona.gdb", limite = "AmbitosZF",
                  vias = "ViaTerr", vias_campo = "NIVVIA",
                  poblados = "CenPoblado", pob_campo = "NOMBCP",
                  titulo = "Mapa base - Mi zona")
-ggplot2::ggsave("mapa.png", m, width = 12, height = 9, dpi = 300)
+saywa_save(m, "mapa.png", paper = "A3")
 }
 }

@@ -28,24 +28,15 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   bb <- sf::st_bbox(pol)
   w <- bb[["xmax"]] - bb[["xmin"]]
   h <- bb[["ymax"]] - bb[["ymin"]]
-  # margen alrededor del terreno: 25 % del lado mayor, al menos 30 m
+  # margen alrededor del terreno: 25 % del lado mayor, al menos 30 m. El mapa
+  # mide 26 x 25 cm en la hoja A3 y su marco sale de una escala redonda: la
+  # escala escrita es la que se dibuja
   m <- max(30, 0.25 * max(w, h))
-  marco <- c(xmin = bb[["xmin"]] - m, xmax = bb[["xmax"]] + m,
-             ymin = bb[["ymin"]] - m, ymax = bb[["ymax"]] + m)
-  # el mapa ocupa 0.66 x 0.86 de una hoja A3 apaisada (42 x 29.7 cm):
-  # se agranda el lado corto para no deformar el mapa
-  asp_panel <- (0.66 * 42) / (0.86 * 29.7)
-  mw <- marco[["xmax"]] - marco[["xmin"]]
-  mh <- marco[["ymax"]] - marco[["ymin"]]
-  if (mw / mh < asp_panel) {
-    d <- (mh * asp_panel - mw) / 2
-    marco[c("xmin", "xmax")] <- marco[c("xmin", "xmax")] + c(-d, d)
-  } else {
-    d <- (mw / asp_panel - mh) / 2
-    marco[c("ymin", "ymax")] <- marco[c("ymin", "ymax")] + c(-d, d)
-  }
+  mapa_w <- 26; mapa_h <- 25
+  me <- saywa_marco_escala(bb, m, mapa_w, mapa_h)
+  marco <- me$marco
+  escala <- me$escala
   ext <- sf::st_as_sfc(sf::st_bbox(marco, crs = sf::st_crs(epsg)))
-  escala <- saywa_round_scale((marco[["xmax"]] - marco[["xmin"]]) / (0.66 * 0.42))
 
   # indice satelital recortado al terreno
   ind <- NULL
@@ -86,21 +77,39 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   saywa_progress(0.65, "Dibujando el terreno")
   v <- p$vertices
   cen <- sf::st_coordinates(suppressWarnings(sf::st_centroid(pol)))[1, ]
-  # etiqueta de cada vertice, empujada hacia afuera del terreno
-  dx <- v$este - cen[1]; dy <- v$norte - cen[2]
-  r <- sqrt(dx^2 + dy^2); r[r == 0] <- 1
-  off <- 0.045 * (marco[["xmax"]] - marco[["xmin"]])
-  v$lx <- v$este + dx / r * off
-  v$ly <- v$norte + dy / r * off
-  sig <- c(2:nrow(v), 1)
+  n <- nrow(v)
+  sig <- c(seq_len(n)[-1], 1)
+  ant <- c(n, seq_len(n - 1))
+  # etiqueta de cada vertice hacia afuera del terreno, por la bisectriz de sus
+  # dos lados (desde el centro caia encima de los lados en terrenos con entrantes)
+  uni <- function(x, y) { d <- sqrt(x^2 + y^2); d[d == 0] <- 1; cbind(x / d, y / d) }
+  a <- uni(v$este[ant] - v$este, v$norte[ant] - v$norte)
+  b <- uni(v$este[sig] - v$este, v$norte[sig] - v$norte)
+  dir <- -(a + b)
+  recto <- sqrt(rowSums(dir^2)) < 0.05
+  dir[recto, ] <- cbind(-b[recto, 2], b[recto, 1])
+  dir <- uni(dir[, 1], dir[, 2])
+  eps <- 0.02 * min(v$distancia_m)
+  prueba <- sf::st_as_sf(data.frame(x = v$este + dir[, 1] * eps, y = v$norte + dir[, 2] * eps),
+                         coords = c("x", "y"), crs = epsg)
+  adentro <- lengths(sf::st_intersects(prueba, pol)) > 0
+  dir[adentro, ] <- -dir[adentro, ]
+  cm <- escala / 100  # metros del terreno en 1 cm de la hoja
+  v$lx <- v$este + dir[, 1] * 0.75 * cm
+  v$ly <- v$norte + dir[, 2] * 0.75 * cm
+  # con muchos vertices se rotula uno de cada k (todos van en el dibujo)
+  k_v <- max(1, ceiling(n / 40))
+  rot <- v[seq(1, n, by = k_v), ]
+  # la medida va sobre el lado; en lados de menos de 2 cm en la hoja no cabe y
+  # se lee en el cuadro de coordenadas
   lados <- data.frame(x = (v$este + v$este[sig]) / 2, y = (v$norte + v$norte[sig]) / 2,
-                      txt = sprintf("%.2f m", v$distancia_m))
+                      txt = sprintf("%.2f m", v$distancia_m))[v$distancia_m / cm >= 2, ]
 
   mapa <- ggplot2::ggplot() +
     capa_fondo +
     {if (!is.null(ind)) list(
       ggplot2::geom_raster(data = ind$df, ggplot2::aes(.data$x, .data$y, fill = .data$clase),
-                           alpha = if (is.null(capa_fondo)) 1 else 0.65, interpolate = FALSE),
+                           alpha = if (is.null(capa_fondo)) 1 else 0.55, interpolate = FALSE),
       ggplot2::scale_fill_manual(values = stats::setNames(ind$tabla$color,
                                                           ind$tabla$clase),
                                  drop = FALSE, guide = "none"))} +
@@ -113,7 +122,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     ggplot2::geom_point(data = v, ggplot2::aes(x = .data$este, y = .data$norte),
                         shape = 21, size = 2.6, fill = style$accent, color = "white",
                         stroke = 0.8) +
-    ggplot2::geom_label(data = v, ggplot2::aes(x = .data$lx, y = .data$ly,
+    ggplot2::geom_label(data = rot, ggplot2::aes(x = .data$lx, y = .data$ly,
                                                label = .data$vertice),
                         size = 2.8, family = font_family, fontface = "bold",
                         fill = "white", label.size = 0.25) +
@@ -121,7 +130,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     saywa_north(ext) +
     ggplot2::labs(title = title,
                   subtitle = paste0("Escala 1:", saywa_format_scale(escala),
-                                    "  \u00b7  WGS 84 / UTM zona ", zona),
+                                    " (hoja A3)  \u00b7  WGS 84 / UTM zona ", zona),
                   x = NULL, y = NULL) +
     ggplot2::theme_bw(base_size = 10, base_family = font_family) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12),
@@ -129,8 +138,11 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     saywa_marco_utm(epsg, marco)
 
   # paneles de la derecha
+  hoja <- as.Date(date, format = "%d/%m/%Y")
+  if (is.na(hoja)) hoja <- Sys.Date()
   saywa_progress(0.8, "Armando el cuadro de coordenadas")
-  fmt <- function(x, d = 2) format(round(x, d), nsmall = d, big.mark = " ", trim = TRUE)
+  fmt <- function(x, d = 2) format(round(x, d), nsmall = d, big.mark = " ", trim = TRUE,
+                                scientific = FALSE)
   filas <- c(
     "Centroide" = sprintf("%s mE ; %s mN", fmt(cen[1], 0), fmt(cen[2], 0)),
     "Referencia espacial" = paste("WGS 84 UTM Zona", zona),
@@ -141,7 +153,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 Sentinel-2 (", ind$info$res, ")"),
     "Escena" = sprintf("%s (hace %d d\u00edas) \u00b7 nubes %s %%",
                        format(ind$fecha, "%d/%m/%Y"),
-                       as.integer(Sys.Date() - as.Date(ind$fecha)), round(100 * ind$nubes)),
+                       max(0L, as.integer(hoja - as.Date(ind$fecha))), round(100 * ind$nubes)),
     "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
       "fijas (comparables entre fechas)",
     "Promedio en el terreno" = sprintf("%.2f", ind$media))
@@ -165,7 +177,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   saywa_progress(0.9, "Armando la l\u00e1mina")
   pie <- paste(c(fuentes, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
   cowplot::ggdraw() +
-    cowplot::draw_plot(mapa, x = 0.01, y = 0.04, width = 0.66, height = 0.94) +
+    cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),
+                       x = 0.005, y = 0.035, width = 0.67, height = 0.955) +
     # ubicacion en el pais: recuadro chico en la esquina del mapa
     cowplot::draw_plot(ubic, x = 0.555, y = 0.085, width = 0.095, height = 0.17) +
     cowplot::draw_plot(info_p, x = 0.68, y = 0.775, width = 0.31, height = 0.205) +
@@ -303,13 +316,17 @@ saywa_plano_leyenda <- function(ind, accent, font_family = "sans", area_ha = NA)
 # cuadro de coordenadas como en un plano perimetrico
 saywa_cuadro_vertices <- function(p, font_family = "sans", accent = "#C62828") {
   v <- p$vertices
+  total <- nrow(v)
+  # hasta 24 filas se leen; de ahi en adelante se avisa cuantos faltan
+  if (total > 24) v <- v[1:23, ]
   n <- nrow(v)
-  filas <- n + 1
+  filas <- n + 1 + (total > 24)
   y <- 0.80 - (seq_len(filas) - 0.5) * (0.76 / filas)
   cols <- c(0.03, 0.17, 0.38, 0.58, 0.80)
   cab <- c("V\u00e9rtice", "Lado", "Dist. (m)", "Este (m)", "Norte (m)")
   tam <- max(1.8, min(2.7, 30 / filas))
-  fmt <- function(x) format(round(x, 2), nsmall = 2, big.mark = " ", trim = TRUE)
+  fmt <- function(x) format(round(x, 2), nsmall = 2, big.mark = " ", trim = TRUE,
+                                scientific = FALSE)
   datos <- cbind(v$vertice, v$lado, fmt(v$distancia_m), fmt(v$este), fmt(v$norte))
   g <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.86, ymax = 1,
@@ -322,8 +339,13 @@ saywa_cuadro_vertices <- function(p, font_family = "sans", accent = "#C62828") {
     ggplot2::annotate("segment", x = 0.02, xend = 0.98, y = y[1] - 0.5 * (0.76 / filas),
                       yend = y[1] - 0.5 * (0.76 / filas), linewidth = 0.3)
   for (j in seq_along(cols))
-    g <- g + ggplot2::annotate("text", x = cols[j], y = y[-1], label = datos[, j],
+    g <- g + ggplot2::annotate("text", x = cols[j], y = y[1 + seq_len(n)], label = datos[, j],
                                hjust = 0, size = tam, family = font_family)
+  if (total > 24)
+    g <- g + ggplot2::annotate("text", x = cols[1], y = y[filas], hjust = 0, size = tam,
+                               family = font_family, fontface = "italic",
+                               label = sprintf("... y %d v\u00e9rtices m\u00e1s (%d en total)",
+                                               total - n, total))
   g +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void() +

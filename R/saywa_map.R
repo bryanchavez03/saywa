@@ -668,6 +668,15 @@ saywa_map <- function(georef,
     rivers = !is.null(layers$rios)
   )
 
+  # real scale of the main map on the A3 sheet, measured on its drawn frame
+  # (before, a rounded estimate was printed)
+  bm <- saywa_img_box(frames$main, bb_main, width, height,
+                      margins = saywa_panel_margins(p_main))
+  main_scale <- signif((bb_main[["xmax"]] - bb_main[["xmin"]]) /
+                         ((bm[["x1"]] - bm[["x0"]]) * width / 100), 3)
+  p_main <- p_main + ggplot2::labs(
+    subtitle = paste0("Escala 1:", saywa_format_scale(main_scale), " (hoja A3)"))
+
   # title block (cajetin) -------------------------------------------------------
 
   p_cajetin <- saywa_cajetin(

@@ -1347,13 +1347,22 @@ function(input, output, session) {
       updateTextInput(session, "sheet", value = "L-01")
   }, ignoreInit = TRUE)
 
+  # fecha de hoy en la computadora del usuario: en la web el servidor esta en
+  # hora UTC y desde las 7 p. m. (Peru) ya ponia la fecha de manana
+  observeEvent(input$hoy_local, {
+    if(isTRUE(input$date %in% format(Sys.Date() + (-1:1), "%d/%m/%Y")))
+      updateTextInput(session, "date", value = input$hoy_local)
+  }, once = TRUE)
+
   sheet_args <- function() {
     common <- list(project = input$project, author = input$author,
                    advisor = input$advisor, institution = input$institution,
                    style = style())
     if(identical(input$sheet_type, "plano")) {
       ter <- dibujo()
-      if(is.null(ter)) ter <- sf::st_union(sf::st_geometry(georef()))
+      # sin terreno dibujado: el contorno que encierra todas las parcelas (la
+      # union de parcelas separadas no es un solo poligono)
+      if(is.null(ter)) ter <- sf::st_convex_hull(sf::st_union(sf::st_geometry(georef())))
       titulo <- if(identical(input$title, "Mapa de ubicaci\u00f3n del \u00e1rea de estudio")) NULL else input$title
       return(list(tipo = "plano", common = common, plano = list(
         terreno = ter, title = titulo, sheet = input$sheet, date = input$date,
@@ -2131,6 +2140,8 @@ function(input, output, session) {
       showNotification("No se pudo descomprimir el .zip.", type = "error", duration = 8)
       carto_src(NULL); carto_capas(NULL); return()
     }
+    # terra tarda unos segundos en cargar: mejor ahora que al elegir una capa
+    requireNamespace("terra", quietly = TRUE)
     cap <- tryCatch(saywa::saywa_carto_capas(d), error = function(e) {
       showNotification(paste("No se encontraron capas:", conditionMessage(e)),
                        type = "error", duration = 10); NULL })
@@ -2158,6 +2169,12 @@ function(input, output, session) {
       conditionalPanel("input.carto_div !== ''",
         selectInput("carto_div_campo", tr("Nombre de cada divisi\u00f3n", "Name of each division"),
                     choices = NULL)),
+      selectInput("carto_uso", tr("Uso de suelo / parcelas", "Land use / plots"), choices = sel(pols)),
+      conditionalPanel("input.carto_uso !== ''",
+        selectInput("carto_uso_campo", tr("Clase de uso (campo)", "Land-use class (field)"),
+                    choices = NULL),
+        checkboxInput("carto_uso_etq", tr("Escribir clase y ha en el mapa (hasta 40 pol\u00edgonos)",
+                                          "Write class and ha on the map (up to 40 polygons)"), TRUE)),
       selectInput("carto_agua", tr("Masas de agua", "Water bodies"), choices = sel(pols)),
       selectInput("carto_rios", tr("R\u00edos / drenajes", "Rivers"),
                   choices = sel(c(lins, pols))),
@@ -2180,26 +2197,32 @@ function(input, output, session) {
   carto_campos <- function(capa) {
     d <- carto_src()
     if (is.null(d) || is.null(capa) || !nzchar(capa)) return(character(0))
-    tryCatch(saywa::saywa_carto_campos(d, capa), error = function(e) character(0))
+    tryCatch(saywa::saywa_carto_campos(d, capa, ejemplo = TRUE), error = function(e) character(0))
   }
-  adivina <- function(f, pat) { k <- grep(pat, f, ignore.case = TRUE); if (length(k)) f[k[1]] else "" }
+  adivina <- function(f, pat) { k <- grep(pat, f, ignore.case = TRUE); if (length(k)) unname(f[k[1]]) else "" }
+  uso_patron <- "USO|COBERT|CULTIVO|CLASE|LEYENDA|CATEG|TIPO|DESCR|^NOM"
   observeEvent(input$carto_div, {
     f <- carto_campos(input$carto_div)
     updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", "(sin nombres)"),
-                                                              stats::setNames(f, f)),
+                                                              f),
                       selected = adivina(f, "^NOM|NAME|NOMB"))
+  }, ignoreNULL = TRUE)
+  observeEvent(input$carto_uso, {
+    f <- carto_campos(input$carto_uso)
+    updateSelectInput(session, "carto_uso_campo", choices = f,
+                      selected = adivina(f, uso_patron))
   }, ignoreNULL = TRUE)
   observeEvent(input$carto_vias, {
     f <- carto_campos(input$carto_vias)
     updateSelectInput(session, "carto_vias_campo", choices = c(stats::setNames("", "(un solo color)"),
-                                                               stats::setNames(f, f)),
+                                                               f),
                       selected = adivina(f, "NIVVIA|TIPO|CLASE|JERAR|CATEG"))
   }, ignoreNULL = TRUE)
   observeEvent(input$carto_pob, {
     f <- carto_campos(input$carto_pob)
     updateSelectInput(session, "carto_pob_campo", choices = f, selected = adivina(f, "^NOM|NAME|NOMB"))
     updateSelectInput(session, "carto_pob_cat", choices = c(stats::setNames("", "(no filtrar)"),
-                                                            stats::setNames(f, f)),
+                                                            f),
                       selected = adivina(f, "CATEG|CATG|CAPITAL|JERAR"))
   }, ignoreNULL = TRUE)
   observeEvent(list(input$carto_pob, input$carto_pob_cat), {
@@ -2224,6 +2247,16 @@ function(input, output, session) {
       return(NULL)
     }
     nz <- function(x) if (!is.null(x) && nzchar(x)) x else NULL
+    # si la lista de campos aun no llego al navegador, se usa el campo propuesto
+    uso_campo <- nz(input$carto_uso_campo)
+    if (!is.null(nz(input$carto_uso))) {
+      f <- carto_campos(input$carto_uso)
+      if (is.null(uso_campo) || !uso_campo %in% f) uso_campo <- nz(adivina(f, uso_patron))
+      if (is.null(uso_campo)) {
+        showNotification("Elige el campo con la clase de uso de suelo.", type = "warning", duration = 8)
+        return(NULL)
+      }
+    }
     withProgress(message = "Generando el mapa cartogr\u00e1fico...", value = 0.5, {
       tryCatch(withCallingHandlers(
         saywa::saywa_carto(
@@ -2236,7 +2269,11 @@ function(input, output, session) {
           pob_cat = nz(input$carto_pob_cat),
           pob_valores = if (length(input$carto_pob_val)) input$carto_pob_val else NULL,
           pob_etiquetar = isTRUE(input$carto_pob_etq),
+          uso = nz(input$carto_uso), uso_campo = uso_campo,
+          uso_etiquetar = isTRUE(input$carto_uso_etq),
           titulo = input$carto_titulo, subtitulo = input$carto_sub,
+          autor = input$carto_autor, lamina = input$carto_lamina,
+          fecha = if (is.null(input$hoy_local)) format(Sys.Date(), "%d/%m/%Y") else input$hoy_local,
           institucion = input$carto_inst, escala = input$carto_escala,
           fuente_txt = input$carto_fuente),
         message = function(m) {
@@ -2254,23 +2291,23 @@ function(input, output, session) {
   output$carto_plot <- renderImage({
     m <- carto_map(); req(m)
     f <- tempfile(fileext = ".png")
-    ggplot2::ggsave(f, m, width = 24, height = 18, units = "cm", dpi = 130, bg = "white")
+    # hoja A3 completa, como la descarga
+    ggplot2::ggsave(f, m, width = 42, height = 29.7, units = "cm", dpi = 90, bg = "white")
     list(src = f, contentType = "image/png", alt = "carto",
-         style = "width:100%;max-width:900px;height:auto;display:block;margin:0 auto;")
+         style = "width:100%;max-width:1400px;height:auto;display:block;margin:0 auto;")
   }, deleteFile = TRUE)
 
   output$dl_carto_png <- downloadHandler(
     filename = function() "mapa_cartografia.png",
     content = function(file) {
       m <- carto_map(); req(m)
-      ggplot2::ggsave(file, m, width = 24, height = 18, units = "cm", dpi = 300, bg = "white")
+      saywa::saywa_save(m, file, paper = "A3")
     })
 
   output$dl_carto_pdf <- downloadHandler(
     filename = function() "mapa_cartografia.pdf",
     content = function(file) {
       m <- carto_map(); req(m)
-      ggplot2::ggsave(file, m, width = 24, height = 18, units = "cm",
-                      device = "pdf", bg = "white")
+      saywa::saywa_save(m, file, paper = "A3")
     })
 }

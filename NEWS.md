@@ -24,6 +24,14 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
 
 ## Cartografía (nueva)
 
+* Hoja A3 completa: mapa, información, leyenda con todo lo que está en el mapa
+  (antes solo vías), ubicación en el país y cajetín. La escala es automática o
+  la que escribas.
+* Uso de suelo o parcelas de un predio: elige la capa y el campo con la clase;
+  cada clase lleva su color, hectáreas y % (recortadas al límite), y su nombre
+  en el mapa, como en las láminas de unidad productiva.
+* Cada campo se muestra con un ejemplo de su contenido. Los códigos UBIGEO se
+  escriben como nombres oficiales (1006 = Leoncio Prado).
 * Nueva pestaña Cartografía: sube tus capas en un .zip (shapefile o
   geodatabase .gdb de ArcGIS), asigna cuál es el límite, las divisiones, el
   agua, los ríos, las vías y los poblados, escribe el cajetín y descarga el
@@ -59,6 +67,19 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
 
 ## Corregido
 
+* La escala numérica de las láminas (ubicación y terreno) era un redondeo y no
+  coincidía con la barra gráfica: por ejemplo, decía 1:150 000 en un mapa
+  dibujado a cerca de 1:90 000. Ahora es la escala real en la hoja A3.
+* Lámina de mi terreno: sin terreno dibujado unía las parcelas en un polígono
+  cruzado; ahora usa el contorno que las encierra. Un archivo con varios
+  polígonos usa el más grande y avisa. Las etiquetas de los vértices ya no
+  caen sobre los lados, y más de 24 vértices ya no desbordan el cuadro.
+* Web: desde las 7 p. m. (hora de Perú) la lámina ponía la fecha del día
+  siguiente; ahora es la fecha de la computadora del usuario.
+* Los botones se leen (texto blanco), las listas vacías dicen "(ninguna)" y
+  los campos de archivo ya no muestran código.
+* Cartografía: con un .zip de shapefiles las listas de capas salían vacías (solo
+  servía con .gdb), y un límite con vértices repetidos daba error.
 * La última clase de los índices y de la pendiente nunca se asignaba: la
   "vegetación densa" (más de 0,6) salía en 0 % y se pintaba como "moderada",
   y la pendiente más fuerte no aparecía (lámina NDVI, fondos de índice,

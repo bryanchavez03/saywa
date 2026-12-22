@@ -8,6 +8,21 @@ saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
       sf::st_read(puntos, quiet = TRUE)
   }
   if (inherits(puntos, "sfc")) puntos <- sf::st_sf(geometry = puntos)
+  # un archivo o dibujo con varios poligonos: se usa el mas grande (antes se
+  # juntaban todas las esquinas en un solo poligono cruzado)
+  if (inherits(puntos, "sf") &&
+      any(as.character(sf::st_geometry_type(puntos)) %in%
+          c("POLYGON", "MULTIPOLYGON", "GEOMETRYCOLLECTION"))) {
+    g <- sf::st_geometry(sf::st_zm(puntos))
+    g <- suppressWarnings(sf::st_collection_extract(g, "POLYGON"))
+    g <- suppressWarnings(sf::st_cast(sf::st_cast(g, "MULTIPOLYGON"), "POLYGON"))
+    if (length(g) > 1) {
+      warning("Hay ", length(g), " pol\u00edgonos: se usa el m\u00e1s grande.", call. = FALSE)
+      g <- g[which.max(as.numeric(sf::st_area(g)))]
+    }
+    # solo el borde de afuera (sin huecos)
+    puntos <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(g[[1]][1]), crs = sf::st_crs(g)))
+  }
   if (inherits(puntos, "sf")) {
     xy <- sf::st_coordinates(sf::st_transform(sf::st_zm(puntos), 4326))[, 1:2, drop = FALSE]
   } else {

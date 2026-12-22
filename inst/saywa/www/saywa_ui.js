@@ -241,3 +241,9 @@ $(document).on('shiny:connected', function () {
     });
   });
 })();
+
+// fecha de hoy en la computadora del usuario (el servidor web esta en UTC)
+$(document).on('shiny:connected', function () {
+  var d = new Date(), z = function (n) { return ('0' + n).slice(-2); };
+  Shiny.setInputValue('hoy_local', z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear());
+});

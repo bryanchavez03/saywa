@@ -614,9 +614,10 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-home-h { color: #325d88; font-size: 1.25rem; font-weight: 700; margin: 30px 0 12px; }
 .saywa-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .saywa-card { text-align: left; background: #fff; border: 1px solid #e3e6ea; border-radius: 10px;
-  padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; cursor: pointer;
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 4px;
   transition: box-shadow .15s, transform .15s, border-color .15s; }
-.saywa-card:hover { box-shadow: 0 6px 16px rgba(50,93,136,.15); transform: translateY(-2px);
+.saywa-cards .saywa-card { cursor: pointer; }
+.saywa-cards .saywa-card:hover { box-shadow: 0 6px 16px rgba(50,93,136,.15); transform: translateY(-2px);
   border-color: #325d88; }
 .saywa-card .fa, .saywa-card svg { color: #325d88; font-size: 1.5rem; margin-bottom: 4px; }
 .saywa-card strong { color: #222; font-size: 1.02rem; }
@@ -677,3 +678,9 @@ html[data-lang="en"] .lang-es { display: none !important; }
   color: #325d88; font-weight: 600; margin: .4rem 0; }
 html.shiny-busy .saywa-web-wait { visibility: visible; opacity: 1; max-height: 4em;
   transition: visibility 0s 1s, opacity .2s 1s; }
+
+/* texto de los botones: el gris de .saywa-card span lo dejaba ilegible */
+.saywa-card .btn span, .saywa-card .btn .fa, .saywa-card .btn i { color: inherit; font-size: inherit; }
+.saywa-card .btn-file { color: #fff; }
+/* listas con la opcion vacia ("(ninguna)"): el texto salia cortado en "(" */
+.selectize-control.single .selectize-input:not(.has-items) > input { width: 100% !important; }
