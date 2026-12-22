@@ -478,7 +478,7 @@ saywa_slope_layer <- function(dem, extent, area, font_family = "sans") {
   v <- terra::values(terra::mask(terra::resample(s, grid, method = "bilinear"), area_v), mat = FALSE)
   if(all(is.na(v))) return(NULL)
 
-  k <- findInterval(v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  k <- pmin(pmax(findInterval(v, cl$desde), 1L), nrow(cl))
   col <- ifelse(is.na(v), "#FFFFFF00", cl$color[k])
   image <- matrix(col, nrow = h, ncol = w, byrow = TRUE)
   pct <- tabulate(k[!is.na(v)], nbins = nrow(cl)) / sum(!is.na(v)) * 100

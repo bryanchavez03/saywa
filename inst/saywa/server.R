@@ -1340,6 +1340,13 @@ function(input, output, session) {
                titulo = vapply(parts, function(p) if(length(p) >= 4) paste(p[-(1:3)], collapse = ",") else "", ""))
   }
 
+  observeEvent(input$sheet_type, {
+    if(identical(input$sheet_type, "plano") && identical(input$sheet, "L-01"))
+      updateTextInput(session, "sheet", value = "P-01")
+    if(!identical(input$sheet_type, "plano") && identical(input$sheet, "P-01"))
+      updateTextInput(session, "sheet", value = "L-01")
+  }, ignoreInit = TRUE)
+
   sheet_args <- function() {
     common <- list(project = input$project, author = input$author,
                    advisor = input$advisor, institution = input$institution,
@@ -1350,10 +1357,12 @@ function(input, output, session) {
       titulo <- if(identical(input$title, "Mapa de ubicaci\u00f3n del \u00e1rea de estudio")) NULL else input$title
       return(list(tipo = "plano", common = common, plano = list(
         terreno = ter, title = titulo, sheet = input$sheet, date = input$date,
-        fondo = if(identical(input$fondo, "topografico")) "topografico" else "satelital",
+        fondo = if(identical(input$fondo, "topografico")) "topografico" else
+          if(is.null(input$plano_fondo)) "satelital" else input$plano_fondo,
         indice = if(isTRUE(input$fondo %in% c("ndvi", "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi")))
           input$fondo else NULL,
-        nubes = max(0.05, input$ndvi_nubes / 100),
+        nubes = max(0.01, if(is.null(input$plano_nubes)) 0.2 else input$plano_nubes / 100),
+        clases = if(is.null(input$plano_clases)) "fijas" else input$plano_clases,
         ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else NULL)))
     }
     if(identical(input$sheet_type, "ndvi")) {

@@ -1,4 +1,5 @@
 
+
 # Lamina de un terreno (plano perimetrico), al estilo de las laminas de unidad
 # productiva hechas en ArcGIS: el mapa grande es el terreno, con su borde, los
 # vertices, la medida de cada lado, coordenadas UTM, norte y escala; a la
@@ -9,11 +10,13 @@
 saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         advisor = NULL, institution = NULL,
                         date = format(Sys.Date(), "%d/%m/%Y"), sheet = "P-01",
-                        fondo = c("satelital", "topografico", "ninguno"),
+                        fondo = c("satelital", "sentinel", "topografico", "ninguno"),
                         ortomosaico = NULL, indice = NULL, nubes = 0.1,
-                        suave = TRUE, style = saywa_style()) {
+                        clases = c("fijas", "terreno"), suave = TRUE,
+                        style = saywa_style()) {
 
   fondo <- match.arg(fondo)
+  clases <- match.arg(clases)
   font_family <- saywa_font(style$font)
   if (is.null(title) || !nzchar(title)) title <- "Plano del terreno"
   p <- saywa_parcela(terreno)
@@ -44,33 +47,40 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   ext <- sf::st_as_sfc(sf::st_bbox(marco, crs = sf::st_crs(epsg)))
   escala <- saywa_round_scale((marco[["xmax"]] - marco[["xmin"]]) / (0.66 * 0.42))
 
-  # fondo: dron, o imagen de Esri
-  saywa_progress(0.3, "Descargando el fondo del mapa")
-  capa_fondo <- NULL
-  fuentes <- character(0)
-  if (!is.null(ortomosaico)) {
-    capa_fondo <- saywa_orto_layer(ortomosaico, ext)
-    if (!is.null(capa_fondo)) fuentes <- "Ortomosaico del dron"
-  }
-  if (is.null(capa_fondo) && fondo != "ninguno") {
-    capa_fondo <- suppressWarnings(saywa_tiles(ext, fondo))
-    if (!is.null(capa_fondo)) fuentes <- "Imagen: Esri, Maxar, Earthstar Geographics"
-  }
-
   # indice satelital recortado al terreno
   ind <- NULL
   if (!is.null(indice)) {
-    saywa_progress(0.5, "Calculando el \u00edndice en el terreno")
-    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha),
+    saywa_progress(0.3, "Calculando el \u00edndice en el terreno")
+    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases),
                     error = function(e) {
                       warning("No se pudo calcular el \u00edndice: ", conditionMessage(e),
                               call. = FALSE)
                       NULL
                     })
-    if (!is.null(ind))
-      fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA), escena del ",
-                                   format(ind$fecha, "%d/%m/%Y")))
   }
+
+  # fondo: dron; o Sentinel-2 del mismo dia que el indice; o imagen de Esri
+  saywa_progress(0.5, "Descargando el fondo del mapa")
+  capa_fondo <- NULL
+  fuentes <- character(0)
+  if (!is.null(ortomosaico)) {
+    capa_fondo <- saywa_orto_layer(ortomosaico, ext)
+    if (!is.null(capa_fondo)) fuentes <- "Fondo: ortomosaico del dron"
+  }
+  if (is.null(capa_fondo) && fondo == "sentinel" && !is.null(ind)) {
+    capa_fondo <- saywa_s2_color(ext, ind$escena)
+    if (!is.null(capa_fondo)) fuentes <- paste0("Fondo: Sentinel-2 color real del ",
+                                                format(ind$fecha, "%d/%m/%Y"),
+                                                " (misma escena que el \u00edndice)")
+  }
+  if (is.null(capa_fondo) && fondo != "ninguno") {
+    capa_fondo <- suppressWarnings(saywa_tiles(ext, if (fondo == "topografico") "topografico" else "satelital"))
+    if (!is.null(capa_fondo)) fuentes <- paste("Fondo: Esri, Maxar, Earthstar Geographics",
+                                               "(fecha de la foto no indicada por el proveedor)")
+  }
+  if (!is.null(ind))
+    fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA), escena del ",
+                                 format(ind$fecha, "%d/%m/%Y")))
 
   # vertices y lados
   saywa_progress(0.65, "Dibujando el terreno")
@@ -90,9 +100,9 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     capa_fondo +
     {if (!is.null(ind)) list(
       ggplot2::geom_raster(data = ind$df, ggplot2::aes(.data$x, .data$y, fill = .data$clase),
-                           alpha = if (is.null(capa_fondo)) 1 else 0.88, interpolate = FALSE),
-      ggplot2::scale_fill_manual(values = stats::setNames(ind$info$clases$color,
-                                                          ind$info$clases$clase),
+                           alpha = if (is.null(capa_fondo)) 1 else 0.65, interpolate = FALSE),
+      ggplot2::scale_fill_manual(values = stats::setNames(ind$tabla$color,
+                                                          ind$tabla$clase),
                                  drop = FALSE, guide = "none"))} +
     ggplot2::geom_sf(data = pol, fill = NA, color = "white", linewidth = 2.2) +
     ggplot2::geom_sf(data = pol, fill = NA, color = style$accent, linewidth = 1) +
@@ -129,8 +139,11 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     "V\u00e9rtices" = as.character(nrow(v)))
   if (!is.null(ind)) filas <- c(filas,
     "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 Sentinel-2 (", ind$info$res, ")"),
-    "Escena" = sprintf("%s \u00b7 nubes %s %%", format(ind$fecha, "%d/%m/%Y"),
-                       round(100 * ind$nubes)),
+    "Escena" = sprintf("%s (hace %d d\u00edas) \u00b7 nubes %s %%",
+                       format(ind$fecha, "%d/%m/%Y"),
+                       as.integer(Sys.Date() - as.Date(ind$fecha)), round(100 * ind$nubes)),
+    "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
+      "fijas (comparables entre fechas)",
     "Promedio en el terreno" = sprintf("%.2f", ind$media))
   info_p <- saywa_panel_tabla("Informaci\u00f3n del terreno", names(filas), unname(filas),
                               font_family)
@@ -167,7 +180,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 }
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase
-saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA) {
+saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA,
+                               clases = "fijas") {
   x <- saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
                   indice = indice)
   info <- saywa_index_info(indice)
@@ -181,7 +195,19 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
   r <- terra::mask(r, terra::vect(sf::st_sf(geometry = pol)))
   df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
   if (!nrow(df)) stop("el terreno es m\u00e1s chico que un p\u00edxel de Sentinel-2")
-  k <- findInterval(df$v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  if (identical(clases, "terreno")) {
+    # cinco grupos con la misma cantidad de terreno, del valor mas bajo al mas alto:
+    # muestra las zonas del terreno aunque todo caiga en una sola clase fija
+    q <- unique(stats::quantile(df$v, seq(0, 1, 0.2), names = FALSE))
+    if (length(q) < 3) q <- range(df$v) + c(-1e-6, 1e-6)
+    nq <- length(q) - 1
+    nom <- c("Muy bajo", "Bajo", "Medio", "Alto", "Muy alto")
+    nom <- if (nq == 5) nom else paste("Grupo", seq_len(nq))
+    cl <- data.frame(clase = paste(nom, "del terreno"), desde = q[-length(q)], hasta = q[-1],
+                     color = grDevices::colorRampPalette(
+                       c("#d7191c", "#fdae61", "#ffffbf", "#a6d96a", "#1a9641"))(nq))
+  }
+  k <- pmin(pmax(findInterval(df$v, cl$desde), 1L), nrow(cl))
   df$clase <- factor(cl$clase[k], levels = cl$clase)
   celda <- prod(terra::res(r))
   n <- as.numeric(table(df$clase))
@@ -190,7 +216,7 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
   # hectareas de cada clase sobre el area exacta del terreno (no por celdas)
   tabla$ha <- if (is.finite(area_ha)) tabla$pct / 100 * area_ha else n * celda / 1e4
   list(df = df, tabla = tabla, info = info, fecha = x$fecha, nubes = x$nubes,
-       media = mean(df$v))
+       escena = x$escena, media = mean(df$v), tipo = clases)
 }
 
 # caja con titulo y filas "etiqueta: valor", como "Informacion de la U.P."
@@ -349,5 +375,43 @@ saywa_orto_layer <- function(path, ext) {
     if (is.finite(mx) && mx > 255) r <- r / mx * 255
     saywa_raster_layer(r)
   }, error = function(e) NULL)
+}
+
+
+# Sentinel-2 en color real de una escena dada (la misma del indice), como fondo
+saywa_s2_color <- function(ext, escena) {
+  if (is.null(escena) || !requireNamespace("curl", quietly = TRUE)) return(NULL)
+  bb <- sf::st_bbox(ext)
+  epsg <- sf::st_crs(ext)$epsg
+  dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
+  # pixeles de 10 m, pedidos a 2.5 m para que el remuestreo los suavice
+  w <- max(50, min(2000, round(dx / 2.5))); h <- max(50, min(2000, round(dy / 2.5)))
+  enc <- function(x) utils::URLencode(x, reserved = TRUE)
+  url <- paste0(
+    "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage?",
+    "bbox=", paste(round(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), 1), collapse = ","),
+    "&bboxSR=", epsg, "&imageSR=", epsg, "&size=", w, ",", h,
+    "&format=png&interpolation=RSP_BilinearInterpolation",
+    "&mosaicRule=", enc(paste0('{"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[', escena, ']}')),
+    "&renderingRule=", enc('{"rasterFunction":"Natural Color with DRA"}'), "&f=image")
+  file <- tempfile(fileext = ".png")
+  on.exit(unlink(file), add = TRUE)
+  r <- tryCatch({
+    curl::curl_download(url, file, quiet = TRUE, handle = curl::new_handle(
+      timeout = 90, connecttimeout = 15,
+      useragent = "saywa R package (github.com/bryanchavez03/saywa)"))
+    x <- terra::rast(file)
+    if (terra::nlyr(x) < 3) stop("no es una imagen RGB")
+    x <- x[[1:3]]
+    terra::ext(x) <- terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])
+    terra::crs(x) <- paste0("EPSG:", epsg)
+    x
+  }, error = function(e) NULL)
+  if (is.null(r)) {
+    warning("No se pudo descargar la foto de Sentinel-2 del mismo d\u00eda; se usa la de Esri.",
+            call. = FALSE)
+    return(NULL)
+  }
+  saywa_raster_layer(r)
 }
 

@@ -1669,7 +1669,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
 
   # five classes with sharp edges, as in ArcGIS NDVI maps
   cl <- info$clases
-  k <- findInterval(v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  k <- pmin(pmax(findInterval(v, cl$desde), 1L), nrow(cl))
   image <- matrix(ifelse(is.na(v), "#FFFFFF00", cl$color[k]), nrow = h, ncol = w)
 
   # share of the district in each class, for the legend

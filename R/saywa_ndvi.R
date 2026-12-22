@@ -167,7 +167,7 @@ saywa_ndvi_map <- function(x, title = NULL,
   # bilinear first, classes after: smooth class borders, as in ArcGIS
   if(isTRUE(suave)) r <- terra::disagg(r, fact = 4, method = "bilinear")
   df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
-  k <- findInterval(df$ndvi, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  k <- pmin(pmax(findInterval(df$ndvi, cl$desde), 1L), nrow(cl))
   df$clase <- factor(cl$clase[k], levels = cl$clase)
   res <- terra::res(r)
 
