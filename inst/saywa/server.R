@@ -1351,6 +1351,9 @@ function(input, output, session) {
       return(list(tipo = "plano", common = common, plano = list(
         terreno = ter, title = titulo, sheet = input$sheet, date = input$date,
         fondo = if(identical(input$fondo, "topografico")) "topografico" else "satelital",
+        indice = if(isTRUE(input$fondo %in% c("ndvi", "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi")))
+          input$fondo else NULL,
+        nubes = max(0.05, input$ndvi_nubes / 100),
         ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else NULL)))
     }
     if(identical(input$sheet_type, "ndvi")) {

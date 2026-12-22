@@ -1,20 +1,24 @@
 
-# Lamina de un terreno (plano perimetrico): el mapa grande es el terreno, con
-# su borde, los vertices, la medida de cada lado, coordenadas UTM, norte y
-# escala; al costado el cuadro de coordenadas, el area y el perimetro, la
-# ubicacion en el pais y el cajetin. Fondo: el ortomosaico del dron si se da,
-# o la imagen satelital de Esri.
+# Lamina de un terreno (plano perimetrico), al estilo de las laminas de unidad
+# productiva hechas en ArcGIS: el mapa grande es el terreno, con su borde, los
+# vertices, la medida de cada lado, coordenadas UTM, norte y escala; a la
+# derecha la informacion del terreno, la leyenda, el cuadro de coordenadas y el
+# cajetin. Fondo: el ortomosaico del dron si se da, o la imagen satelital de
+# Esri; encima, si se pide, un indice de Sentinel-2 (NDVI, NDRE...) recortado al
+# terreno, en clases y suavizado como en ArcGIS.
 saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         advisor = NULL, institution = NULL,
                         date = format(Sys.Date(), "%d/%m/%Y"), sheet = "P-01",
                         fondo = c("satelital", "topografico", "ninguno"),
-                        ortomosaico = NULL, style = saywa_style()) {
+                        ortomosaico = NULL, indice = NULL, nubes = 0.1,
+                        suave = TRUE, style = saywa_style()) {
 
   fondo <- match.arg(fondo)
   font_family <- saywa_font(style$font)
   if (is.null(title) || !nzchar(title)) title <- "Plano del terreno"
   p <- saywa_parcela(terreno)
   epsg <- p$epsg
+  zona <- paste0(epsg %% 100, if (epsg > 32700) " Sur" else " Norte")
   saywa_progress(0.15, "Midiendo el terreno")
 
   pol <- sf::st_transform(p$poligono, epsg)
@@ -25,7 +29,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   m <- max(30, 0.25 * max(w, h))
   marco <- c(xmin = bb[["xmin"]] - m, xmax = bb[["xmax"]] + m,
              ymin = bb[["ymin"]] - m, ymax = bb[["ymax"]] + m)
-  # el marco ocupa 0.66 x 0.86 de una hoja A3 apaisada (42 x 29.7 cm):
+  # el mapa ocupa 0.66 x 0.86 de una hoja A3 apaisada (42 x 29.7 cm):
   # se agranda el lado corto para no deformar el mapa
   asp_panel <- (0.66 * 42) / (0.86 * 29.7)
   mw <- marco[["xmax"]] - marco[["xmin"]]
@@ -41,20 +45,35 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   escala <- saywa_round_scale((marco[["xmax"]] - marco[["xmin"]]) / (0.66 * 0.42))
 
   # fondo: dron, o imagen de Esri
-  saywa_progress(0.35, "Descargando el fondo del mapa")
+  saywa_progress(0.3, "Descargando el fondo del mapa")
   capa_fondo <- NULL
-  fuente_fondo <- NULL
+  fuentes <- character(0)
   if (!is.null(ortomosaico)) {
     capa_fondo <- saywa_orto_layer(ortomosaico, ext)
-    if (!is.null(capa_fondo)) fuente_fondo <- "Ortomosaico del dron"
+    if (!is.null(capa_fondo)) fuentes <- "Ortomosaico del dron"
   }
   if (is.null(capa_fondo) && fondo != "ninguno") {
     capa_fondo <- suppressWarnings(saywa_tiles(ext, fondo))
-    if (!is.null(capa_fondo)) fuente_fondo <- "Imagen: Esri, Maxar, Earthstar Geographics"
+    if (!is.null(capa_fondo)) fuentes <- "Imagen: Esri, Maxar, Earthstar Geographics"
+  }
+
+  # indice satelital recortado al terreno
+  ind <- NULL
+  if (!is.null(indice)) {
+    saywa_progress(0.5, "Calculando el \u00edndice en el terreno")
+    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha),
+                    error = function(e) {
+                      warning("No se pudo calcular el \u00edndice: ", conditionMessage(e),
+                              call. = FALSE)
+                      NULL
+                    })
+    if (!is.null(ind))
+      fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA), escena del ",
+                                   format(ind$fecha, "%d/%m/%Y")))
   }
 
   # vertices y lados
-  saywa_progress(0.6, "Dibujando el terreno")
+  saywa_progress(0.65, "Dibujando el terreno")
   v <- p$vertices
   cen <- sf::st_coordinates(suppressWarnings(sf::st_centroid(pol)))[1, ]
   # etiqueta de cada vertice, empujada hacia afuera del terreno
@@ -69,6 +88,12 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
   mapa <- ggplot2::ggplot() +
     capa_fondo +
+    {if (!is.null(ind)) list(
+      ggplot2::geom_raster(data = ind$df, ggplot2::aes(.data$x, .data$y, fill = .data$clase),
+                           alpha = if (is.null(capa_fondo)) 1 else 0.88, interpolate = FALSE),
+      ggplot2::scale_fill_manual(values = stats::setNames(ind$info$clases$color,
+                                                          ind$info$clases$clase),
+                                 drop = FALSE, guide = "none"))} +
     ggplot2::geom_sf(data = pol, fill = NA, color = "white", linewidth = 2.2) +
     ggplot2::geom_sf(data = pol, fill = NA, color = style$accent, linewidth = 1) +
     ggplot2::geom_label(data = lados, ggplot2::aes(x = .data$x, y = .data$y,
@@ -86,39 +111,53 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     saywa_north(ext) +
     ggplot2::labs(title = title,
                   subtitle = paste0("Escala 1:", saywa_format_scale(escala),
-                                    "  \u00b7  WGS 84 / UTM zona ", epsg %% 100,
-                                    if (epsg > 32700) " Sur" else " Norte"),
+                                    "  \u00b7  WGS 84 / UTM zona ", zona),
                   x = NULL, y = NULL) +
     ggplot2::theme_bw(base_size = 10, base_family = font_family) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12),
                    plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30")) +
     saywa_marco_utm(epsg, marco)
 
-  # cuadro de coordenadas, area y perimetro
-  saywa_progress(0.75, "Armando el cuadro de coordenadas")
+  # paneles de la derecha
+  saywa_progress(0.8, "Armando el cuadro de coordenadas")
+  fmt <- function(x, d = 2) format(round(x, d), nsmall = d, big.mark = " ", trim = TRUE)
+  filas <- c(
+    "Centroide" = sprintf("%s mE ; %s mN", fmt(cen[1], 0), fmt(cen[2], 0)),
+    "Referencia espacial" = paste("WGS 84 UTM Zona", zona),
+    "\u00c1rea total" = sprintf("%s ha  (%s m\u00b2)", fmt(p$area_ha, 4), fmt(p$area_m2)),
+    "Per\u00edmetro" = sprintf("%s m", fmt(p$perimetro_m)),
+    "V\u00e9rtices" = as.character(nrow(v)))
+  if (!is.null(ind)) filas <- c(filas,
+    "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 Sentinel-2 (", ind$info$res, ")"),
+    "Escena" = sprintf("%s \u00b7 nubes %s %%", format(ind$fecha, "%d/%m/%Y"),
+                       round(100 * ind$nubes)),
+    "Promedio en el terreno" = sprintf("%.2f", ind$media))
+  info_p <- saywa_panel_tabla("Informaci\u00f3n del terreno", names(filas), unname(filas),
+                              font_family)
+  ley_p <- saywa_plano_leyenda(ind, style$accent, font_family, p$area_ha)
   cuadro <- saywa_cuadro_vertices(p, font_family, style$accent)
-
-  # ubicacion del terreno en el pais
   ubic <- saywa_plano_ubicacion(pol, font_family, style$accent)
 
   # cajetin (el mismo de la lamina de ubicacion)
   caj <- saywa_cajetin(
     font_family = font_family, accent = style$accent,
-    aspect = (0.32 * 42) / (0.24 * 29.7),
+    aspect = (0.31 * 42) / (0.24 * 29.7),
     institution = institution, title = title, project = project,
     author = author, advisor = advisor,
-    place = sprintf("%s ha \u00b7 %s m de per\u00edmetro",
-                    format(p$area_ha, decimal.mark = ","),
-                    format(p$perimetro_m, decimal.mark = ",")),
+    place = sprintf("%s ha \u00b7 %s m de per\u00edmetro", fmt(p$area_ha, 4),
+                    fmt(p$perimetro_m)),
     scale = paste0("1:", saywa_format_scale(escala)), date = date, sheet = sheet,
-    zone = paste0(epsg %% 100, if (epsg > 32700) " Sur" else " Norte"))
+    zone = zona)
 
-  saywa_progress(0.88, "Armando la l\u00e1mina")
-  pie <- paste(c(fuente_fondo, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
+  saywa_progress(0.9, "Armando la l\u00e1mina")
+  pie <- paste(c(fuentes, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
   cowplot::ggdraw() +
     cowplot::draw_plot(mapa, x = 0.01, y = 0.04, width = 0.66, height = 0.94) +
-    cowplot::draw_plot(ubic, x = 0.68, y = 0.70, width = 0.31, height = 0.28) +
-    cowplot::draw_plot(cuadro, x = 0.68, y = 0.27, width = 0.31, height = 0.42) +
+    # ubicacion en el pais: recuadro chico en la esquina del mapa
+    cowplot::draw_plot(ubic, x = 0.555, y = 0.085, width = 0.095, height = 0.17) +
+    cowplot::draw_plot(info_p, x = 0.68, y = 0.775, width = 0.31, height = 0.205) +
+    cowplot::draw_plot(ley_p, x = 0.68, y = 0.505, width = 0.31, height = 0.26) +
+    cowplot::draw_plot(cuadro, x = 0.68, y = 0.27, width = 0.31, height = 0.225) +
     cowplot::draw_plot(caj, x = 0.68, y = 0.02, width = 0.31, height = 0.24) +
     cowplot::draw_label(pie, x = 0.02, y = 0.02, hjust = 0, size = 6.5,
                         fontfamily = font_family, color = "grey35") +
@@ -127,36 +166,139 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                                                            linewidth = 1))
 }
 
+# indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase
+saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA) {
+  x <- saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
+                  indice = indice)
+  info <- saywa_index_info(indice)
+  cl <- info$clases
+  r <- x$ndvi
+  names(r) <- "v"
+  # bilineal primero y clases despues: bordes de clase suaves, como en ArcGIS;
+  # celdas de ~1 m para que el recorte siga el borde del terreno
+  f <- max(1, round(terra::res(r)[1]))
+  if (f > 1) r <- terra::disagg(r, fact = f, method = if (isTRUE(suave)) "bilinear" else "near")
+  r <- terra::mask(r, terra::vect(sf::st_sf(geometry = pol)))
+  df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
+  if (!nrow(df)) stop("el terreno es m\u00e1s chico que un p\u00edxel de Sentinel-2")
+  k <- findInterval(df$v, cl$desde, rightmost.closed = TRUE, all.inside = TRUE)
+  df$clase <- factor(cl$clase[k], levels = cl$clase)
+  celda <- prod(terra::res(r))
+  n <- as.numeric(table(df$clase))
+  tabla <- data.frame(clase = cl$clase, color = cl$color, desde = cl$desde,
+                      hasta = cl$hasta, pct = 100 * n / sum(n))
+  # hectareas de cada clase sobre el area exacta del terreno (no por celdas)
+  tabla$ha <- if (is.finite(area_ha)) tabla$pct / 100 * area_ha else n * celda / 1e4
+  list(df = df, tabla = tabla, info = info, fecha = x$fecha, nubes = x$nubes,
+       media = mean(df$v))
+}
+
+# caja con titulo y filas "etiqueta: valor", como "Informacion de la U.P."
+saywa_panel_tabla <- function(titulo, etiquetas, valores, font_family = "sans") {
+  n <- length(etiquetas)
+  y <- 0.80 - (seq_len(n) - 0.5) * (0.76 / n)
+  tam <- max(2.2, min(3, 18 / n))
+  ggplot2::ggplot() +
+    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.84, ymax = 1,
+                      fill = "grey88", color = NA) +
+    ggplot2::annotate("text", x = 0.5, y = 0.92, label = titulo, fontface = "bold",
+                      size = 3.4, family = font_family) +
+    ggplot2::annotate("segment", x = 0, xend = 1, y = 0.84, yend = 0.84, linewidth = 0.4) +
+    ggplot2::annotate("text", x = 0.03, y = y, label = etiquetas, hjust = 0,
+                      size = tam, family = font_family) +
+    ggplot2::annotate("text", x = 0.97, y = y, label = valores, hjust = 1,
+                      size = tam, family = font_family, fontface = "bold") +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+    ggplot2::theme_void() +
+    ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black",
+                                                        linewidth = 0.5))
+}
+
+# leyenda: limite y vertices; con indice, cada clase con sus hectareas y su %
+saywa_plano_leyenda <- function(ind, accent, font_family = "sans", area_ha = NA) {
+  g <- ggplot2::ggplot() +
+    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.88, ymax = 1,
+                      fill = "grey88", color = NA) +
+    ggplot2::annotate("text", x = 0.5, y = 0.94, label = "Leyenda", fontface = "bold",
+                      size = 3.4, family = font_family) +
+    ggplot2::annotate("segment", x = 0, xend = 1, y = 0.88, yend = 0.88, linewidth = 0.4) +
+    # limite del terreno y vertice
+    ggplot2::annotate("rect", xmin = 0.04, xmax = 0.12, ymin = 0.76, ymax = 0.82,
+                      fill = NA, color = accent, linewidth = 0.9) +
+    ggplot2::annotate("text", x = 0.15, y = 0.79, label = "L\u00edmite del terreno",
+                      hjust = 0, size = 2.9, family = font_family) +
+    ggplot2::annotate("point", x = 0.58, y = 0.79, shape = 21, size = 2.6,
+                      fill = accent, color = "white", stroke = 0.8) +
+    ggplot2::annotate("text", x = 0.62, y = 0.79, label = "V\u00e9rtice",
+                      hjust = 0, size = 2.9, family = font_family)
+  if (is.null(ind)) {
+    return(g +
+      ggplot2::annotate("text", x = 0.04, y = 0.62, hjust = 0, vjust = 1, size = 2.7,
+                        family = font_family, color = "grey30", lineheight = 1.1,
+                        label = paste0("Para ver el vigor del cultivo en el terreno, elige\n",
+                                       "un \u00edndice (NDVI, NDRE, NDMI...) en Fondo.")) +
+      ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+      ggplot2::theme_void() +
+      ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black",
+                                                          linewidth = 0.5)))
+  }
+  t <- ind$tabla
+  n <- nrow(t)
+  y <- 0.62 - (seq_len(n) - 1) * (0.52 / n)
+  fmt <- function(x, d) format(round(x, d), nsmall = d, decimal.mark = ".", trim = TRUE)
+  g +
+    ggplot2::annotate("text", x = 0.04, y = 0.70, hjust = 0, size = 2.9,
+                      family = font_family, fontface = "bold",
+                      label = paste("Clases de", ind$info$sigla)) +
+    ggplot2::annotate("text", x = c(0.70, 0.88), y = 0.70, hjust = 1, size = 2.6,
+                      family = font_family, fontface = "bold", label = c("ha", "%")) +
+    ggplot2::annotate("rect", xmin = 0.04, xmax = 0.12, ymin = y - 0.03, ymax = y + 0.03,
+                      fill = t$color, color = "grey30", linewidth = 0.2) +
+    ggplot2::annotate("text", x = 0.15, y = y, hjust = 0, size = 2.6, family = font_family,
+                      label = sprintf("%s (%s a %s)", t$clase, fmt(t$desde, 2), fmt(t$hasta, 2))) +
+    ggplot2::annotate("text", x = 0.70, y = y, hjust = 1, size = 2.6, family = font_family,
+                      label = fmt(t$ha, 3)) +
+    ggplot2::annotate("text", x = 0.88, y = y, hjust = 1, size = 2.6, family = font_family,
+                      label = fmt(t$pct, 1)) +
+    ggplot2::annotate("segment", x = 0.04, xend = 0.96, y = 0.075, yend = 0.075,
+                      linewidth = 0.3) +
+    ggplot2::annotate("text", x = 0.15, y = 0.04, hjust = 0, size = 2.7,
+                      family = font_family, fontface = "bold", label = "Total") +
+    ggplot2::annotate("text", x = 0.70, y = 0.04, hjust = 1, size = 2.7,
+                      family = font_family, fontface = "bold", label = fmt(sum(t$ha), 3)) +
+    ggplot2::annotate("text", x = 0.88, y = 0.04, hjust = 1, size = 2.7,
+                      family = font_family, fontface = "bold", label = "100.0") +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+    ggplot2::theme_void() +
+    ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black",
+                                                        linewidth = 0.5))
+}
+
 # cuadro de coordenadas como en un plano perimetrico
 saywa_cuadro_vertices <- function(p, font_family = "sans", accent = "#C62828") {
   v <- p$vertices
   n <- nrow(v)
   filas <- n + 1
-  y <- rev(seq_len(filas)) / (filas + 2.6) + 0.17
+  y <- 0.80 - (seq_len(filas) - 0.5) * (0.76 / filas)
   cols <- c(0.03, 0.17, 0.38, 0.58, 0.80)
   cab <- c("V\u00e9rtice", "Lado", "Dist. (m)", "Este (m)", "Norte (m)")
-  tam <- max(1.8, min(2.8, 40 / filas))
+  tam <- max(1.8, min(2.7, 30 / filas))
   fmt <- function(x) format(round(x, 2), nsmall = 2, big.mark = " ", trim = TRUE)
   datos <- cbind(v$vertice, v$lado, fmt(v$distancia_m), fmt(v$este), fmt(v$norte))
   g <- ggplot2::ggplot() +
-    ggplot2::annotate("text", x = 0.03, y = 0.97, label = "CUADRO DE COORDENADAS (UTM)",
-                      hjust = 0, fontface = "bold", size = 3, family = font_family,
-                      color = accent) +
+    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.86, ymax = 1,
+                      fill = "grey88", color = NA) +
+    ggplot2::annotate("text", x = 0.5, y = 0.93, label = "Cuadro de coordenadas (UTM)",
+                      fontface = "bold", size = 3.4, family = font_family) +
+    ggplot2::annotate("segment", x = 0, xend = 1, y = 0.86, yend = 0.86, linewidth = 0.4) +
     ggplot2::annotate("text", x = cols, y = y[1], label = cab, hjust = 0,
                       fontface = "bold", size = tam, family = font_family) +
-    ggplot2::annotate("segment", x = 0.02, xend = 0.98, y = y[1] - 0.025,
-                      yend = y[1] - 0.025, linewidth = 0.3)
+    ggplot2::annotate("segment", x = 0.02, xend = 0.98, y = y[1] - 0.5 * (0.76 / filas),
+                      yend = y[1] - 0.5 * (0.76 / filas), linewidth = 0.3)
   for (j in seq_along(cols))
     g <- g + ggplot2::annotate("text", x = cols[j], y = y[-1], label = datos[, j],
                                hjust = 0, size = tam, family = font_family)
   g +
-    ggplot2::annotate("text", x = 0.03, y = 0.09, hjust = 0, size = 3,
-                      family = font_family, fontface = "bold",
-                      label = sprintf("\u00c1rea: %s m\u00b2  (%s ha)",
-                                      fmt(p$area_m2), format(p$area_ha, nsmall = 4))) +
-    ggplot2::annotate("text", x = 0.03, y = 0.03, hjust = 0, size = 3,
-                      family = font_family, fontface = "bold",
-                      label = sprintf("Per\u00edmetro: %s m", fmt(p$perimetro_m))) +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void() +
     ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black",
@@ -176,14 +318,15 @@ saywa_plano_ubicacion <- function(pol, font_family = "sans", accent = "#C62828")
   nombre <- if ("nombre" %in% names(pais) && !is.na(pais$nombre)) pais$nombre else pais$admin
   ggplot2::ggplot() +
     ggplot2::geom_sf(data = pais, fill = "#F4F1E8", color = "grey35", linewidth = 0.3) +
-    ggplot2::geom_sf(data = pt, shape = 21, size = 3, fill = accent, color = "white",
-                     stroke = 0.8) +
-    ggplot2::labs(title = paste("Ubicaci\u00f3n en", nombre)) +
+    ggplot2::geom_sf(data = pt, shape = 21, size = 2.4, fill = accent, color = "white",
+                     stroke = 0.7) +
+    ggplot2::labs(title = nombre) +
     ggplot2::theme_void(base_family = font_family) +
-    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 9,
+    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 7,
                                                       hjust = 0.5),
-                   panel.border = ggplot2::element_rect(fill = NA, color = "black",
-                                                        linewidth = 0.5))
+                   plot.background = ggplot2::element_rect(fill = "white", color = "black",
+                                                           linewidth = 0.4),
+                   plot.margin = ggplot2::margin(3, 3, 3, 3))
 }
 
 # ortomosaico del dron (GeoTIFF RGB) recortado al marco, como capa de fondo
