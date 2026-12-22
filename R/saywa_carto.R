@@ -73,6 +73,8 @@ saywa_carto <- function(fuente,
 
   # --- read the boundary and set the working CRS ---------------------------
   lim <- .carto_leer(fuente, limite)
+  # en grados (lon/lat) se pasa a su zona UTM, para medir en metros
+  if (isTRUE(sf::st_is_longlat(lim))) lim <- sf::st_transform(lim, saywa_epsg_utm(lim))
   crs0 <- sf::st_crs(lim)
   rp <- function(x) if (is.null(x)) NULL else sf::st_transform(x, crs0)
 
@@ -200,9 +202,11 @@ saywa_carto <- function(fuente,
                  "SAYWA"),
                collapse = "  |  ")
 
+  pad <- 0.03 * max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]])
+  marco <- c(xmin = bb[["xmin"]] - pad, xmax = bb[["xmax"]] + pad,
+             ymin = bb[["ymin"]] - pad, ymax = bb[["ymax"]] + pad)
+
   g <- g +
-    ggplot2::coord_sf(xlim = c(bb["xmin"], bb["xmax"]),
-                      ylim = c(bb["ymin"], bb["ymax"]), expand = TRUE) +
     ggplot2::labs(title = titulo,
                   subtitle = if (nzchar(subtitulo)) subtitulo else NULL,
                   caption = cap, x = NULL, y = NULL) +
@@ -210,10 +214,9 @@ saywa_carto <- function(fuente,
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", size = 16),
       plot.caption = ggplot2::element_text(hjust = 0, color = "#555555"),
-      panel.background = ggplot2::element_rect(fill = "#eaf2fb"),
-      panel.grid = ggplot2::element_line(color = "#cfd8e3", linewidth = 0.2),
       legend.position = "bottom",
-      legend.key = ggplot2::element_rect(fill = "white"))
+      legend.key = ggplot2::element_rect(fill = "white")) +
+    saywa_marco_utm(crs0, marco)
 
   g
 }
