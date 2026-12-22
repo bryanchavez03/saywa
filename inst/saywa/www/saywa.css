@@ -671,3 +671,9 @@ html[data-lang="en"] .lang-es { display: none !important; }
                       padding-right: .1rem !important; }
   .navbar-brand { font-size: 1rem; margin-right: .2rem; }
 }
+
+/* lamina en la web: aviso mientras el servidor esta ocupado */
+.saywa-web-wait { visibility: hidden; opacity: 0; max-height: 0; overflow: hidden;
+  color: #325d88; font-weight: 600; margin: .4rem 0; }
+html.shiny-busy .saywa-web-wait { visibility: visible; opacity: 1; max-height: 4em;
+  transition: visibility 0s 1s, opacity .2s 1s; }

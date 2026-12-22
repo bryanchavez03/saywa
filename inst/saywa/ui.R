@@ -546,8 +546,12 @@ navbarPage(
                                                        10, min = 1, max = 100, step = 5))),
                               tags$small(tr("Sentinel-2 (ESA), 10-20 m, la escena m\u00e1s reciente con pocas nubes.",
                                             "Sentinel-2 (ESA), 10-20 m, the latest scene with few clouds."))),
-             tags$small(tr("Mientras tanto puedes seguir usando la app.",
-                           "Meanwhile you can keep using the app.")),
+             if (isTRUE(getOption("saywa.mirai", TRUE)))
+               tags$small(tr("Mientras tanto puedes seguir usando la app.",
+                             "Meanwhile you can keep using the app.")),
+             div(class = "saywa-web-wait", icon("spinner", class = "fa-spin"),
+                 tr(" Generando la l\u00e1mina: puede tardar unos minutos, no recargues la p\u00e1gina.",
+                    " Building the map sheet: it can take a few minutes, do not reload the page.")),
              uiOutput("sheet_progress"),
              div(class = "saywa-sheet-img", imageOutput("sheet_plot", height = "auto")))
       )

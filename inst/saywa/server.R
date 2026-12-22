@@ -1394,6 +1394,7 @@ function(input, output, session) {
                        })
 
   output$sheet_progress <- renderUI({
+    if(!use_mirai) return(NULL)
     if(!identical(sheet_task$status(), "running")) return(NULL)
     invalidateLater(1000)
     v <- prog()
