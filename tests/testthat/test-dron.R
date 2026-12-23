@@ -63,3 +63,12 @@ test_that("the latest date with the field clear is found", {
   y <- saywa_s2_despejada(p)
   expect_equal(y$ids, c(8, 9)); expect_equal(y$fecha, Sys.Date() - 20)
 })
+
+test_that("an upload called 0.tif keeps the wavelengths of its bands", {
+  skip_if_not_installed("terra")
+  r <- terra::rast(nrows = 4, ncols = 4, nlyrs = 4, xmin = 288000, xmax = 288004, ymin = 8664000, ymax = 8664004, crs = "EPSG:32718", vals = 0.3)
+  names(r) <- c("G_560", "R_650", "RE_730", "NIR_860")
+  d <- tempfile("subida_"); dir.create(d); f <- file.path(d, "0.tif"); terra::writeRaster(r, f)
+  b <- saywa_dron_bandas(f, nombres = "vuelo.tif")
+  expect_equal(b$capas$banda, c("verde", "rojo", "borde_rojo", "nir")); expect_false(isTRUE(b$faltan))
+})

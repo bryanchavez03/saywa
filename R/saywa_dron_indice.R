@@ -102,7 +102,10 @@ saywa_dron_bandas <- function(archivos, nombres = basename(archivos), bandas = N
     n <- terra::nlyr(r)
     b0 <- tools::file_path_sans_ext(basename(archivos[i]))
     # a layer without a name of its own is called as the file
-    propio <- sub("^_", "", sub(b0, "", names(r), fixed = TRUE))
+    # only at the start: an upload is called "0.tif", and taking any "0" out left
+    # "G_56" in place of "G_560"
+    propio <- names(r); k <- propio == b0 | startsWith(propio, paste0(b0, "_"))
+    propio[k] <- sub("^_", "", substring(propio[k], nchar(b0) + 1))
     propio <- ifelse(grepl("^[0-9]*$", propio), "", propio)
     b <- if(n == 1) { z <- saywa_banda_nombre(propio); if(is.na(z)) saywa_banda_nombre(nombres[i]) else z } else saywa_banda_nombre(propio)
     rgb <- tryCatch(if(isTRUE(terra::has.RGB(r))) terra::RGB(r) else NULL, error = function(e) NULL)

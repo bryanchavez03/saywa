@@ -1,3 +1,9 @@
+# saywa 0.5.2 (en desarrollo)
+
+* NDVI por fechas y foto del dron: al cambiar rápido de imagen, a veces la nueva no aparecía en el mapa. Corregido.
+* Dron, en la app: no reconocía bandas llamadas por su longitud de onda terminada en cero (`G_560`, `R_650`, `RE_730`, `NIR_860`) y las pedía a mano. Corregido.
+* Al entrar a Clima desde Inicio el menú Sitio quedaba abierto encima de la página: corregido.
+
 # saywa 0.5.1 (en desarrollo)
 
 * La barra de arriba es blanca con letras oscuras con cualquier versión de bslib: con las nuevas, la mitad del nombre SAYWA no se veía.

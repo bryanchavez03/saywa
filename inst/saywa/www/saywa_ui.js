@@ -230,6 +230,8 @@
 function saywaGo(value) {
   var a = document.querySelector('.navbar a[data-value="' + value + '"]');
   if (a) a.click();
+  // Clima, Suelo and Riego are in a menu, that stayed open over the page
+  document.querySelectorAll('.navbar .dropdown-menu.show, .navbar .dropdown-toggle.show').forEach(function (e) { e.classList.remove('show'); });
   window.scrollTo(0, 0);
 }
 $(document).on('shiny:connected', function () {

@@ -128,22 +128,28 @@
       var k = T * n, cv = document.createElement('canvas');
       cv.width = cv.height = T;
       cv.getContext('2d').drawImage(im, a[0] * k - p[1] * T, a[1] * k - p[2] * T, (b[0] - a[0]) * k, (b[1] - a[1]) * k);
-      return new Promise(function (ok, mal) {
-        cv.toBlob(function (bl) { if (bl) bl.arrayBuffer().then(function (d) { ok({ data: d }); }); else mal(new Error('dron')); });
-      });
+      // as a bitmap, not as a PNG: the browser leaves toBlob for when it has nothing
+      // else to do, and with the map moving the picture came late or in pieces
+      return createImageBitmap(cv).then(function (b) { return { data: b }; });
     });
   }
+  // every picture gets a source of its own name: with relief, MapLibre keeps the
+  // drawn ground until a source it has not seen appears, and a new picture under
+  // the same name was sometimes never drawn
+  var FUENTE = {}, nFuente = 0;
+  function nuevaFuente(k) { FUENTE[k] = k + '-' + (++nFuente); return FUENTE[k]; }
+  function quitaFuente(m, k) { if (FUENTE[k] && m.getSource(FUENTE[k])) m.removeSource(FUENTE[k]); }
   function applyDron(m) {
     if (!m || m !== map) return;
     if (m.getLayer('dron')) m.removeLayer('dron');
-    if (m.getSource('dron')) m.removeSource('dron');
+    quitaFuente(m, 'dron');
     if (!lastDron) return;
     if (!dronProto) { maplibregl.addProtocol('sdron', dronTile); dronProto = true; }
     var e = lastDron.esquinas;
-    m.addSource('dron', { type: 'raster', tileSize: 256, minzoom: 12, maxzoom: 22,
+    m.addSource(nuevaFuente('dron'), { type: 'raster', tileSize: 256, minzoom: 12, maxzoom: 22,
       tiles: ['sdron://' + Date.now() + '/{z}/{x}/{y}'], bounds: [e[0][0], e[2][1], e[2][0], e[0][1]],
       attribution: 'Foto del dron' });
-    m.addLayer({ id: 'dron', type: 'raster', source: 'dron',
+    m.addLayer({ id: 'dron', type: 'raster', source: FUENTE.dron,
       paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
       m.getLayer('plots-flat') ? 'plots-flat' : undefined);
     capasAplica();
@@ -153,13 +159,13 @@
   function applyFecha(m) {
     if (!m || m !== map) return;
     if (m.getLayer('fecha')) m.removeLayer('fecha');
-    if (m.getSource('fecha')) m.removeSource('fecha');
+    quitaFuente(m, 'fecha');
     if (!lastFecha) return;
     if (!fechaProto) { maplibregl.addProtocol('sfecha', function (p) { return cutTile(p, fechaImg, lastFecha); }); fechaProto = true; }
     var e = lastFecha.esquinas;
-    m.addSource('fecha', { type: 'raster', tileSize: 256, minzoom: 10, maxzoom: 20,
+    m.addSource(nuevaFuente('fecha'), { type: 'raster', tileSize: 256, minzoom: 10, maxzoom: 20,
       tiles: ['sfecha://' + Date.now() + '/{z}/{x}/{y}'], bounds: [e[0][0], e[2][1], e[2][0], e[0][1]], attribution: 'NDVI: Copernicus Sentinel-2 L2A' });
-    m.addLayer({ id: 'fecha', type: 'raster', source: 'fecha', paint: { 'raster-fade-duration': 0 } }, m.getLayer('plots-flat') ? 'plots-flat' : undefined);
+    m.addLayer({ id: 'fecha', type: 'raster', source: FUENTE.fecha, paint: { 'raster-fade-duration': 0 } }, m.getLayer('plots-flat') ? 'plots-flat' : undefined);
     capasAplica();
   }
   window.saywa3dFecha = function (d) {
