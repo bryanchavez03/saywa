@@ -164,7 +164,8 @@
       box.className = 'saywa-ndvi-key';
       box.innerHTML = '<b>NDVI</b><div class="bar"></div>' +
         '<div class="ends"><span>suelo</span><span>vigoroso</span></div>' +
-        '<small>' + sceneText() + '</small>';
+        '<small>' + sceneText() + '</small>' +
+        '<div style="font-size:10px">Vista r\u00e1pida sin corregir: el valor est\u00e1 en la l\u00e1mina</div>';
       document.getElementById('map3d').appendChild(box);
     }
     box.style.display = on ? '' : 'none';
@@ -406,6 +407,10 @@
       map.setLayoutProperty('cir', 'visibility', b === 'cir' ? 'visible' : 'none');
     }
     ndviLegend(curBase === 'ndvi');
+    // over an index only the outline: a filling changes its colours
+    var indice = curBase === 'ndvi' || curBase === 'agri' || curBase === 'cir';
+    map.setPaintProperty('plots-flat', 'fill-opacity', indice ? 0 : 0.6);
+    map.setPaintProperty('draw-fill', 'fill-opacity', indice ? 0 : 0.25);
 
     var geo = d.geojson || '';
     if (geo !== lastGeo) {

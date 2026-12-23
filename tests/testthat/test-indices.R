@@ -50,3 +50,22 @@ test_that("the index of the field uses the corrected image and its own offset", 
   local_mocked_bindings(saywa_stac_buscar = function(...) list())
   expect_error(saywa_ndvi(p, radio = 50), "No hay escenas")
 })
+
+test_that("a hazy date is not taken as clear", {
+  skip_if_not_installed("terra"); skip_if_not_installed("curl"); skip_if_not_installed("jsonlite")
+  dir <- tempfile("scl_"); dir.create(dir)
+  g <- terra::rast(xmin = 390000, xmax = 396000, ymin = 8963000, ymax = 8969000, resolution = 20, crs = "EPSG:32718")
+  tif <- function(v, n) { f <- file.path(dir, paste0(n, ".tif")); terra::writeRaster(terra::init(g, v), f, datatype = "INT2U"); list(href = f) }
+  item <- function(dias, clase, azul, n) list(properties = list(datetime = paste0(Sys.Date() - dias, "T15:00:00Z"),
+      "eo:cloud_cover" = 40, "earthsearch:boa_offset_applied" = TRUE),
+    assets = list(scl = tif(clase, paste0("s", n)), blue = tif(azul, paste0("b", n))))
+  # not classified; vegetation with haze; clear; bright bare soil
+  it <- list(item(3, 7, 1755, 1), item(5, 4, 1300, 2), item(8, 4, 462, 3), item(11, 5, 1500, 4))
+  local_mocked_bindings(saywa_stac_buscar = function(...) it)
+  p <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(393000, 8966000), c(393200, 8966000),
+    c(393200, 8966150), c(393000, 8966150), c(393000, 8966000)))), crs = 32718))
+  x <- saywa_s2_fechas(p, todas = TRUE)
+  expect_equal(x$despejada, c(FALSE, FALSE, TRUE, TRUE)); expect_equal(x$azul, c(NA, 0.13, 0.046, NA))
+  y <- saywa_s2_fechas(p)
+  expect_equal(y$fecha[y$despejada], Sys.Date() - 8)
+})

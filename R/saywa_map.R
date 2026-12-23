@@ -873,6 +873,21 @@ saywa_nice_length <- function(width) {
   steps[max(which(steps <= target))]
 }
 
+# "Distrito, Provincia, Departamento" of a point in Peru; "" anywhere else
+saywa_distrito_de <- function(lon, lat) {
+  if(!requireNamespace("geoperu", quietly = TRUE)) return("")
+  s2 <- suppressMessages(sf::sf_use_s2(FALSE))
+  on.exit(suppressMessages(sf::sf_use_s2(s2)))
+  tryCatch({
+    d <- geoperu::peru
+    k <- suppressMessages(sf::st_intersects(sf::st_sfc(sf::st_point(c(lon, lat)), crs = sf::st_crs(d)), d))[[1]]
+    if(!length(k)) return("")
+    x <- unlist(sf::st_drop_geometry(d)[k[1], c("distrito", "provincia", "departamento")], use.names = FALSE)
+    # the capitals repeat the name: "Lima, Lima, Lima"
+    paste(unique(tools::toTitleCase(tolower(enc2utf8(as.character(x))))), collapse = ", ")
+  }, error = function(e) "")
+}
+
 saywa_scalebar <- function(data_utm, font_family, below = FALSE) {
 
   bb <- sf::st_bbox(data_utm)
@@ -893,10 +908,12 @@ saywa_scalebar <- function(data_utm, font_family, below = FALSE) {
     ggplot2::annotate("rect", xmin = x0 + len / 2, xmax = x0 + len, ymin = y0,
                       ymax = y0 + h, fill = "white", color = "grey20"),
     # under the croquis the numbers go below the bar, away from the plots
-    ggplot2::annotate("text", x = c(x0, x0 + len),
-                      y = if(below) y0 - h * 1.2 else y0 + h * 2.2,
-                      label = c("0", label), family = font_family, size = 2.6,
-                      vjust = if(below) 1 else 0)
+    # over a dark photo black letters were lost: on white, as the measures
+    if(below) ggplot2::annotate("text", x = c(x0, x0 + len), y = y0 - h * 1.2,
+                                label = c("0", label), family = font_family, size = 2.6, vjust = 1) else
+      saywa_annotate_label(x = c(x0, x0 + len), y = y0 + h * 1.6, label = c("0", label),
+                           family = font_family, size = 2.6, vjust = 0, fill = "#FFFFFFCC", border = 0,
+                           label.padding = ggplot2::unit(0.12, "lines"))
   )
 }
 
@@ -916,8 +933,9 @@ saywa_north <- function(data_utm, font_family = "") {
     ggplot2::annotate("polygon", x = c(cx, cx - s * 0.6, cx),
                       y = c(cy + s * 1.6, cy, cy + s * 0.4), fill = "white",
                       color = "grey20", linewidth = 0.3),
-    ggplot2::annotate("text", x = cx, y = cy + s * 2.1, label = "N",
-                      fontface = "bold", size = 3.5, family = font_family)
+    saywa_annotate_label(x = cx, y = cy + s * 2.15, label = "N", fontface = "bold", size = 3.5,
+                         family = font_family, fill = "#FFFFFFCC", border = 0,
+                         label.padding = ggplot2::unit(0.12, "lines"))
   )
 }
 

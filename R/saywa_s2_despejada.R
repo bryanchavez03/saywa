@@ -23,9 +23,26 @@ saywa_scl_nubes <- function(href, pol, borde = 20) {
   e <- terra::ext(p); m <- terra::ext(r)
   if(e[1] < m[1] || e[2] > m[2] || e[3] < m[3] || e[4] > m[4]) return(NA_real_)
   v <- terra::extract(terra::crop(r, e + 40), p, touches = TRUE, ID = FALSE)[, 1]
-  # 0 no data, 1 saturated, 3 shadow of a cloud, 8 and 9 cloud, 10 cirrus
+  # 0 no data, 1 saturated, 3 shadow of a cloud, 7 not classified (thin cloud and
+  # haze end up here), 8 and 9 cloud, 10 cirrus
   if(!length(v) || mean(is.na(v) | v == 0) > 0.02) return(NA_real_)
-  mean(v %in% c(1, 3, 8, 9, 10))
+  mean(v %in% c(1, 3, 7, 8, 9, 10))
+}
+
+# blue reflectance of the pixels that the ESA calls vegetation. Leaves are dark in
+# blue (0.02 to 0.05): much more is haze that the classification did not see. NA
+# if there is hardly any vegetation (bare soil and sand are bright on their own)
+saywa_s2_azul <- function(scl, azul, pol, resta = 0) {
+  if(is.null(azul) || !nzchar(azul)) return(NA_real_)
+  web <- function(h) terra::rast(if(grepl("^https?://", h)) paste0("/vsicurl/", h) else h)
+  r <- web(scl); p <- terra::vect(sf::st_transform(pol, terra::crs(r)))
+  k <- terra::extract(terra::crop(r, terra::ext(p) + 60), p, xy = TRUE, touches = TRUE, ID = FALSE)
+  veg <- k[k[[1]] %in% 4, c("x", "y"), drop = FALSE]
+  if(nrow(veg) < 0.3 * nrow(k)) return(NA_real_)
+  b <- terra::extract(terra::crop(web(azul), terra::ext(p) + 60), as.matrix(veg))[, 1]
+  b <- b[is.finite(b) & b > 0]
+  if(!length(b)) return(NA_real_)
+  stats::median((b - resta) / 10000)
 }
 
 # scenes of the Esri service over the field, latest first: id, date and clouds
@@ -54,6 +71,11 @@ saywa_s2_lista <- function(pol, n = 80) {
 #' escena este nublada. Usa la clasificacion por pixel de la ESA (SCL, 20 m) del
 #' catalogo abierto Earth Search.
 #'
+#' La clasificacion no ve toda la neblina, que baja el NDVI. Por eso tampoco se
+#' aceptan los pixeles sin clasificar (clase 7) ni las fechas en que la vegetacion
+#' sale demasiado clara en la banda azul (reflectancia mayor que `max_azul`; una
+#' hoja sana refleja de 0.02 a 0.05).
+#'
 #' @param terreno `sf` con el terreno o las parcelas.
 #' @param dias Cuantos dias hacia atras buscar.
 #' @param max_nubes Parte del terreno que puede estar tapada (0 a 1).
@@ -61,8 +83,11 @@ saywa_s2_lista <- function(pol, n = 80) {
 #'   parar en la primera despejada.
 #' @param max_revisar Escenas que se leen a lo mas.
 #' @param segundos Tiempo maximo de busqueda.
+#' @param max_azul Reflectancia azul de la vegetacion desde la que se considera
+#'   que hay neblina.
 #'
-#' @return `data.frame` con `fecha`, `nubes_terreno` y `nubes_escena` (0 a 1) y
+#' @return `data.frame` con `fecha`, `nubes_terreno` y `nubes_escena` (0 a 1),
+#'   `azul` (reflectancia azul de la vegetacion; `NA` si no hizo falta leerla) y
 #'   `despejada`, de la mas reciente a la mas antigua.
 #' @references ESA, Sentinel-2 Level-2A, Scene Classification Map (SCL).
 #' @export
@@ -71,7 +96,8 @@ saywa_s2_lista <- function(pol, n = 80) {
 #' p <- saywa_parcela(data.frame(lon = c(-77.8716, -77.8709, -77.8710), lat = c(-6.2315, -6.2315, -6.2321)))
 #' saywa_s2_fechas(p$poligono)
 #' }
-saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE, max_revisar = 40, segundos = 75) {
+saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE, max_revisar = 40, segundos = 75,
+                            max_azul = 0.08) {
   for(p in c("curl", "jsonlite", "terra")) saywa_need(p)
   if(!inherits(terreno, c("sf", "sfc")) || is.na(sf::st_crs(terreno))) stop("El terreno debe tener coordenadas.", call. = FALSE)
   pol <- sf::st_convex_hull(sf::st_union(sf::st_geometry(terreno)))
@@ -80,11 +106,14 @@ saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE
   it <- saywa_stac_buscar(list(collections = I("sentinel-2-l2a"), bbox = bb, limit = 100,
                                datetime = paste0(hoy - dias, "T00:00:00Z/", hoy + 1, "T23:59:59Z"),
                                sortby = list(list(field = "properties.datetime", direction = "desc"))))
-  vacio <- data.frame(fecha = as.Date(character(0)), nubes_terreno = numeric(0), nubes_escena = numeric(0), despejada = logical(0))
+  vacio <- data.frame(fecha = as.Date(character(0)), nubes_terreno = numeric(0), nubes_escena = numeric(0),
+                      azul = numeric(0), despejada = logical(0))
   if(!length(it)) return(vacio)
   x <- data.frame(fecha = as.Date(substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)),
                   nubes = vapply(it, function(i) { v <- i$properties[["eo:cloud_cover"]]; if(is.null(v)) NA_real_ else v / 100 }, numeric(1)),
-                  href = vapply(it, function(i) { v <- i$assets$scl$href; if(is.null(v)) "" else v }, ""))
+                  href = vapply(it, function(i) { v <- i$assets$scl$href; if(is.null(v)) "" else v }, ""),
+                  blue = vapply(it, function(i) { v <- i$assets$blue$href; if(is.null(v)) "" else v }, ""),
+                  resta = vapply(it, function(i) saywa_s2_resta(i$properties), numeric(1)))
   x <- x[nzchar(x$href), ]
   x <- x[order(-as.numeric(x$fecha), x$nubes), ]
   gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
@@ -97,8 +126,11 @@ saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE
     n <- tryCatch(suppressWarnings(saywa_scl_nubes(x$href[i], pol)), error = function(e) { fallas <<- fallas + 1; NA_real_ })
     if(fallas >= 4 && !nrow(out)) stop("No se pudo leer el mapa de nubes de Sentinel-2.", call. = FALSE)
     if(is.na(n)) next
-    out <- rbind(out, data.frame(fecha = x$fecha[i], nubes_terreno = n, nubes_escena = x$nubes[i], despejada = n <= max_nubes))
-    if(!todas && n <= max_nubes) break
+    az <- if(n <= max_nubes) tryCatch(suppressWarnings(saywa_s2_azul(x$href[i], x$blue[i], pol, x$resta[i])), error = function(e) NA_real_) else NA_real_
+    limpia <- n <= max_nubes && !isTRUE(az > max_azul)
+    out <- rbind(out, data.frame(fecha = x$fecha[i], nubes_terreno = round(n, 3), nubes_escena = x$nubes[i],
+                                 azul = round(az, 3), despejada = limpia))
+    if(!todas && limpia) break
   }
   out
 }

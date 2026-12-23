@@ -62,6 +62,41 @@
   var PHOTON = 'https://photon.komoot.io/api/';
   var PERU_BBOX = '-81.4,-18.4,-68.6,0.1';
   var timer = null, ctrl = null, items = [], active = -1;
+  var elegido = null, turno = 0;    // place chosen by name; last question asked
+
+  function metros(a, b) {
+    var r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r;
+    return 6371000 * Math.sqrt(x * x + y * y);
+  }
+  // coordinates -> name: the district comes from R; the village, if there is one
+  // near, from Photon. A name chosen by the person is not replaced
+  function escribe(v) {
+    var input = document.getElementById('place');
+    if (!input || !v || document.activeElement === input) return;
+    input.value = v;
+    $(input).trigger('change');
+  }
+  function nombreDe(p) {
+    if (elegido && metros(elegido, p) < 150) return;
+    elegido = null;
+    var yo = ++turno, c = new AbortController();
+    var input = document.getElementById('place');
+    // the old name is not of this point
+    if (input && document.activeElement !== input) { input.value = p.base || ''; $(input).trigger('change'); }
+    var stop = setTimeout(function () { c.abort(); }, 6000);
+    get('https://photon.komoot.io/reverse?limit=5&radius=5&lat=' + p.lat + '&lon=' + p.lon, c.signal).then(function (j) {
+      if (yo !== turno) return;
+      var tipos = ['village', 'hamlet', 'town', 'city', 'suburb', 'neighbourhood', 'locality', 'isolated_dwelling'];
+      var cerca = (j.features || []).map(function (f) {
+        return { q: f.properties, d: metros(p, { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }) };
+      }).sort(function (a, b) { return a.d - b.d; });
+      var pueblo = cerca.filter(function (x) { return x.q.osm_key === 'place' && tipos.indexOf(x.q.osm_value) >= 0 && x.d < 3000 && x.q.name; })[0];
+      var sub = p.base || (cerca[0] ? label(cerca[0].q) : '');
+      if (pueblo && sub.split(', ').indexOf(pueblo.q.name) < 0)
+        escribe((pueblo.d > 500 ? 'Cerca de ' : '') + pueblo.q.name + (sub ? ', ' + sub : ''));
+      else escribe(sub);
+    }).catch(function () {}).then(function () { clearTimeout(stop); });
+  }
 
   function el(tag, cls, txt) {
     var e = document.createElement(tag);
@@ -82,6 +117,7 @@
   }
   function pick(it, box, input) {
     input.value = it.name + (it.sub ? ', ' + it.sub : '');
+    elegido = { lat: it.lat, lon: it.lon };
     box.style.display = 'none';
     box.innerHTML = ''; items = []; active = -1;
     if (ctrl) ctrl.abort();
@@ -182,7 +218,12 @@
     }, true);
   }
   document.addEventListener('DOMContentLoaded', init);
-  document.addEventListener('shiny:connected', init);
+  // an event of jQuery: addEventListener does not hear it
+  $(document).on('shiny:connected', function () {
+    init();
+    Shiny.addCustomMessageHandler('saywa-lugar', nombreDe);
+    Shiny.addCustomMessageHandler('saywa-lugar-elegido', function (p) { elegido = p; });
+  });
 })();
 
 // go to a tab of the navbar (cards and buttons of Inicio)

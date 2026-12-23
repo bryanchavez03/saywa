@@ -249,8 +249,8 @@ saywa_ui <- navbarPage(
       column(
         width = 3,
         card(tr(" Ubicaci\u00f3n", " Location"), "location-dot",
-             tags$small(tr("Busca el lugar, pega las coordenadas de Google Maps o haz clic en el mapa en la esquina de la parcela 1.",
-                           "Search the place, paste the Google Maps coordinates or click on the map at the corner of plot 1.")),
+             tags$small(tr("Escribe el nombre del lugar y elige una sugerencia, o pon las coordenadas: el otro dato se llena solo. Tambi\u00e9n puedes hacer clic en el mapa, en la esquina de la parcela 1.",
+                           "Type the name of the place and choose a suggestion, or write the coordinates: the other one fills in by itself. You can also click on the map, at the corner of plot 1.")),
              div(class = "saywa-inline",
                  textInput("place", NULL, placeholder = "Neshuya, Chachapoyas, Madrid..."),
                  actionButton("place_go", NULL, icon = icon("magnifying-glass"))),

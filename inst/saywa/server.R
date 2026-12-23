@@ -899,6 +899,14 @@ function(input, output, session) {
     go_to(lat = nums[1], lon = nums[2])
   })
 
+  # the name of the place of the coordinates, written in the search box: district
+  # of the INEI in Peru (no internet); the browser adds the nearest village
+  pos_lenta <- debounce(reactive(list(lat = input$lat, lon = input$lon)), 600)
+  observeEvent(pos_lenta(), {
+    p <- pos_lenta(); req(is.numeric(p$lat), is.numeric(p$lon), abs(p$lat) <= 90, abs(p$lon) <= 180)
+    session$sendCustomMessage("saywa-lugar", list(lat = p$lat, lon = p$lon, base = saywa:::saywa_distrito_de(p$lon, p$lat)))
+  })
+
   # a suggestion chosen in the search box (saywa_ui.js, Photon): Peru or world
   observeEvent(input$place_pick, {
     pk <- input$place_pick
@@ -934,6 +942,7 @@ function(input, output, session) {
       return()
     }
     showNotification(paste("\u2713", res$display_name[1]), type = "message", duration = 4)
+    session$sendCustomMessage("saywa-lugar-elegido", list(lat = as.numeric(res$lat[1]), lon = as.numeric(res$lon[1])))
     go_to(lat = as.numeric(res$lat[1]), lon = as.numeric(res$lon[1]), zoom = 15)
   })
 
@@ -1404,7 +1413,12 @@ function(input, output, session) {
       return(list(tipo = "plano", common = common, plano = list(
         propietario = input$plano_propietario, medicion = input$plano_medicion,
         lugar = {
-          z <- trimws(c(input$distrito, input$provincia, input$departamento)); paste(z[nzchar(z)], collapse = ", ")
+          z <- trimws(c(input$distrito, input$provincia, input$departamento)); z <- z[nzchar(z)]
+          # not written: the district of the field
+          if(length(z)) paste(z, collapse = ", ") else {
+            ct <- sf::st_coordinates(suppressWarnings(sf::st_centroid(sf::st_transform(sf::st_union(sf::st_geometry(ter)), 4326))))
+            saywa:::saywa_distrito_de(ct[1, 1], ct[1, 2])
+          }
         },
         roles = if(identical(input$plano_uso, "tesis")) c("Tesista:", "Asesor:") else c("Elaborado por:", "Revisado por:"),
         terreno = ter, title = titulo, sheet = input$sheet, date = input$date,

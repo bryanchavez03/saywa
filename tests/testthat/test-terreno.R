@@ -43,3 +43,9 @@ test_that("a photo of 0 to 255 with decimals is RGB, and models that do not matc
   expect_warning(saywa_dron(p, dsm = s, dtm = q), "por encima")
   expect_warning(saywa_dron(p, dsm = q, dtm = s), "distinta referencia")
 })
+
+test_that("coordinates give the name of the district", {
+  skip_if_not_installed("geoperu")
+  expect_match(saywa_distrito_de(-75.973494, -9.352079), "Leoncio Prado, Hu")
+  expect_equal(saywa_distrito_de(-3.7, 40.4), "")
+})

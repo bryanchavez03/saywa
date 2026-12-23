@@ -9,6 +9,10 @@
 * Dron: reconoce fotos RGB guardadas con decimales; avisa si el DSM y el DTM no corresponden entre sí, y si están en grados.
 * La app abre más rápido con muchos usuarios a la vez y ya no gasta procesador cuando nadie hace nada.
 * La app aclara que el ángulo del ensayo es respecto al norte del mapa (cuadrícula UTM), no de la brújula.
+* En Terreno, el nombre del lugar y las coordenadas se llenan uno al otro: al poner coordenadas, hacer clic en el mapa o cargar un terreno aparece el distrito, la provincia y el departamento, y el centro poblado más cercano. El plano del terreno usa ese distrito si no se escribió la ubicación.
+* La búsqueda de la imagen con el terreno despejado descarta también la neblina: los píxeles que la ESA deja sin clasificar y las fechas en que la vegetación sale demasiado clara en el azul. Antes podía elegir una imagen con neblina y dar un NDVI bajo.
+* En el mapa con fondo NDVI, el terreno se ve solo con su borde: el relleno cambiaba los colores del índice.
+* La N y los números de la escala se leen también sobre fotos oscuras.
 * `rgl` ya no necesita XQuartz en Mac para el relieve 3D.
 
 # saywa 0.4.0 (en desarrollo)

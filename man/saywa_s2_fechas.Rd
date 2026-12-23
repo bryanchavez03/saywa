@@ -10,7 +10,8 @@ saywa_s2_fechas(
   max_nubes = 0.02,
   todas = FALSE,
   max_revisar = 40,
-  segundos = 75
+  segundos = 75,
+  max_azul = 0.08
 )
 }
 \arguments{
@@ -26,9 +27,13 @@ parar en la primera despejada.}
 \item{max_revisar}{Escenas que se leen a lo mas.}
 
 \item{segundos}{Tiempo maximo de busqueda.}
+
+\item{max_azul}{Reflectancia azul de la vegetacion desde la que se considera
+que hay neblina.}
 }
 \value{
-\code{data.frame} con \code{fecha}, \code{nubes_terreno} y \code{nubes_escena} (0 a 1) y
+\code{data.frame} con \code{fecha}, \code{nubes_terreno} y \code{nubes_escena} (0 a 1),
+\code{azul} (reflectancia azul de la vegetacion; \code{NA} si no hizo falta leerla) y
 \code{despejada}, de la mas reciente a la mas antigua.
 }
 \description{
@@ -36,6 +41,12 @@ Busca, de la mas reciente hacia atras, la imagen de Sentinel-2 en la que
 \emph{tu terreno} no tiene nubes, sombras de nube ni cirros, aunque el resto de la
 escena este nublada. Usa la clasificacion por pixel de la ESA (SCL, 20 m) del
 catalogo abierto Earth Search.
+}
+\details{
+La clasificacion no ve toda la neblina, que baja el NDVI. Por eso tampoco se
+aceptan los pixeles sin clasificar (clase 7) ni las fechas en que la vegetacion
+sale demasiado clara en la banda azul (reflectancia mayor que \code{max_azul}; una
+hoja sana refleja de 0.02 a 0.05).
 }
 \examples{
 \dontrun{
