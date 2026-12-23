@@ -44,6 +44,33 @@
     if (map && lastData) { create(lastData); }
   };
 
+  // if this computer cannot with the full view, the light one is put on by itself
+  // before the browser says that the page does not answer
+  var ocupado = [], ojo = null;
+  function vigila(light) {
+    if (ojo) { ojo.disconnect(); ojo = null; }
+    ocupado = [];
+    if (light || !window.PerformanceObserver) return;
+    try {
+      ojo = new PerformanceObserver(function (l) {
+        var ahora = performance.now();
+        // only while the map is seen: a sheet or a table are slow for other reasons
+        if (!visible() || document.hidden) { ocupado = []; return; }
+        l.getEntries().forEach(function (e) { if (e.duration > 250) ocupado.push([ahora, e.duration]); });
+        ocupado = ocupado.filter(function (x) { return ahora - x[0] < 9000; });
+        if (ocupado.reduce(function (s, x) { return s + x[1]; }, 0) < 4500) return;
+        ojo.disconnect(); ojo = null;
+        setTimeout(function () {
+          if (lightMode() || !map || !lastData) return;
+          window.saywa3dLight();
+          mapNote(document.documentElement.getAttribute('data-lang') === 'en' ? 'Light mode is on so that the map runs well. You can turn it off in 3D view.' : 'Se activ\u00f3 el modo liviano para que el mapa vaya bien. Puedes quitarlo en Vista 3D.');
+          setTimeout(function () { mapNote(''); }, 9000);
+        }, 60);
+      });
+      ojo.observe({ entryTypes: ['longtask'] });
+    } catch (e) { ojo = null; }
+  }
+
   // a message over the map (no WebGL, or tiles that never arrive)
   function mapNote(text) {
     var el = document.getElementById('map3d');
@@ -252,6 +279,12 @@
     lightButton();
     curExag = d.exag || 1.5; curBase = baseKey(d.base); origin0 = d.origin;
 
+    // the maximum of the screen, up to what a common graphics card draws at ease: the
+    // map fills the window now, and on a retina screen it was 5 million points
+    function nitidez() {
+      var e = document.getElementById('map3d'), a = Math.max(1, e.clientWidth * e.clientHeight);
+      return Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2.8e6 / a)));
+    }
     var opts = {
       container: 'map3d',
       style: {
@@ -303,13 +336,13 @@
       // tilted camera on steep relief (Andes) ends up inside the hill and the
       // view goes white
       maxPitch: light ? 60 : 75, maxZoom: 19.5, pitch: 0,
-      pixelRatio: light ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+      pixelRatio: light ? 1 : nitidez(),
       maxTileCacheSize: light ? 150 : 400, fadeDuration: 0, refreshExpiredTiles: false,
       antialias: !light
     };
     if (d.bounds) {
       opts.bounds = [[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]];
-      opts.fitBoundsOptions = { padding: 90, maxZoom: 18.5 };
+      opts.fitBoundsOptions = { padding: 90, maxZoom: tope(d.bounds) };
     } else {
       opts.center = d.origin; opts.zoom = 17;
     }
@@ -340,9 +373,10 @@
     // very close to the ground the tilt is limited for the same reason
     var basePitch = light ? 60 : 75;
     map.on('zoom', function () {
-      var mp = map.getZoom() > 18 ? 50 : basePitch;
+      var mp = map.getZoom() > 17.5 ? 50 : basePitch;
       if (map.getMaxPitch() !== mp) map.setMaxPitch(mp);
     });
+    vigila(light);
     // DOM labels are moved one by one on every frame over the relief: hide
     // them while the camera moves and show them again when it stops
     map.on('movestart', function () { moving = true; showLabels(false); });
@@ -454,9 +488,17 @@
   // in the light mode without animation. jumpTo and not easeTo of 0 ms: that one
   // leaves the height of the ground at zero, the camera goes under the relief
   // and the map is blank
+  // near the ground and very tilted the view reaches the horizon with images of the
+  // greatest detail: 565 of them, and the browser stopped answering
+  function inclina() { var z = map.getZoom(); return z > 17.6 ? 45 : z > 16.8 ? 54 : 62; }
+  // a very small trial (or the plot of the example) is not looked at from the ground
+  function tope(b) {
+    var m = Math.max((b[2] - b[0]) * 111320 * Math.cos(b[1] * Math.PI / 180), (b[3] - b[1]) * 111320);
+    return m < 15 ? 17.4 : 18.5;
+  }
   function tiltTo(light, ms) {
     if (light) map.jumpTo({ pitch: 45, bearing: -25 });
-    else map.easeTo({ pitch: 62, bearing: -25, duration: ms });
+    else map.easeTo({ pitch: inclina(), bearing: -25, duration: ms });
   }
 
   function apply(d) {
@@ -526,17 +568,17 @@
         map.jumpTo({ pitch: 0, bearing: 0 });
         if (d.bounds) {
           map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
-                        { padding: 90, maxZoom: 18.5, animate: false });
+                        { padding: 90, maxZoom: tope(d.bounds), animate: false });
         } else {
           map.jumpTo({ center: d.origin, zoom: 17 });
         }
         origin0 = d.origin;
         map.once('idle', function () {
-          map.easeTo({ pitch: pitch || 62, bearing: pitch ? bearing : -25, duration: 1500 });
+          map.easeTo({ pitch: Math.min(pitch || 62, inclina()), bearing: pitch ? bearing : -25, duration: 1500 });
         });
       } else if (d.bounds) {
         map.fitBounds([[d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]],
-                      { padding: 90, maxZoom: 18.5, pitch: pitch,
+                      { padding: 90, maxZoom: tope(d.bounds), pitch: pitch,
                         bearing: bearing, duration: 800 });
       } else {
         map.easeTo({ center: d.origin, duration: 800 });
@@ -911,7 +953,7 @@
   window.saywa3dView = function (mode) {
     if (!map) return;
     if (mode === 'top') map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
-    else map.easeTo({ pitch: 62, bearing: -25, duration: 900 });
+    else map.easeTo({ pitch: inclina(), bearing: -25, duration: 900 });
   };
 
   // PNG of the current 3D view (thesis figures): the canvas is read right

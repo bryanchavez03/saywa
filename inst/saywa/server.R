@@ -1132,12 +1132,13 @@ function(input, output, session) {
   fechas_de <- reactiveVal(""); fechas_geo <- reactive({
     # the drawn field; without it, the outline of the plots
     g <- dibujo()
-    if(is.null(g)) { x <- tryCatch(georef(), error = function(e) NULL); if(!is.null(x)) g <- sf::st_convex_hull(sf::st_union(sf::st_geometry(x))) }
+    # (the plot of the example is not a field: 12 m2)
+    if(is.null(g) && !sin_fb()) { x <- tryCatch(georef(), error = function(e) NULL); if(!is.null(x)) g <- sf::st_convex_hull(sf::st_union(sf::st_geometry(x))) }
     if(is.null(g)) NULL else sf::st_transform(g, 4326)
   })
   observeEvent(input$fechas_go, {
     g <- fechas_geo()
-    if(is.null(g)) { session$sendCustomMessage("saywafechas", list(error = "Dibuja o carga tu terreno primero.")); return() }
+    if(is.null(g)) { session$sendCustomMessage("saywafechas", list(error = "Primero marca tu terreno: pulsa Dibujar, o pega sus esquinas en Mi terreno.")); return() }
     if(identical(fechas_task$status(), "running")) return()
     fechas_de(fechas_clave(g))
     session$sendCustomMessage("saywafechas", list(espera = TRUE))

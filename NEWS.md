@@ -1,3 +1,9 @@
+# saywa 0.5.3 (en desarrollo)
+
+* Terreno se congelaba en algunas computadoras: la vista inicial, muy inclinada y cerca del suelo, pedía cientos de imágenes de detalle hasta el horizonte. Ahora se inclina menos cuanto más cerca está, y en pantallas grandes dibuja a una resolución razonable.
+* Si aun así la computadora no puede con la vista completa, el modo liviano se activa solo y lo dice.
+* NDVI sin terreno marcado: pide marcarlo, en vez de usar la parcela de ejemplo.
+
 # saywa 0.5.2 (en desarrollo)
 
 * NDVI por fechas y foto del dron: al cambiar rápido de imagen, a veces la nueva no aparecía en el mapa. Corregido.
