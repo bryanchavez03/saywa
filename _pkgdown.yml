@@ -22,6 +22,7 @@ reference:
       - saywa_layers
       - saywa_save
       - saywa_style
+      - saywa_letras_disponibles
   - title: "Índices satelitales"
     contents:
       - saywa_indices
@@ -30,6 +31,7 @@ reference:
       - saywa_suelo
       - saywa_suelo_resumen
       - saywa_analisis
+      - saywa_encalado
       - saywa_textura
       - saywa_agua_suelo
       - saywa_tabla_labisag

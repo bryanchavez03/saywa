@@ -188,7 +188,7 @@ saywa_ndvi_map <- function(x, title = NULL,
     ggplot2::geom_sf(data = plots, fill = NA, color = "black", linewidth = 1.1) +
     ggplot2::geom_sf(data = plots, fill = NA, color = "white", linewidth = 0.5) +
     saywa_scalebar(ext_sf, font) +
-    saywa_north(ext_sf) +
+    saywa_north(ext_sf, font) +
     ggplot2::coord_sf(crs = sf::st_crs(plots), datum = sf::st_crs(plots), expand = FALSE,
                       xlim = e[c("xmin", "xmax")], ylim = e[c("ymin", "ymax")],
                       label_axes = "ENEN") +
@@ -246,7 +246,7 @@ saywa_ndvi_map <- function(x, title = NULL,
   note <- paste0("Con p\u00edxeles de ", info$res, ", el ", info$sigla,
                  " describe el campo y su entorno, no cada parcela.")
 
-  cowplot::ggdraw() +
+  hoja <- cowplot::ggdraw() +
     cowplot::draw_label(title, x = 0.02, y = 0.965, hjust = 0, fontfamily = font,
                         fontface = "bold", size = 18, colour = style$accent) +
     cowplot::draw_plot(main, x = 0.01, y = 0.05, width = 0.66, height = 0.88) +
@@ -258,6 +258,8 @@ saywa_ndvi_map <- function(x, title = NULL,
                         x = 0.02, y = 0.022, hjust = 0, fontfamily = font, size = 7.5,
                         colour = "grey35") +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+  attr(hoja, "saywa_letra") <- font
+  hoja
 }
 
 # Most recent Sentinel-2 scene with few clouds over a point, for the 3D map:

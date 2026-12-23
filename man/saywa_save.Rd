@@ -2,31 +2,37 @@
 % Please edit documentation in R/saywa_save.R
 \name{saywa_save}
 \alias{saywa_save}
-\title{Guardar la lámina en PNG o PDF, en A3 o A4}
+\title{Guardar la lamina en PNG o PDF, en A3 o A4}
 \usage{
 saywa_save(plot, file, paper = c("A3", "A4"), dpi = 300)
 }
 \arguments{
-\item{plot}{Lámina devuelta por \code{saywa_map()}.
-En SVG (y en PDF A3) la lámina es vectorial y los textos siguen siendo
+\item{plot}{Lamina devuelta por \code{saywa_map()}.
+En SVG (y en PDF A3) la lamina es vectorial y los textos siguen siendo
 texto: se abre en Inkscape (gratis), Illustrator, CorelDRAW o PowerPoint
 (Insertar > Imagen > "Convertir en forma") para mover recuadros, cambiar
-textos, colores o agregar logos.}
+textos, colores o agregar logos.
 
-\item{file}{Ruta del archivo; la extensión (\code{.png}, \code{.pdf} o \code{.svg}) decide el formato.}
+La letra se elige al hacer la lamina (ver \code{\link[=saywa_letras_disponibles]{saywa_letras_disponibles()}}). En
+PDF, las letras que no estan instaladas se dibujan como contornos (paquete
+\pkg{showtext}): se ven igual en cualquier computadora, pero ese texto ya no
+se puede editar. En SVG siguen siendo texto y hay que tener la letra
+instalada para editarlas.}
+
+\item{file}{Ruta del archivo; la extension (\code{.png}, \code{.pdf} o \code{.svg}) decide el formato.}
 
 \item{paper}{\code{"A3"} o \code{"A4"}.}
 
-\item{dpi}{Resolución del PNG.}
+\item{dpi}{Resolucion del PNG.}
 }
 \value{
 La ruta del archivo, de forma invisible.
 }
 \description{
-La lámina de \code{saywa_map()} está diseñada para A3 apaisado (42 x 29.7 cm).
-En A4 se entrega como una reducción de esa misma lámina, igual que una
-fotocopia reducida: todo queda en su lugar y el texto sale un 30 \% más
-pequeño.
+La lamina de \code{saywa_map()} esta disenada para A3 apaisado (42 x 29.7 cm).
+En A4 se entrega como una reduccion de esa misma lamina, igual que una
+fotocopia reducida: todo queda en su lugar y el texto sale un 30 \% mas
+pequeno.
 }
 \details{
 En PDF se prueba primero el dispositivo cairo y, si no carga (en macOS

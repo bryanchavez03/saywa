@@ -5,7 +5,9 @@ Authors@R: c(
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
            role = c("aut", "cre")),
     person("Anthony", "Muñoz Vilca", , "7364912231@untrm.edu.pe",
-           role = "aut", comment = "Technical development"))
+           role = "aut", comment = "Technical development"),
+    person("Font authors listed in inst/fonts", role = "cph",
+           comment = "Fonts in inst/fonts, SIL Open Font License 1.1"))
 Description: Places the field book of an agricultural experiment, as designed
     with 'tarpuy' and 'inti', on the real field. It builds the plots in metres,
     gives them map coordinates and rotates them, exports 'Google Earth', GPS,
@@ -59,7 +61,9 @@ Suggests:
     rgl,
     shiny (>= 1.8.1),
     shinydashboard,
+    showtext,
     svglite,
+    sysfonts,
     systemfonts,
     terra,
     testthat (>= 3.0.0),

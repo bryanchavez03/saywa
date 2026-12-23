@@ -476,7 +476,11 @@ navbarPage(
                           choiceValues = c("atlas", "gris")),
              checkboxInput("detalle", tr("L\u00edmites completos del INEI (solo Per\u00fa)", "Full INEI boundaries (Peru only)"), TRUE),
              checkboxInput("capas", tr("R\u00edos y v\u00edas (OpenStreetMap)", "Rivers and roads (OpenStreetMap)"), TRUE),
-             textInput("font", tr("Fuente", "Font"), "Arial")),
+             letra_input("font"),
+             imageOutput("font_muestra", height = "auto"),
+             tags$small(class = "text-muted",
+                        tr("Elige una o escribe el nombre de cualquier letra de fonts.google.com. La misma se usa en los gr\u00e1ficos de Clima y Riego.",
+                           "Choose one or type the name of any font of fonts.google.com. It is also used in the Climate and Irrigation charts."))),
         card(tr(" Colores", " Colours"), "palette",
              fluidRow(
                column(6, colourpicker::colourInput("accent", tr("Acento", "Accent"), "#C0392B")),
@@ -765,6 +769,16 @@ navbarPage(
              uiOutput("suelo_resumen"),
              DT::DTOutput("suelo_tabla"),
              uiOutput("suelo_lab"),
+             tags$h6(class = "saywa-wx-h", tr("Encalado (Cochrane et al., 1980)", "Liming (Cochrane et al., 1980)")),
+             tags$p(class = "small text-muted",
+                    tr("Baja la saturaci\u00f3n de aluminio hasta la que tolera tu cultivo. Necesita Al, Ca y Mg del an\u00e1lisis. La tolerancia depende de la especie y la variedad: b\u00fascala para la tuya.",
+                       "Lowers aluminium saturation to what your crop tolerates. Needs Al, Ca and Mg from the analysis.")),
+             fluidRow(
+               column(3, numericInput("enc_ras", tr("Al que tolera el cultivo (%)", "Al the crop tolerates (%)"), NA, min = 0, max = 95, step = 5)),
+               column(3, numericInput("enc_da", tr("Densidad aparente (g/cm\u00b3)", "Bulk density (g/cm\u00b3)"), NA, min = 0.2, max = 2, step = 0.05)),
+               column(3, numericInput("enc_prof", tr("Profundidad (cm)", "Depth (cm)"), 20, min = 5, max = 60, step = 5)),
+               column(3, numericInput("enc_prnt", tr("PRNT de tu cal (%)", "ECCE of your lime (%)"), 100, min = 10, max = 180, step = 5))),
+             uiOutput("enc_res"),
              div(class = "saywa-section",
                  downloadButton("suelo_xlsx", tr("Datos (Excel)", "Data (Excel)"),
                                 class = "btn btn-outline-primary btn-sm"))))
@@ -1126,6 +1140,7 @@ navbarPage(
                        "Mapa de cartograf\u00eda b\u00e1sica"),
              textInput("carto_sub", tr("Subt\u00edtulo", "Subtitle"), ""),
              textInput("carto_inst", tr("Instituci\u00f3n", "Institution"), ""),
+             letra_input("carto_font"),
              textInput("carto_autor", tr("Realizado por", "Author"), ""),
              fluidRow(
                column(7, textInput("carto_escala", tr("Escala", "Scale"), "",

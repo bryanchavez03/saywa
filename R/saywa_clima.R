@@ -419,6 +419,7 @@ saywa_merge_extra <- function(d, extra) {
 #' @return Un objeto ggplot.
 #' @export
 saywa_clima_extra_plot <- function(x, font = "sans") {
+  font <- saywa_font(font)
   d <- x$campania
   if(is.null(d) || !any(c("hr", "radiacion", "viento", "presion") %in% names(d)))
     stop("No hay variables adicionales para la campa\u00f1a.", call. = FALSE)

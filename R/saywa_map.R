@@ -568,7 +568,7 @@ saywa_map <- function(georef,
     notes_layer +
     photo_layer +
     {if("escala" %in% elementos) saywa_scalebar(district_utm, font_family)} +
-    {if("norte" %in% elementos) saywa_north(district_utm)} +
+    {if("norte" %in% elementos) saywa_north(district_utm, font_family)} +
     ggplot2::coord_sf(
       crs = epsg_utm,
       datum = sf::st_crs(epsg_utm),
@@ -831,22 +831,12 @@ saywa_map <- function(georef,
     area_estudio = sf::st_sf(nombre = "\u00c1rea de estudio", geometry = site)
   ))
   attr(sheet_plot, "saywa_frames") <- frames
+  attr(sheet_plot, "saywa_letra") <- font_family
 
   sheet_plot
 }
 
 # helpers -----------------------------------------------------------------------
-
-saywa_font <- function(value) {
-
-  if(is.null(value) || is.na(value) || !nzchar(value)) return("sans")
-  if(tolower(value) == "sans") return("sans")
-  if(!requireNamespace("systemfonts", quietly = TRUE)) return("sans")
-
-  fonts <- tryCatch(systemfonts::system_fonts()$family, error = function(e) NULL)
-
-  if(any(tolower(fonts) == tolower(value))) value else "sans"
-}
 
 saywa_palette <- function(values,
                           palette = c("#86CD80", "#F4CB8C", "#F3BB00",
@@ -910,7 +900,7 @@ saywa_scalebar <- function(data_utm, font_family, below = FALSE) {
   )
 }
 
-saywa_north <- function(data_utm) {
+saywa_north <- function(data_utm, font_family = "") {
 
   bb <- sf::st_bbox(data_utm)
   width <- bb[["xmax"]] - bb[["xmin"]]
@@ -927,7 +917,7 @@ saywa_north <- function(data_utm) {
                       y = c(cy + s * 1.6, cy, cy + s * 0.4), fill = "white",
                       color = "grey20", linewidth = 0.3),
     ggplot2::annotate("text", x = cx, y = cy + s * 2.1, label = "N",
-                      fontface = "bold", size = 3.5)
+                      fontface = "bold", size = 3.5, family = font_family)
   )
 }
 

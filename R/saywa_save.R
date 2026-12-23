@@ -14,6 +14,12 @@
 #' (Insertar > Imagen > "Convertir en forma") para mover recuadros, cambiar
 #' textos, colores o agregar logos.
 #'
+#' La letra se elige al hacer la lamina (ver [saywa_letras_disponibles()]). En
+#' PDF, las letras que no estan instaladas se dibujan como contornos (paquete
+#' \pkg{showtext}): se ven igual en cualquier computadora, pero ese texto ya no
+#' se puede editar. En SVG siguen siendo texto y hay que tener la letra
+#' instalada para editarlas.
+#'
 #' @param file Ruta del archivo; la extension (`.png`, `.pdf` o `.svg`) decide el formato.
 #' @param paper `"A3"` o `"A4"`.
 #' @param dpi Resolucion del PNG.
@@ -25,6 +31,9 @@ saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
   paper <- match.arg(paper)
   ext <- tolower(tools::file_ext(file))
   if(!ext %in% c("png", "pdf", "svg")) stop("Usa un archivo .png, .pdf o .svg.", call. = FALSE)
+
+  # the sheet may come from another process: its font is made ready here
+  letra <- saywa_font(attr(plot, "saywa_letra"))
 
   a3 <- c(42, 29.7)
   a4 <- c(29.7, 21)
@@ -43,13 +52,23 @@ saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
            call. = FALSE)
     }
     # always drawn at A3: the sheet was laid out for that size
+    # the text stays editable: whoever opens the file needs the font (a browser
+    # takes it from Google Fonts)
+    web <- if(letra %in% ls(.saywa_letras_env))
+      paste0("https://fonts.googleapis.com/css2?family=", gsub(" ", "+", sub(" saywa$", "", letra)), ":wght@400;700")
+    dis <- if(!is.null(web) && "web_fonts" %in% names(formals(svglite::svglite)))
+      function(...) svglite::svglite(..., web_fonts = web) else svglite::svglite
     ggplot2::ggsave(file, plot, width = a3[1], height = a3[2], units = "cm",
-                    device = svglite::svglite, bg = "white")
+                    device = dis, bg = "white")
+    if(grepl(" saywa$", letra)) {
+      x <- readLines(file, warn = FALSE, encoding = "UTF-8")
+      writeLines(gsub(letra, sub(" saywa$", "", letra), x, fixed = TRUE), file, useBytes = TRUE)
+    }
     return(invisible(file))
   }
 
   if(paper == "A3") {
-    saywa_pdf_device(file, a3, function() print(plot))
+    saywa_pdf_device(file, a3, function() print(plot), letra)
     return(invisible(file))
   }
 
@@ -67,7 +86,7 @@ saywa_save <- function(plot, file, paper = c("A3", "A4"), dpi = 300) {
 }
 
 # open a pdf device that works on this machine, draw, close
-saywa_pdf_device <- function(file, size_cm, draw) {
+saywa_pdf_device <- function(file, size_cm, draw, font = NULL) {
 
   w <- size_cm[1] / 2.54
   h <- size_cm[2] / 2.54
@@ -78,7 +97,7 @@ saywa_pdf_device <- function(file, size_cm, draw) {
       suppressWarnings(open())
       # a device that failed to load (cairo without XQuartz) opens nothing
       if(grDevices::dev.cur() == before) stop("device not opened")
-      draw()
+      saywa_con_letra(font, draw)
       grDevices::dev.off()
       TRUE
     }, error = function(e) {

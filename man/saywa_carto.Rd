@@ -33,7 +33,8 @@ saywa_carto(
   autor = "",
   lamina = "C-01",
   nombres_oficiales = TRUE,
-  colores = NULL
+  colores = NULL,
+  font = "sans"
 )
 
 saywa_carto_capas(fuente)
@@ -92,6 +93,9 @@ department, province or district instead (needs the \code{geoperu} package).}
 
 \item{colores}{Named character vector with the colors. Recognized names:
 \code{limite}, \code{relleno}, \code{division}, \code{agua}, \code{rio}, \code{via}, \code{poblado}.}
+
+\item{font}{Character scalar. Font family of the sheet; see
+\code{\link[=saywa_letras_disponibles]{saywa_letras_disponibles()}}.}
 
 \item{capa}{Character scalar. Name of one layer of \code{fuente}.}
 

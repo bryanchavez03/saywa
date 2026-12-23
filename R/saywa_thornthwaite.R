@@ -144,6 +144,7 @@ saywa_thornthwaite <- function(clima, lat, agua_util = 100) {
 #' @return Un objeto ggplot.
 #' @export
 saywa_thornthwaite_plot <- function(x, font = "sans") {
+  font <- saywa_font(font)
   m <- x$mensual
   m$i <- seq_len(nrow(m))
   lab <- if(all(m$mes %in% month.abb)) month.abb else m$mes

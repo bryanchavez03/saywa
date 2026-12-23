@@ -39,8 +39,20 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
 * Se leen los CSV de Excel en español (punto y coma, coma decimal, tildes) y las
   dosis escritas como números sirven de tratamiento.
 
+## Letra de las láminas
+
+* Lista para elegir la letra, con una muestra: siete de Google Fonts vienen con el
+  paquete (Arimo, Open Sans, Roboto, Roboto Condensed, Montserrat, Poppins y
+  Source Serif 4) y funcionan sin internet; otras se descargan al elegirlas y se
+  puede escribir el nombre de cualquiera de fonts.google.com. También en
+  Cartografía. `saywa_letras_disponibles()` las lista.
+* Donde no hay Arial (la app web) se usa Arimo, que tiene las mismas medidas. El
+  PDF lleva la letra elegida en cualquier computadora (paquete `showtext`).
+
 ## Suelo y riego
 
+* `saywa_encalado()`: dosis de cal según la saturación de aluminio que tolera el
+  cultivo (Cochrane, Salinas y Sánchez, 1980), también para varias muestras.
 * La saturación de aluminio y la acidez cambiable se calculan siempre sobre la
   CIC efectiva. **Antes, si el informe traía la CIC, salían varias veces más
   bajas: revisa los suelos ácidos ya interpretados.**

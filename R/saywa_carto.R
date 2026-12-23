@@ -34,6 +34,8 @@
 #'   polygon on the map (only when there are 40 or fewer).
 #' @param autor,lamina Character scalars. Author and sheet code of the title
 #'   block.
+#' @param font Character scalar. Font family of the sheet; see
+#'   [saywa_letras_disponibles()].
 #' @param nombres_oficiales Logical. When the label field of the divisions holds
 #'   Peruvian UBIGEO codes (2, 4 or 6 digits), write the official name of the
 #'   department, province or district instead (needs the `geoperu` package).
@@ -78,7 +80,9 @@ saywa_carto <- function(fuente,
                         escala = "",
                         fecha = format(Sys.Date(), "%d/%m/%Y"),
                         autor = "", lamina = "C-01",
-                        nombres_oficiales = TRUE, colores = NULL) {
+                        nombres_oficiales = TRUE, colores = NULL,
+                        font = "sans") {
+  fam <- saywa_font(font)
 
   if (missing(limite) || is.null(limite) || !nzchar(limite))
     stop("Indica la capa del l\u00edmite / \u00e1mbito en 'limite'.")
@@ -201,14 +205,14 @@ saywa_carto <- function(fuente,
       if (isTRUE(pob_etiquetar) && !is.null(pob_campo) &&
           pob_campo %in% names(po_pt) && nrow(po_pt) <= 60) {
         if (requireNamespace("ggrepel", quietly = TRUE)) {
-          g <- g + ggrepel::geom_text_repel(
+          g <- g + ggrepel::geom_text_repel(family = fam,
             data = po_pt, ggplot2::aes(label = .data[[pob_campo]],
                                        geometry = .data[["geometry"]]),
             stat = "sf_coordinates", size = 2.6, color = "#222222",
             bg.color = "white", bg.r = 0.18, min.segment.length = 0.2,
             max.overlaps = Inf, seed = 2)
         } else {
-          g <- g + ggplot2::geom_sf_text(
+          g <- g + ggplot2::geom_sf_text(family = fam,
             data = po_pt, ggplot2::aes(label = .data[[pob_campo]]),
             size = 2.6, color = "#222222")
         }
@@ -222,14 +226,14 @@ saywa_carto <- function(fuente,
     lab <- .carto_etiquetas(div, div_campo)
     if (!is.null(lab)) {
       if (requireNamespace("ggrepel", quietly = TRUE)) {
-        g <- g + ggrepel::geom_text_repel(
+        g <- g + ggrepel::geom_text_repel(family = fam,
           data = lab, ggplot2::aes(label = .data[[div_campo]],
                                    geometry = .data[["geometry"]]),
           stat = "sf_coordinates", size = 3.2, fontface = "bold.italic",
           color = "#2a2a2a", bg.color = "white", bg.r = 0.18,
           min.segment.length = 0.3, max.overlaps = Inf, seed = 1)
       } else {
-        g <- g + ggplot2::geom_sf_text(
+        g <- g + ggplot2::geom_sf_text(family = fam,
           data = lab, ggplot2::aes(label = .data[[div_campo]]),
           size = 3, fontface = "italic", color = "#2a2a2a")
       }
@@ -241,14 +245,14 @@ saywa_carto <- function(fuente,
     lab <- suppressWarnings(sf::st_point_on_surface(us$sf))
     lab$.txt <- sprintf("%s\n%s ha", us$sf$.uso, .carto_num(us$sf$.ha, 2))
     if (requireNamespace("ggrepel", quietly = TRUE)) {
-      g <- g + ggrepel::geom_label_repel(
+      g <- g + ggrepel::geom_label_repel(family = fam,
         data = lab, ggplot2::aes(label = .data[[".txt"]], geometry = .data[["geometry"]]),
         stat = "sf_coordinates", size = 2.5, lineheight = 0.9, fill = "#ffffffd9",
         label.size = 0.2, label.padding = 0.15, box.padding = 0.1,
         point.size = NA, min.segment.length = 0.6,
         max.overlaps = Inf, seed = 3)
     } else {
-      g <- g + ggplot2::geom_sf_label(data = lab, ggplot2::aes(label = .data[[".txt"]]), size = 2.5)
+      g <- g + ggplot2::geom_sf_label(family = fam, data = lab, ggplot2::aes(label = .data[[".txt"]]), size = 2.5)
     }
   }
 
@@ -257,13 +261,13 @@ saywa_carto <- function(fuente,
   marco_sf <- sf::st_as_sfc(sf::st_bbox(marco, crs = crs0))
   esc_txt <- paste0("1:", saywa_format_scale(me$escala))
   mapa <- g +
-    saywa_scalebar(marco_sf, "sans") +
-    saywa_north(marco_sf) +
+    saywa_scalebar(marco_sf, fam) +
+    saywa_north(marco_sf, fam) +
     ggplot2::labs(title = titulo,
                   subtitle = paste(c(if (nzchar(subtitulo)) subtitulo,
                                      paste("Escala", esc_txt, "(hoja A3)")),
                                    collapse = "  \u00b7  "), x = NULL, y = NULL) +
-    ggplot2::theme_bw(base_size = 10) +
+    ggplot2::theme_bw(base_size = 10, base_family = fam) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 14),
                    plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30")) +
     saywa_marco_utm(crs0, marco)
@@ -275,20 +279,20 @@ saywa_carto <- function(fuente,
              "\u00c1rea total" = paste(.carto_num(area, if (area < 1000) 2 else 0), "ha"),
              "Escala" = paste(esc_txt, "(hoja A3)"))
   if (nzchar(fuente_txt)) filas <- c(filas, "Fuente" = fuente_txt)
-  info_p <- saywa_panel_tabla("Informaci\u00f3n", names(filas), unname(filas))
+  info_p <- saywa_panel_tabla("Informaci\u00f3n", names(filas), unname(filas), fam)
   ley <- c(list(list(tipo = "borde", texto = "L\u00edmite / \u00e1mbito", color = col[["limite"]])), ley)
   # sin uso de suelo la leyenda es corta: la caja se ajusta a sus filas
   ley_h <- if (is.null(us)) min(0.52, 0.055 + 0.032 * ceiling(length(ley) / 2)) else 0.52
-  ley_p <- .carto_leyenda(ley, us, area, ley_h)
-  ubic <- .carto_ubicacion(lim, col[["limite"]])
+  ley_p <- .carto_leyenda(ley, us, area, ley_h, fam)
+  ubic <- .carto_ubicacion(lim, col[["limite"]], fam)
   caj <- saywa_cajetin(
-    font_family = "sans", accent = "#C62828", aspect = (0.31 * 42) / (0.24 * 29.7),
+    font_family = fam, accent = "#C62828", aspect = (0.31 * 42) / (0.24 * 29.7),
     institution = institucion, title = titulo, project = subtitulo, author = autor,
     advisor = NULL, place = paste(.carto_num(area, if (area < 1000) 2 else 0), "ha"),
     scale = esc_txt, date = fecha, sheet = lamina,
     zone = sub(".*zona ", "", zona))
 
-  cowplot::ggdraw() +
+  hoja <- cowplot::ggdraw() +
     cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),
                        x = 0.005, y = 0.03, width = 0.67, height = 0.965) +
     cowplot::draw_plot(info_p, x = 0.68, y = 0.80, width = 0.205, height = 0.18) +
@@ -297,6 +301,8 @@ saywa_carto <- function(fuente,
     cowplot::draw_plot(caj, x = 0.68, y = 0.02, width = 0.31, height = 0.24) +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", color = "black",
                                                            linewidth = 1))
+  attr(hoja, "saywa_letra") <- fam
+  hoja
 }
 
 # ---------------------------------------------------------------------------
@@ -575,7 +581,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
 }
 
 # leyenda de la hoja: solo lo que esta en el mapa; el uso de suelo con ha y %
-.carto_leyenda <- function(ley, us = NULL, area = NA, caja = 0.52) {
+.carto_leyenda <- function(ley, us = NULL, area = NA, caja = 0.52, fam = "sans") {
   k <- 0.52 / caja        # alturas en proporcion a la caja completa
   tit <- 0.06 * k
   n_uso <- if (is.null(us)) 0 else nrow(us$tabla) + 2
@@ -585,7 +591,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
   g <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 1 - tit, ymax = 1,
                       fill = "grey88", color = NA) +
-    ggplot2::annotate("text", x = 0.5, y = 1 - tit / 2, label = "Leyenda", fontface = "bold", size = 3.6) +
+    ggplot2::annotate("text", family = fam, x = 0.5, y = 1 - tit / 2, label = "Leyenda", fontface = "bold", size = 3.6) +
     ggplot2::annotate("segment", x = 0, xend = 1, y = 1 - tit, yend = 1 - tit, linewidth = 0.4)
   y0 <- 1 - tit - 0.01 - alto / 2
   for (i in seq_along(ley)) {
@@ -600,7 +606,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
       linea = ggplot2::annotate("segment", x = x, xend = x + 0.07, y = y, yend = y,
                                 color = e$color, linewidth = 0.9),
       punto = ggplot2::annotate("point", x = x + 0.035, y = y, color = e$color, size = 1.4)) +
-      ggplot2::annotate("text", x = x + 0.09, y = y, label = e$texto, hjust = 0, size = tam)
+      ggplot2::annotate("text", family = fam, x = x + 0.09, y = y, label = e$texto, hjust = 0, size = tam)
   }
   if (!is.null(us)) {
     t <- us$tabla
@@ -608,23 +614,23 @@ saywa_carto_valores <- function(fuente, capa, campo) {
     y <- y1 - seq_len(nrow(t)) * alto
     yt <- y1 - (nrow(t) + 1) * alto
     g <- g +
-      ggplot2::annotate("text", x = 0.04, y = y1, label = "Uso de suelo", hjust = 0,
+      ggplot2::annotate("text", family = fam, x = 0.04, y = y1, label = "Uso de suelo", hjust = 0,
                         fontface = "bold", size = tam) +
-      ggplot2::annotate("text", x = c(0.80, 0.96), y = y1, label = c("ha", "%"), hjust = 1,
+      ggplot2::annotate("text", family = fam, x = c(0.80, 0.96), y = y1, label = c("ha", "%"), hjust = 1,
                         fontface = "bold", size = tam) +
       ggplot2::annotate("rect", xmin = 0.04, xmax = 0.11, ymin = y - alto * 0.3,
                         ymax = y + alto * 0.3, fill = t$color, color = "grey30", linewidth = 0.2) +
-      ggplot2::annotate("text", x = 0.13, y = y, label = t$clase, hjust = 0, size = tam) +
-      ggplot2::annotate("text", x = 0.80, y = y, label = .carto_num(t$ha, 2), hjust = 1, size = tam) +
-      ggplot2::annotate("text", x = 0.96, y = y, label = .carto_num(100 * t$ha / area, 1),
+      ggplot2::annotate("text", family = fam, x = 0.13, y = y, label = t$clase, hjust = 0, size = tam) +
+      ggplot2::annotate("text", family = fam, x = 0.80, y = y, label = .carto_num(t$ha, 2), hjust = 1, size = tam) +
+      ggplot2::annotate("text", family = fam, x = 0.96, y = y, label = .carto_num(100 * t$ha / area, 1),
                         hjust = 1, size = tam) +
       ggplot2::annotate("segment", x = 0.04, xend = 0.96, y = yt + alto / 2, yend = yt + alto / 2,
                         linewidth = 0.3) +
-      ggplot2::annotate("text", x = 0.13, y = yt, label = "Total clasificado", hjust = 0,
+      ggplot2::annotate("text", family = fam, x = 0.13, y = yt, label = "Total clasificado", hjust = 0,
                         fontface = "bold", size = tam) +
-      ggplot2::annotate("text", x = 0.80, y = yt, label = .carto_num(sum(t$ha), 2), hjust = 1,
+      ggplot2::annotate("text", family = fam, x = 0.80, y = yt, label = .carto_num(sum(t$ha), 2), hjust = 1,
                         fontface = "bold", size = tam) +
-      ggplot2::annotate("text", x = 0.96, y = yt, label = .carto_num(100 * sum(t$ha) / area, 1),
+      ggplot2::annotate("text", family = fam, x = 0.96, y = yt, label = .carto_num(100 * sum(t$ha) / area, 1),
                         hjust = 1, fontface = "bold", size = tam)
     pal <- which(.carto_es_palma(t$clase))
     if (length(pal)) {
@@ -636,7 +642,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
 }
 
 # el pais con la zona del mapa resaltada
-.carto_ubicacion <- function(lim, accent) {
+.carto_ubicacion <- function(lim, accent, fam = "sans") {
   vacio <- ggplot2::ggplot() + saywa_caja()
   # en plano: s2 rechaza limites con vertices repetidos
   s2 <- suppressMessages(sf::sf_use_s2(FALSE))
@@ -658,7 +664,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
     (if (chico) ggplot2::geom_sf(data = pt, shape = 21, size = 2.4, fill = accent, color = "white")
      else ggplot2::geom_sf(data = z, fill = accent, color = accent, linewidth = 0.2)) +
     ggplot2::labs(title = nombre) +
-    ggplot2::theme_void() +
+    ggplot2::theme_void(base_family = fam) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 8, hjust = 0.5),
                    plot.background = ggplot2::element_rect(fill = "white", color = "black",
                                                            linewidth = 0.5),

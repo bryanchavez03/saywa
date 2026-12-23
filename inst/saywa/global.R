@@ -20,3 +20,17 @@ tr <- function(es, en) {
 tr_html <- function(es, en) {
   tagList(div(class = "lang-es", HTML(es)), div(class = "lang-en", HTML(en)))
 }
+
+# fonts: the ones of the package, others of Google Fonts and the installed ones;
+# any other name of Google Fonts can be typed
+letra_opciones <- local({
+  d <- saywa::saywa_letras_disponibles()
+  g <- function(o) { x <- d[d$origen == o, ]; stats::setNames(as.list(x$letra), if(o == "computadora") x$letra else paste0(x$letra, " (", x$uso, ")")) }
+  pc <- g("computadora")
+  if(!"Arial" %in% unlist(pc)) pc <- c(list(Arial = "Arial"), pc)
+  list("De tu computadora" = pc, "Google Fonts (incluidas)" = g("incluida"), "Google Fonts (se descargan)" = g("google"))
+})
+letra_input <- function(id) {
+  selectizeInput(id, tr("Letra", "Font"), choices = letra_opciones, selected = "Arial", width = "100%",
+                 options = list(create = TRUE, createOnBlur = TRUE, maxItems = 1))
+}

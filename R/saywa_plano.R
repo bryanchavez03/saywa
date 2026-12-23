@@ -127,7 +127,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         size = 2.8, family = font_family, fontface = "bold",
                         fill = "white", label.size = 0.25) +
     saywa_scalebar(ext, font_family) +
-    saywa_north(ext) +
+    saywa_north(ext, font_family) +
     ggplot2::labs(title = title,
                   subtitle = paste0("Escala 1:", saywa_format_scale(escala),
                                     " (hoja A3)  \u00b7  WGS 84 / UTM zona ", zona),
@@ -176,7 +176,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
   saywa_progress(0.9, "Armando la l\u00e1mina")
   pie <- paste(c(fuentes, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
-  cowplot::ggdraw() +
+  hoja <- cowplot::ggdraw() +
     cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),
                        x = 0.005, y = 0.035, width = 0.67, height = 0.955) +
     # ubicacion en el pais: recuadro chico en la esquina del mapa
@@ -190,6 +190,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white",
                                                            color = "black",
                                                            linewidth = 1))
+  attr(hoja, "saywa_letra") <- font_family
+  hoja
 }
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase

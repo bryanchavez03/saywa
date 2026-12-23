@@ -1254,7 +1254,7 @@ function(input, output, session) {
       x <- clima(); req(x, x$campania)
       p <- saywa::saywa_clima_plot(x, font = input$font)
       tmp <- tempfile(fileext = ".pdf")
-      saywa:::saywa_pdf_device(tmp, c(16, 20), function() print(p))
+      saywa:::saywa_pdf_device(tmp, c(16, 20), function() print(p), saywa:::saywa_font(input$font))
       file.copy(tmp, file, overwrite = TRUE)
     })
 
@@ -1526,6 +1526,7 @@ function(input, output, session) {
     validate(need(input$make > 0, "Presiona \"Generar l\u00e1mina\"."))
     s <- sheet()
     f <- tempfile(fileext = ".png")
+    saywa:::saywa_font(attr(s$plot, "saywa_letra"))   # made in another process
     if(!is.null(s$preview) && file.exists(s$preview)) {
       file.copy(s$preview, f)          # rendered in the background process
     } else {
@@ -1619,6 +1620,22 @@ function(input, output, session) {
       file.copy(tmp, file, overwrite = TRUE)
     }
   )
+
+  # sample of the chosen font
+  output$font_muestra <- renderImage({
+    req(nzchar(input$font))
+    aviso <- NULL
+    fam <- withCallingHandlers(saywa:::saywa_font(input$font), warning = function(w) {
+      aviso <<- conditionMessage(w); invokeRestart("muffleWarning") })
+    if(!is.null(aviso)) showNotification(aviso, type = "warning", duration = 10)
+    g <- ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0, y = c(1, 0), hjust = 0, family = fam, fontface = c("bold", "plain"), size = c(4.2, 3.4),
+                        label = c("Ubicaci\u00f3n del \u00e1rea de estudio", "Parcela \u00d1-12 \u00b7 1:2 500 \u00b7 3,75 ha")) +
+      ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(-0.6, 1.6), clip = "off") + ggplot2::theme_void()
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, g, width = 7.6, height = 1.6, units = "cm", dpi = 220, bg = "white")
+    list(src = f, contentType = "image/png", alt = input$font, style = "width:100%;max-width:300px;height:auto;")
+  }, deleteFile = TRUE)
 
   # riego (FAO-56) -------------------------------------------------------------
 
@@ -1816,6 +1833,35 @@ function(input, output, session) {
                    tags$td(fmt(l$clase[i])), tags$td(tags$small(fmt(l$fuente[i]))))))))
   })
 
+  # liming: aluminium saturation down to what the crop tolerates
+  encalar <- function(al, ca, mg) {
+    if(!isTRUE(is.finite(input$enc_ras))) return(NULL)
+    da <- input$enc_da
+    if(!isTRUE(is.finite(da))) {
+      sg <- tryCatch(suelo_sg(), error = function(e) NULL)
+      da <- if(!is.null(sg)) saywa::saywa_suelo_resumen(sg, hasta = max(5, min(60, input$enc_prof)))$bdod else NA
+    }
+    if(!isTRUE(is.finite(da))) return("Falta la densidad aparente: escr\u00edbela o consulta SoilGrids.")
+    tryCatch(cbind(saywa::saywa_encalado(al, ca, mg, ras = input$enc_ras, da = da, profundidad = input$enc_prof,
+                                         prnt = input$enc_prnt), da = da),
+             error = function(e) conditionMessage(e))
+  }
+  output$enc_res <- renderUI({
+    ok <- vapply(c(input$lab_al, input$lab_ca, input$lab_mg), function(v) isTRUE(is.finite(v)), logical(1))
+    if(length(ok) < 3 || !all(ok)) return(tags$small(class = "text-muted", "Llena Al, Ca y Mg en el an\u00e1lisis de laboratorio."))
+    r <- encalar(input$lab_al, input$lab_ca, input$lab_mg)
+    if(is.null(r)) return(tags$small(class = "text-muted", "Escribe la saturaci\u00f3n de aluminio que tolera tu cultivo."))
+    if(is.character(r)) return(div(class = "text-danger", r))
+    if(r$caco3_t_ha == 0) return(tags$p(sprintf(
+      "No hace falta encalar por aluminio: la saturaci\u00f3n es %.0f %% y tu cultivo tolera %.0f %%.", r$saturacion, input$enc_ras)))
+    tagList(
+      tags$p(class = "mb-1", tags$b(sprintf("%.1f t/ha de tu cal", r$producto_t_ha)),
+             sprintf(" (%.1f t/ha de CaCO3 puro) para bajar el aluminio de %.0f %% a %.0f %%.", r$caco3_t_ha, r$saturacion, input$enc_ras)),
+      tags$small(class = "text-muted",
+                 sprintf("%.2f meq Ca/100 g, factor %.1f, densidad %.2f g/cm\u00b3%s, %g cm. Es una estimaci\u00f3n: conf\u00edrmala con una prueba en campo.",
+                         r$meq_ca, r$factor, r$da, if(isTRUE(is.finite(input$enc_da))) "" else " (SoilGrids)", input$enc_prof)))
+  })
+
   # several samples ---------------------------------------------------------
   lote <- reactive({
     f <- lote_arch(); req(f)
@@ -1824,10 +1870,17 @@ function(input, output, session) {
       else readxl::read_excel(f$datapath)
     }, error = function(e) NULL)
     validate(need(!is.null(x) && nrow(x) > 0, "No se pudo leer el archivo: usa la plantilla."))
-    saywa::saywa_analisis_lote(x,
+    r <- saywa::saywa_analisis_lote(x,
                                tabla = if(is.null(input$lab_tabla)) "usda" else input$lab_tabla,
                                ce_unidad = if(is.null(input$lab_ce_u)) "dS/m" else input$lab_ce_u,
                                n_unidad = if(is.null(input$lab_n_u)) "%" else input$lab_n_u)
+    # lime of each sample, when the tolerance of the crop is given
+    k <- c("Al cambiable", "Ca cambiable", "Mg cambiable")
+    if(all(k %in% names(r$valores))) {
+      e <- encalar(r$valores[[k[1]]], r$valores[[k[2]]], r$valores[[k[3]]])
+      if(is.data.frame(e)) r$valores[["Cal (t/ha)"]] <- e$producto_t_ha
+    }
+    r
   })
   output$lote_nota <- renderUI({
     r <- lote()
@@ -2053,7 +2106,7 @@ function(input, output, session) {
     "clima_siembra", "clima_cosecha", "clima_hasta_hoy", "clima_tbase",
     "lab_tabla", "lab_ph", "lab_ce", "lab_ce_u", "lab_mo", "lab_c", "lab_n", "lab_n_u", "lab_p",
     "lab_k2o", "lab_kppm", "lab_cic", "lab_ca", "lab_mg", "lab_kc", "lab_na", "lab_al", "lab_h",
-    "lab_cice", "lab_arena", "lab_limo", "lab_arcilla",
+    "lab_cice", "enc_ras", "enc_da", "enc_prof", "enc_prnt", "lab_arena", "lab_limo", "lab_arcilla",
     "riego_cultivo", "riego_siembra", "riego_ciclo", "riego_modo", "riego_etapa", "riego_kc",
     "riego_kc_ini", "riego_kc_med", "riego_kc_fin", "riego_l1", "riego_l2", "riego_l3",
     "riego_l4", "riego_textura", "riego_cc", "riego_pmp", "riego_zr", "riego_p",
@@ -2086,6 +2139,11 @@ function(input, output, session) {
     for(id in intersect(names(v), proyecto_ids)) {
       x <- v[[id]]
       if(length(x) == 1 && is.na(x)) x <- ""
+      # a font typed by hand is not in the list: it goes in with the value
+      if(id == "font" && nzchar(x[1])) {
+        updateSelectizeInput(session, "font", choices = c(letra_opciones, if(!x %in% unlist(letra_opciones)) list("Del proyecto" = as.list(stats::setNames(x, x)))), selected = x)
+        next
+      }
       session$sendInputMessage(id, list(value = x))
     }
   }
@@ -2361,7 +2419,7 @@ function(input, output, session) {
           autor = input$carto_autor, lamina = input$carto_lamina,
           fecha = if (is.null(input$hoy_local)) format(Sys.Date(), "%d/%m/%Y") else input$hoy_local,
           institucion = input$carto_inst, escala = input$carto_escala,
-          fuente_txt = input$carto_fuente),
+          fuente_txt = input$carto_fuente, font = input$carto_font),
         message = function(m) {
           if (startsWith(conditionMessage(m), "SAYWA: ")) {
             showNotification(sub("^SAYWA: ", "", conditionMessage(m)), type = "warning", duration = 10)
