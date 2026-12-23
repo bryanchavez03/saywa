@@ -175,9 +175,10 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     "Promedio en el terreno" = sprintf("%.2f", ind$media))
   else if (!is.null(ind)) filas <- c(filas,
     "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 Sentinel-2 (", ind$info$res, ")"),
-    "Escena" = sprintf("%s (hace %d d\u00edas) \u00b7 nubes %s %%%s",
+    "Escena" = sprintf("%s (%s) \u00b7 nubes %s %%%s",
                        format(ind$fecha, "%d/%m/%Y"),
-                       max(0L, as.integer(hoja - as.Date(ind$fecha))),
+                       {n_d <- max(0L, as.integer(hoja - as.Date(ind$fecha)))
+                       if (n_d == 0) "hoy" else if (n_d == 1) "hace 1 d\u00eda" else paste("hace", n_d, "d\u00edas")},
                        round(100 * if (isTRUE(is.finite(ind$nubes_terreno))) ind$nubes_terreno else ind$nubes),
                        if (isTRUE(is.finite(ind$nubes_terreno))) " en el terreno" else ""),
     "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
@@ -375,7 +376,7 @@ saywa_plano_ubicacion <- function(pol, font_family = "sans", accent = "#C62828")
   w <- sf::st_make_valid(w)
   dentro <- suppressMessages(lengths(sf::st_intersects(w, pt)) > 0)
   if (!any(dentro)) return(vacio)
-  pais <- w[which(dentro)[1], ]
+  pais <- saywa_pais_cerca(w[which(dentro)[1], ], pt)
   nombre <- if ("nombre" %in% names(pais) && !is.na(pais$nombre)) pais$nombre else pais$admin
   ggplot2::ggplot() +
     ggplot2::geom_sf(data = pais, fill = "#F4F1E8", color = "grey35", linewidth = 0.3) +
@@ -388,6 +389,27 @@ saywa_plano_ubicacion <- function(pol, font_family = "sans", accent = "#C62828")
                    plot.background = ggplot2::element_rect(fill = "white", color = "black",
                                                            linewidth = 0.4),
                    plot.margin = ggplot2::margin(3, 3, 3, 3))
+}
+
+# la parte del pais donde esta el terreno, sin los territorios lejanos: con Alaska,
+# Hawai o las Canarias el pais salia diminuto
+saywa_pais_cerca <- function(pais, pt, grados = 5) {
+  s2 <- suppressMessages(sf::sf_use_s2(FALSE))
+  on.exit(suppressMessages(sf::sf_use_s2(s2)))
+  tryCatch(suppressWarnings(suppressMessages({
+    g <- sf::st_cast(sf::st_cast(sf::st_geometry(pais), "MULTIPOLYGON"), "POLYGON")
+    crs <- sf::st_crs(g); g <- sf::st_set_crs(g, NA)
+    k <- which.min(sf::st_distance(g, sf::st_set_crs(sf::st_geometry(pt), NA))[, 1])
+    # islands one near the other are followed from the piece of the field
+    dentro <- seq_along(g) == k
+    repeat {
+      mas <- !dentro & as.numeric(sf::st_distance(g, sf::st_union(g[dentro]))) <= grados
+      if (!any(mas)) break
+      dentro <- dentro | mas
+    }
+    sf::st_geometry(pais) <- sf::st_set_crs(sf::st_sfc(sf::st_combine(g[dentro])[[1]]), crs)
+    pais
+  })), error = function(e) pais)
 }
 
 # ortomosaico del dron (GeoTIFF RGB) recortado al marco, como capa de fondo

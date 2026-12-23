@@ -49,3 +49,9 @@ test_that("coordinates give the name of the district", {
   expect_match(saywa_distrito_de(-75.973494, -9.352079), "Leoncio Prado, Hu")
   expect_equal(saywa_distrito_de(-3.7, 40.4), "")
 })
+
+test_that("corners on a line are refused, and thin fields are not", {
+  expect_error(saywa_terreno("393000 8966000\n393100 8966000\n393200 8966000", zona = "18S"), "una sola")
+  expect_equal(saywa_parcela(saywa_terreno("393000 8966000\n393002 8966000\n393002 8966002\n393000 8966002", zona = "18S"))$area_m2, 4, tolerance = 0.01)
+  expect_equal(saywa_parcela(saywa_terreno("393000 8966000\n395000 8966000\n395000 8966002\n393000 8966002", zona = "18S"))$area_ha, 0.4, tolerance = 0.01)
+})

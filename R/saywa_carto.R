@@ -224,7 +224,13 @@ saywa_carto <- function(fuente,
   if (!is.null(div) && nrow(div) && !is.null(div_campo) && div_campo %in% names(div)) {
     if (isTRUE(nombres_oficiales)) div[[div_campo]] <- .carto_ubigeo(div, div[[div_campo]])
     lab <- .carto_etiquetas(div, div_campo)
-    if (!is.null(lab)) {
+    centro <- if (!is.null(lab)) .carto_centradas(div, div_campo, me$escala)
+    if (!is.null(centro)) {
+      # they fit inside (plots of a trial): in the middle, not moved to a border
+      g <- g + ggplot2::geom_text(family = fam, data = centro,
+        ggplot2::aes(x = .data$x, y = .data$y, label = .data$txt),
+        size = centro$tam[1], fontface = "bold", color = "#2a2a2a")
+    } else if (!is.null(lab)) {
       if (requireNamespace("ggrepel", quietly = TRUE)) {
         g <- g + ggrepel::geom_text_repel(family = fam,
           data = lab, ggplot2::aes(label = .data[[div_campo]],
@@ -484,6 +490,26 @@ saywa_carto_valores <- function(fuente, capa, campo) {
   g
 }
 
+# names in the middle of their polygon, when all of them fit there at a size that
+# can be read: data.frame(x, y, txt, tam), or NULL
+.carto_centradas <- function(div, campo, escala) {
+  g <- sf::st_geometry(div); txt <- as.character(div[[campo]])
+  if (!length(g) || length(g) > 1500 || anyDuplicated(txt) || anyNA(txt)) return(NULL)
+  tryCatch({
+    pto <- suppressWarnings(sf::st_point_on_surface(g)); cen <- suppressWarnings(sf::st_centroid(g))
+    ok <- lengths(sf::st_intersects(cen, g)) > 0
+    xy <- sf::st_coordinates(pto); xy[ok, ] <- sf::st_coordinates(cen)[ok, ]
+    # free width at that point, in mm of the sheet: twice the distance to the border
+    d <- as.numeric(sf::st_distance(sf::st_as_sf(data.frame(x = xy[, 1], y = xy[, 2]), coords = c("x", "y"), crs = sf::st_crs(g)),
+                                    sf::st_boundary(g), by_element = TRUE))
+    libre <- 2 * d / escala * 1000
+    # a letter is about 0.62 of its height wide
+    tam <- min(3.2, 0.9 * libre / pmax(1, 0.62 * nchar(txt)))
+    if (tam < 1.7) return(NULL)
+    data.frame(x = xy[, 1], y = xy[, 2], txt = txt, tam = tam)
+  }, error = function(e) NULL)
+}
+
 # human label for the UTM zone from the CRS
 .carto_zona <- function(crs) {
   if (is.na(crs$epsg) && is.null(crs$wkt)) return("")
@@ -654,7 +680,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
   w <- sf::st_make_valid(w)
   d <- suppressMessages(lengths(sf::st_intersects(w, pt)) > 0)
   if (!any(d)) return(vacio)
-  pais <- w[which(d)[1], ]
+  pais <- saywa_pais_cerca(w[which(d)[1], ], pt)
   nombre <- if ("nombre" %in% names(pais) && !is.na(pais$nombre)) pais$nombre else pais$admin
   bz <- sf::st_bbox(z); bp <- sf::st_bbox(pais)
   chico <- max(bz[["xmax"]] - bz[["xmin"]], bz[["ymax"]] - bz[["ymin"]]) <

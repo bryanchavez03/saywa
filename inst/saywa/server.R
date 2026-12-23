@@ -1084,7 +1084,14 @@ function(input, output, session) {
     key <- paste(round(p$lon, 2), round(p$lat, 2))
     if(identical(isolate(escena3d_key()), key)) return()
     escena3d_key(key)
-    sc <- tryCatch(saywa:::saywa_s2_escena(p$lon, p$lat), error = function(e) NULL)
+    # a date with the point clear, as in the sheet; if it is not found in time, the
+    # one with fewer clouds in the scene, and the key says it
+    sc <- withProgress(message = "Buscando una imagen sin nubes sobre tu terreno...", value = 0.5, tryCatch({
+      pt <- sf::st_buffer(sf::st_transform(sf::st_sfc(sf::st_point(c(p$lon, p$lat)), crs = 4326), 3857), 100)
+      z <- saywa:::saywa_s2_despejada(sf::st_transform(pt, 4326), segundos = 25)
+      if(is.null(z)) NULL else list(id = z$ids[1], fecha = format(z$fecha, "%d/%m/%Y"), nubes = z$nubes_terreno, limpia = TRUE)
+    }, error = function(e) NULL))
+    if(is.null(sc)) sc <- tryCatch(saywa:::saywa_s2_escena(p$lon, p$lat), error = function(e) NULL)
     session$sendCustomMessage("saywa3dscene", if(is.null(sc)) list(id = NULL) else sc)
   })
 

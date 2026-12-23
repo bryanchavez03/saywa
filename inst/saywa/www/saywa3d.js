@@ -135,9 +135,10 @@
     if (box) box.querySelector('small').innerHTML = sceneText();
   }
   function sceneText() {
-    if (!ndviScene) return 'Sentinel-2 \u00b7 10 m \u00b7 varias fechas (sin escena \u00fanica)';
-    return 'Sentinel-2 \u00b7 10 m \u00b7 imagen del ' + ndviScene.fecha + ' \u00b7 nubes ' +
-      Math.round((ndviScene.nubes || 0) * 100) + ' %';
+    if (!ndviScene) return 'Sentinel-2 \u00b7 10 m \u00b7 varias fechas (puede tener nubes)';
+    return 'Sentinel-2 \u00b7 10 m \u00b7 imagen del ' + ndviScene.fecha + ' \u00b7 ' +
+      (ndviScene.limpia ? 'sin nubes en tu punto' :
+        'nubes ' + Math.round((ndviScene.nubes || 0) * 100) + ' % en la escena: puede haber una sobre tu terreno');
   }
   // false-colour composites of Sentinel-2, made by Esri ("with DRA": the contrast
   // adapts to the view): Agriculture (B11, B8, B2) shows healthy crops bright

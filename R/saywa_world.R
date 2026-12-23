@@ -243,6 +243,10 @@ saywa_terreno <- function(x, zona = NULL, poligonos = c("mayor", "todos")) {
   if(any(abs(pts[, 2]) > 90) || any(abs(pts[, 1]) > 180)) {
     stop("Hay coordenadas fuera de rango: revisa que cada l\u00ednea sea 'latitud, longitud'.", call. = FALSE)
   }
+  # in metres, near enough: less than half a metre wide is a line, not a field
+  km <- cbind((pts[, 1] - pts[1, 1]) * cos(mean(pts[, 2]) * pi / 180), pts[, 2] - pts[1, 2]) * 111320
+  if(min(stats::prcomp(km)$sdev) < 0.15)
+    stop("Las esquinas est\u00e1n en una sola l\u00ednea: falta al menos una que le d\u00e9 ancho al terreno.", call. = FALSE)
   make <- function(m) sf::st_sfc(sf::st_polygon(list(rbind(m, m[1, ]))), crs = 4326)
   poly <- make(pts); ordenado <- FALSE
   if(!saywa_pol_valido(poly)) {

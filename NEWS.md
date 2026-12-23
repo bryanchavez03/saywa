@@ -1,3 +1,10 @@
+# saywa 0.4.2 (en desarrollo)
+
+* El fondo NDVI del mapa busca, como la lámina, una fecha con el punto despejado, y dice si no la encontró.
+* Cartografía: los números de las parcelas van al centro de cada una cuando caben.
+* El mapa chico de ubicación muestra la parte del país donde está el terreno, sin los territorios lejanos (Alaska, islas).
+* Esquinas en una sola línea: lo dice, en vez de dibujar un terreno de área cero.
+
 # saywa 0.4.1 (en desarrollo)
 
 * Los índices de satélite del terreno (NDVI, NDRE, NDMI, NDWI, EVI, SAVI, GNDVI) se calculan ahora con Sentinel-2 nivel 2A, corregido por la atmósfera. Antes usaban el nivel 1C y salían bajos: en un terreno de Tingo María, 0.44 en vez de 0.73. **Repite las láminas con índice que hayas hecho antes.** Si el catálogo no responde se usa la imagen sin corregir, y la lámina lo dice.
