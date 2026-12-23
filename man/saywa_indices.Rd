@@ -2,33 +2,36 @@
 % Please edit documentation in R/saywa_indices.R
 \name{saywa_indices}
 \alias{saywa_indices}
-\title{Índices espectrales disponibles}
+\title{Indices espectrales disponibles}
 \usage{
 saywa_indices()
 }
 \value{
-Lista con un elemento por índice.
+Lista con un elemento por indice.
 }
 \description{
-Índices que saywa calcula con imágenes reales: los de Sentinel-2 (10 a
-20 m, la escena más reciente con pocas nubes, servicio Sentinel-2 Views de
-Esri) y el VHI de sequía de NOAA (4 km, semanal). Cada uno trae su fórmula,
-sus clases de interpretación y su fuente, para citarlos en la tesis.
+Indices que saywa calcula con imagenes reales: los de Sentinel-2 (10 a
+20 m) y el VHI de sequia de NOAA (4 km, semanal). Cada uno trae su formula,
+sus clases de interpretacion y su fuente, para citarlos en la tesis.
 }
 \details{
+En el terreno y en el area del ensayo (\code{\link[=saywa_ndvi]{saywa_ndvi()}} y el plano de la app) se
+calculan con imagenes corregidas por la atmosfera (nivel 2A). Como fondo del
+mapa de un distrito se usa el servicio Sentinel-2 Views de Esri (nivel 1C, sin
+corregir): sirve para ver el patron, no para comparar valores.
 \itemize{
-\item \code{ndvi}: vigor de la vegetación, (B8 - B4) / (B8 + B4).
-\item \code{ndre}: clorofila y nitrógeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
+\item \code{ndvi}: vigor de la vegetacion, (B8 - B4) / (B8 + B4).
+\item \code{ndre}: clorofila y nitrogeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
 se satura menos que el NDVI en cultivos densos.
-\item \code{ndmi}: humedad de la vegetación (estrés hídrico), (B8 - B11) / (B8 + B11).
+\item \code{ndmi}: humedad de la vegetacion (estres hidrico), (B8 - B11) / (B8 + B11).
 \item \code{ndwi}: agua y encharcamiento (McFeeters), (B3 - B8) / (B3 + B8).
-\item \code{evi}: vegetación mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
+\item \code{evi}: vegetacion mejorada (Huete et al. 2002), 2.5 (B8 - B4) / (B8 + 6 B4 - 7.5 B2 + 1);
 no se satura en cultivos densos (palma, cacao, bosque).
-\item \code{savi}: vegetación ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
-para cultivos jóvenes o con poca cobertura, donde el suelo se ve.
+\item \code{savi}: vegetacion ajustada al suelo (Huete 1988), 1.5 (B8 - B4) / (B8 + B4 + 0.5);
+para cultivos jovenes o con poca cobertura, donde el suelo se ve.
 \item \code{gndvi}: NDVI verde (Gitelson et al. 1996), (B8 - B3) / (B8 + B3); sigue la
-clorofila y el nitrógeno del cultivo.
-\item \code{vhi}: índice de salud de la vegetación (Kogan), combina la condición
-del NDVI y de la temperatura frente a su historia: menos de 40 es sequía.
+clorofila y el nitrogeno del cultivo.
+\item \code{vhi}: indice de salud de la vegetacion (Kogan), combina la condicion
+del NDVI y de la temperatura frente a su historia: menos de 40 es sequia.
 }
 }

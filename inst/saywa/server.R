@@ -724,6 +724,11 @@ function(input, output, session) {
     updateNumericInput(session, "lat", value = unname(round(cen[1, 2], 6)))
     updateNumericInput(session, "lon", value = unname(round(cen[1, 1], 6)))
     session$sendCustomMessage("saywa3dfly", list(lon = unname(cen[1, 1]), lat = unname(cen[1, 2]), zoom = 17))
+    n <- attr(g, "poligonos")
+    if(isTRUE(n > 1)) showNotification(
+      if(isTRUE(input$terreno_todos)) paste0("El archivo trae ", n, " pol\u00edgonos: se us\u00f3 el contorno de todos.") else
+        paste0("El archivo trae ", n, " pol\u00edgonos: se us\u00f3 el m\u00e1s grande. Si son las parcelas de un ensayo, marca \"Juntar todos los pol\u00edgonos\"."),
+      type = "warning", duration = 12)
     showNotification(paste0("Terreno cargado (", origen, ")",
                             if(isTRUE(attr(g, "ordenado"))) ": ordenamos las esquinas para que los lados no se crucen" else "",
                             "."), type = "message", duration = 6)
@@ -733,12 +738,12 @@ function(input, output, session) {
     if(inherits(g, "error")) return(showNotification(conditionMessage(g), type = "error", duration = 8))
     usar_terreno(g, "esquinas pegadas")
   })
-  observeEvent(input$terreno_file, {
-    f <- input$terreno_file
+  observeEvent(list(input$terreno_file, input$terreno_todos), {
+    f <- input$terreno_file; req(f)
     # keep the extension: sf reads the format from it
     path <- file.path(dirname(f$datapath), f$name)
     file.copy(f$datapath, path, overwrite = TRUE)
-    g <- tryCatch(saywa::saywa_terreno(path), error = function(e) e)
+    g <- tryCatch(saywa::saywa_terreno(path, poligonos = if(isTRUE(input$terreno_todos)) "todos" else "mayor"), error = function(e) e)
     if(inherits(g, "error")) return(showNotification(conditionMessage(g), type = "error", duration = 8))
     usar_terreno(g, f$name)
   })
@@ -1455,18 +1460,14 @@ function(input, output, session) {
   # progress bar of the sheet: the worker writes its step in this file
   prog_path <- reactiveVal(NULL)
   prog_start <- reactiveVal(Sys.time())
-  prog <- reactivePoll(500, session,
-                       checkFunc = function() {
-                         f <- prog_path()
-                         if(is.null(f) || !file.exists(f)) "" else paste(file.mtime(f), file.size(f))
-                       },
-                       valueFunc = function() {
-                         f <- prog_path()
-                         if(is.null(f) || !file.exists(f)) return(c(0.02, "Iniciando"))
-                         x <- tryCatch(readLines(f, warn = FALSE, encoding = "UTF-8")[1], error = function(e) NA)
-                         if(is.na(x) || !grepl("\\|", x)) return(c(0.02, "Iniciando"))
-                         strsplit(x, "|", fixed = TRUE)[[1]][1:2]
-                       })
+  # read only while a sheet is being made: a clock of its own for each visitor, on
+  # all the time, kept the server busy with many people doing nothing
+  prog <- function() {
+    f <- isolate(prog_path()); ini <- c("0.02", "Iniciando")
+    if(is.null(f) || !file.exists(f)) return(ini)
+    x <- tryCatch(readLines(f, warn = FALSE, encoding = "UTF-8")[1], error = function(e) NA)
+    if(!is.na(x) && grepl("|", x, fixed = TRUE)) strsplit(x, "|", fixed = TRUE)[[1]][1:2] else ini
+  }
 
   output$sheet_progress <- renderUI({
     if(!use_mirai) return(NULL)

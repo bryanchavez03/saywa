@@ -70,7 +70,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     if (!is.null(capa_fondo)) fuentes <- "Fondo: ortomosaico del dron"
   }
   if (is.null(capa_fondo) && fondo == "sentinel" && !is.null(ind$escena)) {
-    capa_fondo <- saywa_s2_color(ext, ind$escena)
+    capa_fondo <- saywa_s2_color(ext, ind$escena, ind$color_s2)
     if (!is.null(capa_fondo)) fuentes <- paste0("Fondo: Sentinel-2 color real del ",
                                                 format(ind$fecha, "%d/%m/%Y"),
                                                 " (misma escena que el \u00edndice)")
@@ -83,8 +83,10 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   if (!is.null(ind$dron)) {
     fuentes <- c(fuentes, paste0(ind$info$sigla, ": foto del dron (c\u00e1mara ", ind$dron$camara, "), ", ind$dron$fuente))
   } else if (!is.null(ind))
-    fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA), escena del ",
-                                 format(ind$fecha, "%d/%m/%Y")))
+    fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA)",
+                                 if (identical(ind$nivel, "L2A")) " nivel 2A" else
+                                   if (identical(ind$nivel, "L1C")) " nivel 1C, sin correcci\u00f3n atmosf\u00e9rica",
+                                 ", escena del ", format(ind$fecha, "%d/%m/%Y")))
 
   # vertices y lados
   saywa_progress(0.65, "Dibujando el terreno")
@@ -128,17 +130,17 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                                  drop = FALSE, guide = "none"))} +
     ggplot2::geom_sf(data = pol, fill = NA, color = "white", linewidth = 2.2) +
     ggplot2::geom_sf(data = pol, fill = NA, color = style$accent, linewidth = 1) +
-    ggplot2::geom_label(data = lados, ggplot2::aes(x = .data$x, y = .data$y,
-                                                   label = .data$txt),
-                        size = 2.4, family = font_family, fill = "white",
-                        label.size = 0, alpha = 0.85) +
+    do.call(ggplot2::geom_label, c(list(data = lados, mapping = ggplot2::aes(x = .data$x, y = .data$y,
+                                                                             label = .data$txt),
+                                        size = 2.4, family = font_family, fill = "white", alpha = 0.85),
+                                   saywa_borde_etiqueta(0))) +
     ggplot2::geom_point(data = v, ggplot2::aes(x = .data$este, y = .data$norte),
                         shape = 21, size = 2.6, fill = style$accent, color = "white",
                         stroke = 0.8) +
-    ggplot2::geom_label(data = rot, ggplot2::aes(x = .data$lx, y = .data$ly,
-                                               label = .data$vertice),
-                        size = 2.8, family = font_family, fontface = "bold",
-                        fill = "white", label.size = 0.25) +
+    do.call(ggplot2::geom_label, c(list(data = rot, mapping = ggplot2::aes(x = .data$lx, y = .data$ly,
+                                                                           label = .data$vertice),
+                                        size = 2.8, family = font_family, fontface = "bold", fill = "white"),
+                                   saywa_borde_etiqueta(0.25))) +
     saywa_scalebar(ext, font_family) +
     saywa_north(ext, font_family) +
     ggplot2::labs(title = title,
@@ -179,7 +181,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                        round(100 * if (isTRUE(is.finite(ind$nubes_terreno))) ind$nubes_terreno else ind$nubes),
                        if (isTRUE(is.finite(ind$nubes_terreno))) " en el terreno" else ""),
     "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
-      "fijas (comparables entre fechas)",
+      if (identical(ind$nivel, "L1C")) "fijas (sin correcci\u00f3n atmosf\u00e9rica)" else "fijas (comparables entre fechas)",
     "Promedio en el terreno" = sprintf("%.2f", ind$media),
     # pocos pixeles: el promedio vale, el borde de las zonas no
     if (ind$pixeles < 100) c("Detalle del \u00edndice" = sprintf("%s: zonas orientativas",
@@ -239,7 +241,7 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
   if (!nrow(df)) stop("el terreno es m\u00e1s chico que un p\u00edxel de Sentinel-2")
   k <- saywa_plano_clases(df, cl, clases, prod(terra::res(r)), area_ha)
   list(df = k$df, tabla = k$tabla, info = info, fecha = x$fecha, nubes = x$nubes, nubes_terreno = x$nubes_terreno,
-       escena = x$escena, media = mean(df$v), tipo = clases,
+       escena = x$escena, color_s2 = x$color, nivel = x$nivel, media = mean(df$v), tipo = clases,
        pixeles = as.numeric(sf::st_area(pol)) / as.numeric(sub(" m$", "", info$res))^2)
 }
 
@@ -422,10 +424,36 @@ saywa_orto_layer <- function(path, ext) {
 
 
 # Sentinel-2 en color real de una escena dada (la misma del indice), como fondo
-saywa_s2_color <- function(ext, escena) {
+saywa_s2_color <- function(ext, escena, archivos = NULL) {
   if (is.null(escena) || !requireNamespace("curl", quietly = TRUE)) return(NULL)
   bb <- sf::st_bbox(ext)
   epsg <- sf::st_crs(ext)$epsg
+  if (length(archivos)) {
+    # la foto en color de la misma escena corregida
+    r <- tryCatch({
+      gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
+      paso <- max(2.5, max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]]) / 2000)
+      g <- terra::rast(xmin = bb[["xmin"]], xmax = bb[["xmax"]], ymin = bb[["ymin"]], ymax = bb[["ymax"]],
+                       resolution = paso, crs = paste0("EPSG:", epsg))
+      x <- NULL
+      for (a in archivos) {
+        v <- saywa_s2_leer(a, g, "bilinear")
+        if (is.null(v) || terra::nlyr(v) < 3) next
+        v <- terra::mask(v[[1:3]], sum(v[[1:3]]) == 0, maskvalues = 1)
+        x <- if (is.null(x)) v else terra::cover(x, v)
+      }
+      if (is.null(x)) stop("sin foto")
+      # brillo: del 2 al 98 % de los valores, igual para los tres colores
+      q <- stats::quantile(terra::values(x), c(0.02, 0.98), na.rm = TRUE, names = FALSE)
+      if (diff(q) > 0) x <- terra::clamp((x - q[1]) / diff(q) * 255, 0, 255)
+      x
+    }, error = function(e) NULL)
+    if (is.null(r)) {
+      warning("No se pudo descargar la foto de Sentinel-2 del mismo d\u00eda; se usa la de Esri.", call. = FALSE)
+      return(NULL)
+    }
+    return(saywa_raster_layer(r))
+  }
   dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
   # pixeles de 10 m, pedidos a 2.5 m para que el remuestreo los suavice
   w <- max(50, min(2000, round(dx / 2.5))); h <- max(50, min(2000, round(dy / 2.5)))

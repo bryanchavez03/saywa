@@ -319,9 +319,13 @@ saywa_dem_fondo <- function(extent, area, font_family = "sans") {
 
 # annotate("label") with the border width under the name each ggplot2
 # version expects: 'label.size' up to 3.5, 'linewidth' since 4.0
+saywa_borde_etiqueta <- function(border) {
+  if(utils::packageVersion("ggplot2") < "4.0.0") return(list(label.size = border))
+  # a width of 0 can still draw a hairline: no type of line, no line
+  if(border > 0) list(linewidth = border) else list(linewidth = 0, linetype = 0)
+}
 saywa_annotate_label <- function(..., border = 0.25) {
-  b <- if(utils::packageVersion("ggplot2") >= "4.0.0") list(linewidth = border) else list(label.size = border)
-  do.call(ggplot2::annotate, c(list("label"), list(...), b))
+  do.call(ggplot2::annotate, c(list("label"), list(...), saywa_borde_etiqueta(border)))
 }
 
 #' Leer una capa propia para la lamina

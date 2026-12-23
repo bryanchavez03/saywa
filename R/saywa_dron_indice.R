@@ -91,7 +91,7 @@ saywa_dron_bandas <- function(archivos, nombres = basename(archivos), bandas = N
     if(n %in% 3:4 && all(is.na(b) | b == "otra")) {
       if(length(rgb) >= 3) b[rgb[1:3]] <- c("rojo", "verde", "azul")
       # 8 bits and three bands (or a fourth that is a mask) is a common photo
-      else if(ocho && n == 3) b <- c("rojo", "verde", "azul")
+      else if(n == 3 && (ocho || saywa_es_0_255(r))) b <- c("rojo", "verde", "azul")
       else if(ocho && n == 4) {
         m <- terra::spatSample(r[[4]], 2000, "regular", na.rm = TRUE)[, 1]
         m <- m[is.finite(m)]
@@ -116,6 +116,15 @@ saywa_dron_bandas <- function(archivos, nombres = basename(archivos), bandas = N
   ok <- vapply(strsplit(x$bandas, ","), function(b) all(b %in% hay), logical(1))
   list(capas = capas, camara = if(faltan) NA_character_ else if(any(c("nir", "borde_rojo") %in% hay)) "multiespectral" else "rgb",
        faltan = faltan, indices = if(faltan) character(0) else x$id[ok])
+}
+
+# a common photo saved with decimals (as some programs do after cropping): from 0
+# to 255, and not reflectance (0 to 1) nor the 16 bits of a multispectral camera
+saywa_es_0_255 <- function(r) {
+  v <- terra::spatSample(r, 5000, "regular", na.rm = TRUE)
+  if(!nrow(v)) return(FALSE)
+  mx <- vapply(v, max, numeric(1))
+  min(v) >= 0 && all(mx <= 255) && all(mx > 30)
 }
 
 # the bands over an area, on one grid of cells of about `res` meters
@@ -379,6 +388,9 @@ saywa_dron_imagen <- function(archivo, area = NULL, max_px = 2000, x = NULL, buf
 #' @return Un `rglwidget`, o nada.
 #' @export
 saywa_dron_superficie <- function(dsm, foto = NULL, area = NULL, exageracion = 1, web = TRUE, max_celdas = 320) {
+  # without a window: a computer without X11 (a Mac without XQuartz) needs it set
+  # before 'rgl' is loaded
+  if(!"rgl" %in% loadedNamespaces() && isTRUE(web)) options(rgl.useNULL = TRUE)
   saywa_need("terra"); saywa_need("rgl")
   r <- if(inherits(dsm, "SpatRaster")) dsm[[1]] else terra::rast(dsm)[[1]]
   if(!nzchar(terra::crs(r))) stop("El DSM no tiene coordenadas.", call. = FALSE)

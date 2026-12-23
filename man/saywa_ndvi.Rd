@@ -31,17 +31,22 @@ the scene. If that map cannot be read, \code{nubes} decides, with a warning.}
 }
 \value{
 A list of class \code{saywa_ndvi} with \code{ndvi} (\code{SpatRaster}, UTM),
-\code{fecha} (\code{Date}), \code{nubes} (cloud cover, 0 to 1), \code{escena} (id) and
-\code{georef} (the plots in UTM).
+\code{fecha} (\code{Date}), \code{nubes} (cloud cover, 0 to 1), \code{escena} (id), \code{nivel}
+(\code{"L2A"}, corrected, or \code{"L1C"}) and \code{georef} (the plots in UTM).
 }
 \description{
 Downloads the normalized difference vegetation index (NDVI) of the area
-around the experiment from the most recent Sentinel-2 scene with few clouds,
-through the public Esri "Sentinel-2 Views" image service (ESA Copernicus
-data, 10 m pixels, images of the last 14 months). The scene date and its
-cloud cover are kept, so they can be cited.
+around the experiment from the most recent Sentinel-2 scene with few clouds.
+It uses Level-2A images (reflectance of the ground, corrected for the
+atmosphere) of the open catalogue Earth Search, so values of different dates
+can be compared. The scene date and its cloud cover are kept, so they can be
+cited.
 }
 \details{
+If the catalogue does not answer, the public Esri "Sentinel-2 Views" service is
+used, with a warning: its images are Level-1C, not corrected, and the NDVI comes
+out lower than the real one.
+
 Sentinel-2 pixels are 10 x 10 m: plots smaller than that are not resolved.
 The index shows the vigour of the field and its surroundings, not of each
 plot; use drone images for plot-level NDVI.

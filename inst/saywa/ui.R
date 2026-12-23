@@ -54,7 +54,7 @@ lang_js <- "
 })();
 "
 
-navbarPage(
+saywa_ui <- navbarPage(
   title = HTML(
     '<strong><a target="_blank" href="https://github.com/bryanchavez03/saywa">SAY<span class="saywa-red">WA</span></a></strong>'
   ),
@@ -277,15 +277,18 @@ navbarPage(
              tags$p(class = "text-muted",
                     tr("Dib\u00fajalo en el mapa (\"Dibujar terreno\"), pega las esquinas o sube un archivo.",
                        "Draw it on the map (\"Draw field\"), paste the corners or upload a file.")),
-             textAreaInput("esquinas", tr("Esquinas (una por l\u00ednea: lat, lon)", "Corners (one per line: lat, lon)"),
+             textAreaInput("esquinas", tr("Esquinas (una por l\u00ednea: lat, lon, o UTM)", "Corners (one per line: lat, lon, or UTM)"),
                            rows = 4, placeholder = "-6.231512, -77.871603\n-6.231498, -77.870981\n-6.232105, -77.870962\n-6.232120, -77.871590"),
              actionButton("esquinas_go", tr("Dibujar con estos puntos", "Draw from these points"),
                           icon = icon("location-dot"), class = "btn btn-primary btn-sm"),
              div(class = "saywa-section",
                  fileInput("terreno_file", tr("O sube un archivo", "Or upload a file"),
                            accept = c(".kml", ".gpx", ".geojson", ".json", ".gpkg", ".zip"),
-                           buttonLabel = tr("Elegir", "Browse"), placeholder = "KML, GPX, GeoJSON, GPKG, SHP (.zip)")),
+                           buttonLabel = tr("Elegir", "Browse"), placeholder = "KML, GPX, GeoJSON, GPKG, SHP (.zip)"),
+                 checkboxInput("terreno_todos", tr("Juntar todos los pol\u00edgonos del archivo en un solo contorno", "Join all the polygons of the file in one outline"), FALSE)),
              tags$small(class = "text-muted",
+                        tr("En UTM (WGS 84), escribe la zona en la primera l\u00ednea (18S) y despu\u00e9s este y norte: 393012 8966200. ",
+                           "In UTM (WGS 84), write the zone in the first line (18S) and then easting and northing: 393012 8966200. "),
                         tr("Copia cada esquina de Google Maps (mant\u00e9n presionado el punto) o usa el KML de una app de medici\u00f3n de terrenos.",
                            "Copy each corner from Google Maps (long-press the spot) or use the KML of a field measuring app."))),
         card(tr(" Parcelas", " Plots"), "pen-ruler",
@@ -296,6 +299,9 @@ navbarPage(
              ),
              sliderInput("angulo", tr("\u00c1ngulo respecto al norte (\u00b0)", "Angle from north (\u00b0)"),
                          min = -180, max = 180, value = 0, step = 1),
+             tags$small(class = "text-muted",
+                        tr("Es el norte del mapa (cuadr\u00edcula UTM). Con br\u00fajula, corrige antes la declinaci\u00f3n magn\u00e9tica de tu zona.",
+                           "It is the north of the map (UTM grid). With a compass, correct the magnetic declination of your place first.")),
              checkboxInput("show_labels", tr("Mostrar n\u00famero de parcela", "Show plot number"), TRUE),
              tags$small(class = "text-muted",
                         tr("Sin fieldbook, saywa usa un solo rect\u00e1ngulo: el \u00e1rea de estudio, con este ancho y largo desde la esquina de las coordenadas.",
@@ -1236,3 +1242,15 @@ navbarPage(
            href = "https://github.com/bryanchavez03/saywa", target = "_blank")
   )
 )
+
+# The page is the same for everybody. Shiny writes it again on every visit (most
+# of the wait when many people come in together): here it is written once and the
+# copy is served. If this version of shiny does it another way, as always.
+saywa_pagina <- NULL
+function(req) {
+  if(is.null(saywa_pagina)) {
+    saywa_pagina <<- tryCatch(utils::getFromNamespace("renderPage", "shiny")(saywa_ui, 0, FALSE), error = function(e) FALSE)
+  }
+  if(!is.character(saywa_pagina)) return(saywa_ui)
+  httpResponse(200, content = saywa_pagina)
+}

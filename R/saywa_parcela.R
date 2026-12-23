@@ -1,6 +1,7 @@
 # Terreno a partir de puntos GPS (esquinas): poligono, area, perimetro y
 # cuadro de coordenadas UTM, como en un plano perimetrico
 saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
+  huecos <- NULL
   # 1. leer: tabla en R, CSV, o archivo GPS (KML, GPX, GeoJSON, SHP)
   if (is.character(puntos) && length(puntos) == 1) {
     ext <- tolower(tools::file_ext(puntos))
@@ -20,7 +21,10 @@ saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
       warning("Hay ", length(g), " pol\u00edgonos: se usa el m\u00e1s grande.", call. = FALSE)
       g <- g[which.max(as.numeric(sf::st_area(g)))]
     }
-    # solo el borde de afuera (sin huecos)
+    # el borde de afuera da los vertices; los huecos (laguna, casa, franja que
+    # no es tuya) se descuentan del area
+    g4 <- sf::st_transform(g, 4326)[[1]]
+    if (length(g4) > 1) huecos <- lapply(g4[-1], function(h) unname(h[, 1:2, drop = FALSE]))
     puntos <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(g[[1]][1]), crs = sf::st_crs(g)))
   }
   if (inherits(puntos, "sf")) {
@@ -29,17 +33,25 @@ saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
     xy <- cbind(as.numeric(puntos[[lon]]), as.numeric(puntos[[lat]]))
   }
   xy <- xy[stats::complete.cases(xy), , drop = FALSE]
+  if (nrow(xy) && (any(abs(xy[, 1]) > 180) || any(abs(xy[, 2]) > 90)))
+    stop("Las coordenadas no est\u00e1n en grados. Si son UTM, usa saywa_terreno() con la zona: ",
+         "saywa_terreno(puntos, zona = \"18S\").", call. = FALSE)
   # 2. cerrar el poligono (el ultimo punto vuelve al primero)
   if (any(xy[1, ] != xy[nrow(xy), ])) xy <- rbind(xy, xy[1, ])
   if (nrow(xy) < 4) stop("Se necesitan al menos 3 esquinas.", call. = FALSE)
   pol <- sf::st_sfc(sf::st_polygon(list(unname(xy))), crs = 4326)
-  if (!sf::st_is_valid(pol))
-    warning("Los lados se cruzan: pon las esquinas en orden alrededor del terreno.",
-            call. = FALSE)
+  if (!saywa_pol_valido(pol)) {
+    xy <- saywa_ordenar_esquinas(xy[-nrow(xy), , drop = FALSE])
+    xy <- rbind(xy, xy[1, ])
+    pol <- sf::st_sfc(sf::st_polygon(list(unname(xy))), crs = 4326)
+    warning("Los lados se cruzaban: se ordenaron las esquinas alrededor del centro. ",
+            "Revisa que el dibujo sea el de tu terreno.", call. = FALSE)
+  }
+  if (!is.null(huecos)) pol <- sf::st_sfc(sf::st_polygon(c(list(unname(xy)), huecos)), crs = 4326)
   # 3. zona UTM del terreno
   zona <- floor((mean(xy[, 1]) + 180) / 6) + 1
   epsg <- if (mean(xy[, 2]) < 0) 32700 + zona else 32600 + zona
-  utm <- sf::st_coordinates(sf::st_transform(pol, epsg))[, 1:2]
+  utm <- sf::st_coordinates(sf::st_transform(sf::st_sfc(sf::st_polygon(list(unname(xy))), crs = 4326), epsg))[, 1:2]
   n <- nrow(utm) - 1
   # lados sobre el elipsoide WGS 84 (distancia real), igual que el area
   s2 <- suppressMessages(sf::sf_use_s2(!requireNamespace("lwgeom", quietly = TRUE)))
@@ -57,6 +69,19 @@ saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
   area <- as.numeric(sf::st_area(pol))
   list(poligono = pol, vertices = vertices, area_m2 = round(area, 2),
        area_ha = round(area / 1e4, 4), perimetro_m = round(sum(lado), 2),
-       epsg = epsg)
+       epsg = epsg, huecos = length(huecos))
+}
+
+# TRUE only when the outline is certainly valid (s2 can answer NA)
+saywa_pol_valido <- function(p) {
+  s2 <- suppressMessages(sf::sf_use_s2(FALSE))
+  on.exit(suppressMessages(sf::sf_use_s2(s2)))
+  isTRUE(sf::st_is_valid(p)[1])
+}
+
+# corners taken in disorder: around their centre
+saywa_ordenar_esquinas <- function(pts) {
+  c0 <- colMeans(pts)
+  pts[order(atan2(pts[, 2] - c0[2], (pts[, 1] - c0[1]) * cos(c0[2] * pi / 180))), , drop = FALSE]
 }
 

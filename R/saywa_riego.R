@@ -304,9 +304,9 @@ saywa_riego_plot <- function(x, font = "sans") {
     ggplot2::geom_line(ggplot2::aes(y = .data$afa), linetype = "22", colour = "#E08214") +
     ggplot2::geom_line(ggplot2::aes(y = .data$adt), linetype = "22", colour = "#B2182B") +
     # a growing root starts at the left with little water: label on the right
-    ggplot2::annotate("label", x = if(is.null(pr$zr_ini)) min(d$fecha) else max(d$fecha),
+    saywa_annotate_label(x = if(is.null(pr$zr_ini)) min(d$fecha) else max(d$fecha),
                       y = c(d$afa[nrow(d)], d$adt[nrow(d)]), hjust = if(is.null(pr$zr_ini)) 0 else 1, vjust = 1.15,
-                      fill = "#FFFFFFB3", label.size = 0, label.padding = ggplot2::unit(0.08, "lines"),
+                      fill = "#FFFFFFB3", border = 0, label.padding = ggplot2::unit(0.08, "lines"),
                       label = c(sprintf("AFA = %.0f mm (regar)", pr$afa),
                                 sprintf("ADT = %.0f mm (marchitez)", pr$adt)),
                       size = 2.6, family = font, colour = c("#8C4A0B", "#7F1D1D")) +

@@ -142,14 +142,20 @@ saywa_dron_raster <- function(georef, dsm, dtm, res, buffer) {
   dtm <- read(dtm, "DTM")
 
   if(!nzchar(terra::crs(dsm))) {
-    stop("The DSM has no coordinate system.", call. = FALSE)
+    stop("El DSM no tiene coordenadas: exp\u00f3rtalo georreferenciado (UTM).", call. = FALSE)
+  }
+  if(!nzchar(terra::crs(dtm))) {
+    stop("El DTM no tiene coordenadas: exp\u00f3rtalo georreferenciado (UTM).", call. = FALSE)
+  }
+  if(terra::is.lonlat(dsm)) {
+    stop("El DSM est\u00e1 en grados: exp\u00f3rtalo en UTM, para medir en metros.", call. = FALSE)
   }
 
   plots <- sf::st_transform(georef, sf::st_crs(terra::crs(dsm)))
   area <- terra::ext(terra::vect(plots)) + buffer
 
   if(is.null(terra::intersect(terra::ext(dsm), area))) {
-    stop("The DSM does not cover the experiment.", call. = FALSE)
+    stop("El DSM no cubre tu ensayo. Revisa las coordenadas.", call. = FALSE)
   }
 
   dsm <- terra::crop(dsm, area)
@@ -163,6 +169,17 @@ saywa_dron_raster <- function(georef, dsm, dtm, res, buffer) {
   dtm <- terra::project(dtm, dsm, method = "bilinear")
 
   chm <- dsm - dtm
+  # plants cannot be under the ground: many cells below it mean that the two models
+  # are not of the same flight or have another height reference
+  q <- terra::spatSample(chm, 20000, "regular", na.rm = TRUE)[, 1]
+  if(!length(q)) stop("El DSM y el DTM no se cruzan sobre tu ensayo.", call. = FALSE)
+  if(mean(q < -0.1) > 0.2) {
+    warning(sprintf("El suelo (DTM) queda por encima de la superficie (DSM) en el %.0f %% del \u00e1rea: ", 100 * mean(q < -0.1)),
+            "revisa que los dos sean del mismo vuelo y con la misma referencia de altura, y que no est\u00e9n cambiados.", call. = FALSE)
+  } else if(stats::quantile(q, 0.05, names = FALSE) > 0.5) {
+    warning(sprintf("Hasta el suelo m\u00e1s bajo sale a %.1f m de altura: ", stats::quantile(q, 0.05, names = FALSE)),
+            "o el cultivo cubre todo, o el DSM y el DTM tienen distinta referencia de altura.", call. = FALSE)
+  }
   chm <- terra::clamp(chm, lower = 0, values = TRUE)
   names(chm) <- "altura"
 
@@ -320,6 +337,7 @@ saywa_dron_3d <- function(dron, max_puntos = 5e5, web = FALSE) {
   }
 
   saywa_need("lidR")
+  if(!"rgl" %in% loadedNamespaces() && isTRUE(web)) options(rgl.useNULL = TRUE)
   saywa_need("rgl")
 
   las <- dron$nube

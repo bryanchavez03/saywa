@@ -1,10 +1,15 @@
 #' NDVI of the trial area from Sentinel-2
 #'
 #' Downloads the normalized difference vegetation index (NDVI) of the area
-#' around the experiment from the most recent Sentinel-2 scene with few clouds,
-#' through the public Esri "Sentinel-2 Views" image service (ESA Copernicus
-#' data, 10 m pixels, images of the last 14 months). The scene date and its
-#' cloud cover are kept, so they can be cited.
+#' around the experiment from the most recent Sentinel-2 scene with few clouds.
+#' It uses Level-2A images (reflectance of the ground, corrected for the
+#' atmosphere) of the open catalogue Earth Search, so values of different dates
+#' can be compared. The scene date and its cloud cover are kept, so they can be
+#' cited.
+#'
+#' If the catalogue does not answer, the public Esri "Sentinel-2 Views" service is
+#' used, with a warning: its images are Level-1C, not corrected, and the NDVI comes
+#' out lower than the real one.
 #'
 #' Sentinel-2 pixels are 10 x 10 m: plots smaller than that are not resolved.
 #' The index shows the vigour of the field and its surroundings, not of each
@@ -24,8 +29,8 @@
 #'   the scene. If that map cannot be read, `nubes` decides, with a warning.
 #'
 #' @return A list of class `saywa_ndvi` with `ndvi` (`SpatRaster`, UTM),
-#'   `fecha` (`Date`), `nubes` (cloud cover, 0 to 1), `escena` (id) and
-#'   `georef` (the plots in UTM).
+#'   `fecha` (`Date`), `nubes` (cloud cover, 0 to 1), `escena` (id), `nivel`
+#'   (`"L2A"`, corrected, or `"L1C"`) and `georef` (the plots in UTM).
 #'
 #' @export
 
@@ -68,6 +73,36 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despej
     }
   }
   enc <- function(x) utils::URLencode(x, reserved = TRUE)
+
+  # corrected image (Level-2A), from the catalogue of the cloud map
+  dia <- NULL; aviso <- NULL
+  if(isTRUE(despejado)) {
+    f <- tryCatch(saywa_s2_fechas(plots), error = function(e) NULL)
+    k <- f[f$despejada, ]
+    if(NROW(k)) dia <- k[1, ] else
+      aviso <- paste0(if(is.null(f)) "No se pudo leer el mapa de nubes de tu terreno" else
+        "No hay una fecha reciente con tu terreno del todo despejado",
+        "; se us\u00f3 la escena m\u00e1s reciente con menos de ", round(nubes * 100),
+        " % de nubes. Revisa que no haya una nube encima.")
+  }
+  l2a <- tryCatch(saywa_s2_l2a(bb, epsg, info$id, fecha = if(!is.null(dia)) dia$fecha, nubes = nubes),
+                  error = function(e) e)
+  if(is.list(l2a) && !inherits(l2a, "error")) {
+    if(!is.null(aviso)) warning(aviso, call. = FALSE)
+    r <- l2a$r
+    r[r < info$rango[1] | r > info$rango[2]] <- NA
+    names(r) <- "ndvi"
+    return(structure(list(ndvi = r, indice = info$id, fecha = l2a$fecha, nubes = l2a$nubes, escena = l2a$escena,
+                          color = l2a$color, nivel = "L2A",
+                          nubes_terreno = if(is.null(dia)) NA_real_ else dia$nubes_terreno, georef = plots),
+                     class = "saywa_ndvi"))
+  }
+  # no image with so few clouds is an answer; a failed reading is not
+  if(is.null(l2a)) stop("No hay escenas de Sentinel-2 con menos de ", round(nubes * 100),
+                        "% de nubes en el \u00e1rea. Prueba con 'nubes' m\u00e1s alto.", call. = FALSE)
+  warning("No se pudo leer la imagen de Sentinel-2 corregida; se us\u00f3 la de Esri, sin correcci\u00f3n atmosf\u00e9rica: ",
+          "el ", info$sigla, " puede salir m\u00e1s bajo que el real. No lo compares con otras fechas ni con tablas; ",
+          "intenta de nuevo en unos minutos.", call. = FALSE)
 
   # latest scene with the field itself clear
   limpia <- NULL
@@ -141,7 +176,7 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despej
   structure(list(ndvi = r, indice = info$id,
                  fecha = as.Date(as.POSIXct(at$acquisitiondate / 1000, origin = "1970-01-01",
                                             tz = "UTC")),
-                 nubes = at$cloudcover, escena = at$objectid,
+                 nubes = at$cloudcover, escena = at$objectid, nivel = "L1C",
                  nubes_terreno = if(is.null(limpia)) NA_real_ else limpia$nubes_terreno, georef = plots),
             class = "saywa_ndvi")
 }
@@ -249,7 +284,9 @@ saywa_ndvi_map <- function(x, title = NULL,
     ggplot2::theme_void(base_family = font)
 
   info_txt <- c(
-    paste0("Sat\u00e9lite: Sentinel-2 (ESA Copernicus)"),
+    paste0("Sat\u00e9lite: Sentinel-2 (ESA Copernicus)",
+           if(identical(x$nivel, "L2A")) ", nivel 2A" else if(identical(x$nivel, "L1C")) ", nivel 1C"),
+    if(identical(x$nivel, "L1C")) "Sin correcci\u00f3n atmosf\u00e9rica: valores orientativos",
     paste0("Fecha de la escena: ", format(x$fecha, "%d/%m/%Y")),
     paste0("Nubosidad de la escena: ", round(100 * x$nubes, 1), "%"),
     paste0("Resoluci\u00f3n: ", info$res, " (bandas ", info$bandas, ")"),
@@ -283,7 +320,8 @@ saywa_ndvi_map <- function(x, title = NULL,
     cowplot::draw_plot(legend, x = 0.69, y = 0.55, width = 0.29, height = 0.36) +
     cowplot::draw_plot(side_text(info_txt, 3.1), x = 0.69, y = 0.27, width = 0.29, height = 0.25) +
     cowplot::draw_plot(side_text(people, 3.3, "bold"), x = 0.69, y = 0.09, width = 0.29, height = 0.16) +
-    cowplot::draw_label(paste("Fuente: ESA Copernicus Sentinel-2, servicio Sentinel-2 Views de Esri.",
+    cowplot::draw_label(paste(if(identical(x$nivel, "L2A")) "Fuente: ESA Copernicus Sentinel-2 nivel 2A (reflectancia del suelo), cat\u00e1logo Earth Search." else
+                                "Fuente: ESA Copernicus Sentinel-2, servicio Sentinel-2 Views de Esri.",
                               "Elaborado con saywa (R).", note),
                         x = 0.02, y = 0.022, hjust = 0, fontfamily = font, size = 7.5,
                         colour = "grey35") +

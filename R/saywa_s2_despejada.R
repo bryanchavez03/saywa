@@ -87,9 +87,7 @@ saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE
                   href = vapply(it, function(i) { v <- i$assets$scl$href; if(is.null(v)) "" else v }, ""))
   x <- x[nzchar(x$href), ]
   x <- x[order(-as.numeric(x$fecha), x$nubes), ]
-  viejo <- Sys.getenv(c("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT"), unset = NA)
-  Sys.setenv(GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "15", GDAL_HTTP_CONNECTTIMEOUT = "8")
-  on.exit(for(k in names(viejo)) if(is.na(viejo[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(viejo[k])), add = TRUE)
+  gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
   t0 <- Sys.time(); out <- vacio; leidas <- 0; fallas <- 0
   for(i in seq_len(nrow(x))) {
     if(leidas >= max_revisar || as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) break
@@ -121,4 +119,102 @@ saywa_s2_despejada <- function(terreno, ...) {
   }
   z <- li[li$fecha == k$fecha[1], ]
   list(ids = z$id, fecha = k$fecha[1], nubes = z$nubes[1], nubes_terreno = k$nubes_terreno[1])
+}
+
+# Sentinel-2 Level-2A (reflectance of the ground) over a box --------------------------
+#
+# The Esri service gives Level-1C: what the satellite sees through the air. Haze
+# lifts the red band, so its NDVI comes out low (0.44 where the corrected image
+# gives 0.73, on a forest in Tingo Maria). The indices are computed with Level-2A
+# from Earth Search, the same catalogue as the cloud map; only the pixels of the
+# box are read.
+
+# bands of each index and how it is computed, with reflectance from 0 to 1
+saywa_s2_formula <- function(indice) {
+  dn <- function(a, b) (a - b) / (a + b)
+  switch(indice,
+    ndvi  = list(b = c("nir", "red"), f = function(x) dn(x$nir, x$red)),
+    ndre  = list(b = c("nir08", "rededge1"), f = function(x) dn(x$nir08, x$rededge1)),
+    ndmi  = list(b = c("nir", "swir16"), f = function(x) dn(x$nir, x$swir16)),
+    ndwi  = list(b = c("green", "nir"), f = function(x) dn(x$green, x$nir)),
+    gndvi = list(b = c("nir", "green"), f = function(x) dn(x$nir, x$green)),
+    savi  = list(b = c("nir", "red"), f = function(x) 1.5 * (x$nir - x$red) / (x$nir + x$red + 0.5)),
+    evi   = list(b = c("nir", "red", "blue"),
+                 f = function(x) 2.5 * (x$nir - x$red) / (x$nir + 6 * x$red - 7.5 * x$blue + 1)),
+    NULL)
+}
+
+# what has to be taken from the numbers of the file: since processing baseline 04.00
+# ESA adds 1000, and Earth Search takes it off in most of its files and says so
+saywa_s2_resta <- function(p) {
+  if(isTRUE(p[["earthsearch:boa_offset_applied"]])) return(0)
+  b <- suppressWarnings(as.numeric(p[["s2:processing_baseline"]]))
+  if(length(b) && is.finite(b) && b >= 4) 1000 else 0
+}
+
+# one file of the catalogue on the grid `g`; NULL if it does not touch it
+saywa_s2_leer <- function(href, g, metodo = "near") {
+  leer <- function() {
+    r <- terra::rast(if(grepl("^https?://", href)) paste0("/vsicurl/", href) else href)
+    e <- terra::ext(terra::project(terra::as.polygons(terra::ext(g), crs = terra::crs(g)), terra::crs(r))) + 60
+    e <- terra::intersect(e, terra::ext(r))
+    if(is.null(e) || !isTRUE(terra::xmax(e) > terra::xmin(e) && terra::ymax(e) > terra::ymin(e))) return(NULL)
+    terra::project(terra::crop(r, e), g, method = metodo)
+  }
+  # a cut in the connection is common: once more before giving up
+  tryCatch(leer(), error = function(e) { Sys.sleep(1); leer() })
+}
+
+saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420, max_fechas = 4) {
+  fo <- saywa_s2_formula(indice)
+  if(is.null(fo)) stop("sin f\u00f3rmula")
+  g <- terra::rast(xmin = bb[1], xmax = bb[3], ymin = bb[2], ymax = bb[4], resolution = 10, crs = paste0("EPSG:", epsg))
+  caja <- sf::st_as_sfc(sf::st_bbox(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), crs = sf::st_crs(epsg)))
+  ll <- as.numeric(sf::st_bbox(sf::st_transform(caja, 4326)))
+  hoy <- Sys.Date()
+  q <- list(collections = I("sentinel-2-l2a"), bbox = ll, limit = 60,
+            datetime = if(is.null(fecha)) paste0(hoy - dias, "T00:00:00Z/", hoy + 1, "T23:59:59Z") else
+              paste0(fecha, "T00:00:00Z/", fecha, "T23:59:59Z"),
+            sortby = list(list(field = "properties.datetime", direction = "desc")))
+  if(is.null(fecha)) q$query <- list("eo:cloud_cover" = list(lt = 100 * nubes))
+  it <- saywa_stac_buscar(q)
+  it <- Filter(function(i) all(vapply(fo$b, function(k) length(i$assets[[k]]$href) == 1, logical(1))), it)
+  if(!length(it)) return(NULL)
+  dia <- substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)
+  gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
+  mejor <- NULL
+  for(d in utils::head(unique(dia), max_fechas)) {
+    r <- NULL; usa <- list()
+    for(i in it[dia == d]) {
+      bandas <- lapply(fo$b, function(k) saywa_s2_leer(i$assets[[k]]$href, g))
+      if(any(vapply(bandas, is.null, logical(1)))) next
+      resta <- saywa_s2_resta(i$properties)
+      x <- lapply(bandas, function(v) {
+        v <- terra::subst(v[[1]], 0, NA)                       # 0: no data
+        terra::clamp((v - resta) / 10000, lower = 1e-4)
+      })
+      names(x) <- fo$b
+      v <- fo$f(x)
+      if(all(is.na(terra::values(v, mat = FALSE)))) next
+      r <- if(is.null(r)) v else terra::cover(r, v)
+      usa <- c(usa, list(i))
+      if(mean(!is.na(terra::values(r, mat = FALSE))) > 0.98) break
+    }
+    if(is.null(r)) next
+    lleno <- mean(!is.na(terra::values(r, mat = FALSE)))
+    if(is.null(mejor) || lleno > mejor$lleno + 0.02) mejor <- list(r = r, lleno = lleno, fecha = as.Date(d), usa = usa)
+    if(lleno > 0.98) break
+  }
+  if(is.null(mejor)) return(NULL)
+  nb <- unlist(lapply(mejor$usa, function(i) i$properties[["eo:cloud_cover"]]))
+  list(r = mejor$r, fecha = mejor$fecha, nubes = if(length(nb)) max(nb) / 100 else NA_real_,
+       escena = vapply(mejor$usa, function(i) if(is.null(i$id)) "" else i$id, ""),
+       color = unlist(lapply(mejor$usa, function(i) i$assets$visual$href)))
+}
+
+# waiting times of GDAL for files on the web; returns the function that undoes it
+saywa_gdal_web <- function() {
+  viejo <- Sys.getenv(c("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT"), unset = NA)
+  Sys.setenv(GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "20", GDAL_HTTP_CONNECTTIMEOUT = "8")
+  function() for(k in names(viejo)) if(is.na(viejo[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(viejo[k]))
 }

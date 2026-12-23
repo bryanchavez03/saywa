@@ -1,9 +1,13 @@
 #' Indices espectrales disponibles
 #'
 #' Indices que saywa calcula con imagenes reales: los de Sentinel-2 (10 a
-#' 20 m, la escena mas reciente con pocas nubes, servicio Sentinel-2 Views de
-#' Esri) y el VHI de sequia de NOAA (4 km, semanal). Cada uno trae su formula,
+#' 20 m) y el VHI de sequia de NOAA (4 km, semanal). Cada uno trae su formula,
 #' sus clases de interpretacion y su fuente, para citarlos en la tesis.
+#'
+#' En el terreno y en el area del ensayo ([saywa_ndvi()] y el plano de la app) se
+#' calculan con imagenes corregidas por la atmosfera (nivel 2A). Como fondo del
+#' mapa de un distrito se usa el servicio Sentinel-2 Views de Esri (nivel 1C, sin
+#' corregir): sirve para ver el patron, no para comparar valores.
 #'
 #' * `ndvi`: vigor de la vegetacion, (B8 - B4) / (B8 + B4).
 #' * `ndre`: clorofila y nitrogeno del cultivo (borde rojo), (B8A - B5) / (B8A + B5);
@@ -31,7 +35,7 @@ saywa_indices <- function() {
   cls <- function(desde, hasta, clase, color) {
     data.frame(desde = desde, hasta = hasta, clase = clase, color = color)
   }
-  s2 <- "Sentinel-2 (ESA Copernicus), servicio Sentinel-2 Views de Esri"
+  s2 <- "Sentinel-2 L1C (ESA Copernicus), servicio Sentinel-2 Views de Esri"
   list(
     ndvi = list(
       sigla = "NDVI", nombre = "\u00cdndice de vegetaci\u00f3n de diferencia normalizada",

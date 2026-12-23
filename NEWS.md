@@ -1,3 +1,16 @@
+# saywa 0.4.1 (en desarrollo)
+
+* Los índices de satélite del terreno (NDVI, NDRE, NDMI, NDWI, EVI, SAVI, GNDVI) se calculan ahora con Sentinel-2 nivel 2A, corregido por la atmósfera. Antes usaban el nivel 1C y salían bajos: en un terreno de Tingo María, 0.44 en vez de 0.73. **Repite las láminas con índice que hayas hecho antes.** Si el catálogo no responde se usa la imagen sin corregir, y la lámina lo dice.
+* `saywa_terreno()` acepta esquinas en UTM (con la zona, `"18S"`), copiadas de Google Earth y en grados, minutos y segundos.
+* El área de un terreno con huecos (laguna, casa) ya los descuenta.
+* Si el archivo trae varios polígonos se avisa, y se pueden juntar en un solo contorno (`poligonos = "todos"`).
+* Puntos en desorden: `saywa_parcela()` los ordena en vez de dar error.
+* Shapefile: los nombres de columna se acortan de forma legible y `_campos.csv` dice cuál es cada una.
+* Dron: reconoce fotos RGB guardadas con decimales; avisa si el DSM y el DTM no corresponden entre sí, y si están en grados.
+* La app abre más rápido con muchos usuarios a la vez y ya no gasta procesador cuando nadie hace nada.
+* La app aclara que el ángulo del ensayo es respecto al norte del mapa (cuadrícula UTM), no de la brújula.
+* `rgl` ya no necesita XQuartz en Mac para el relieve 3D.
+
 # saywa 0.4.0 (en desarrollo)
 
 Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.

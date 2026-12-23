@@ -123,7 +123,16 @@ saywa_export <- function(georef,
 
   } else if(format == "shp") {
 
-    sf::st_write(georef, file, quiet = TRUE)
+    # a Shapefile holds names of 10 characters: they are cut here, without
+    # repeats, and a table next to it says which column each one is
+    old <- names(sf::st_drop_geometry(georef))
+    new <- saywa_nombres_dbf(old)
+    names(georef)[match(old, names(georef))] <- new
+    sf::st_write(georef, file, quiet = TRUE, layer_options = "ENCODING=UTF-8")
+    campos <- paste0(sub("\\.shp$", "", file), "_campos.csv")
+    if(file.exists(campos)) file.remove(campos)
+    if(any(old != new))
+      utils::write.csv(data.frame(campo_shp = new, columna = old), campos, row.names = FALSE, fileEncoding = "UTF-8")
 
   } else {
 
@@ -198,4 +207,22 @@ write_kml <- function(georef, file, name, description, fill = NULL,
   )
 
   writeLines(kml, file, useBytes = TRUE)
+}
+
+# names that fit in a .dbf: ASCII, 10 characters, no repeats
+saywa_nombres_dbf <- function(x) {
+  s <- iconv(x, to = "ASCII//TRANSLIT", sub = "")
+  s <- gsub("[^A-Za-z0-9]+", "_", gsub("['`^~\"]", "", s))
+  s <- gsub("^_+|_+$", "", s)
+  s[!nzchar(s)] <- "campo"
+  out <- character(0)
+  for(k in s) {
+    n <- sub("_+$", "", substr(k, 1, 10)); i <- 1
+    while(tolower(n) %in% tolower(out)) {
+      i <- i + 1; fin <- paste0("_", i)
+      n <- paste0(sub("_+$", "", substr(k, 1, 10 - nchar(fin))), fin)
+    }
+    out <- c(out, n)
+  }
+  out
 }

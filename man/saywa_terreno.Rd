@@ -4,23 +4,39 @@
 \alias{saywa_terreno}
 \title{Terreno desde puntos o un archivo}
 \usage{
-saywa_terreno(x)
+saywa_terreno(x, zona = NULL, poligonos = c("mayor", "todos"))
 }
 \arguments{
-\item{x}{Texto con una esquina por línea (\code{"lat, lon"}, como copia Google
-Maps), \code{data.frame} con \code{lat} y \code{lon}, o ruta de un archivo.}
+\item{x}{Texto con una esquina por linea (\code{"lat, lon"}, como copia Google
+Maps, o \code{"este norte"} en UTM), \code{data.frame} con \code{lat} y \code{lon} (o \code{este} y
+\code{norte}), o ruta de un archivo.}
+
+\item{zona}{Zona UTM de las esquinas, como \code{"18S"} o \code{"17N"}. Solo si vienen
+en UTM (WGS 84).}
+
+\item{poligonos}{Si el archivo trae varios poligonos: \code{"mayor"} usa el mas
+grande; \code{"todos"} los junta en un solo contorno (por ejemplo, las parcelas de
+un ensayo).}
 }
 \value{
-\code{sfc} con un polígono en WGS 84; atributo \code{ordenado} (\code{TRUE} si los
-puntos se reordenaron) y \code{origen}.
+\code{sfc} con un poligono en WGS 84; atributos \code{ordenado} (\code{TRUE} si los
+puntos se reordenaron), \code{origen} y \code{poligonos} (cuantos traia el archivo).
 }
 \description{
-Arma el polígono del terreno a partir de las esquinas tomadas en el campo
+Arma el poligono del terreno a partir de las esquinas tomadas en el campo
 (por ejemplo con el GPS del celular o copiadas de Google Maps) o de un
 archivo KML, GPX, GeoJSON, GeoPackage o Shapefile en .zip. Con puntos, se
-unen en el orden dado; si así los lados se cruzan (puntos tomados en
+unen en el orden dado; si asi los lados se cruzan (puntos tomados en
 desorden), se ordenan alrededor del centro.
+}
+\details{
+Las esquinas pueden venir en grados decimales (\code{"-9.35, -75.98"}), en grados,
+minutos y segundos, o en UTM (\code{"393012 8966200"}). En UTM hace falta
+la zona: en \code{zona}, en una primera linea (\code{"18S"}) o en cada linea, como las
+copia Google Earth (\code{"18 L 393012 m E 8966200 m S"}). \code{"18S"} es la zona 18
+del hemisferio sur.
 }
 \examples{
 saywa_terreno("-6.2315, -77.8716\n-6.2315, -77.8710\n-6.2321, -77.8710\n-6.2321, -77.8716")
+saywa_terreno("393000 8966000\n393200 8966000\n393200 8966150\n393000 8966150", zona = "18S")
 }
