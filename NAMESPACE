@@ -2,6 +2,7 @@
 
 S3method(print,saywa_clima)
 export(saywa)
+export(saywa_acceso)
 export(saywa_agua_suelo)
 export(saywa_analisis)
 export(saywa_analisis_lote)

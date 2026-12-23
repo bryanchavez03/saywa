@@ -94,7 +94,19 @@ saywa_build_sheet <- function(args) {
 # only base R and saywa inside: the worker does not need this file's objects
 environment(saywa_build_sheet) <- globalenv()
 
+# opened from the icon of the desktop: it closes by itself when the last tab is
+# closed (after a while, so that reloading the page does not close it)
+sesiones <- 0
+
 function(input, output, session) {
+
+  if(isTRUE(getOption("saywa.escritorio"))) {
+    sesiones <<- sesiones + 1
+    session$onSessionEnded(function() {
+      sesiones <<- sesiones - 1
+      later::later(function() if(sesiones <= 0) stopApp(), getOption("saywa.escritorio_espera", 20))
+    })
+  }
 
   # first zoom where a plot of `lado` metres is ~30 px wide on screen
   label_zoom <- function(lado) {

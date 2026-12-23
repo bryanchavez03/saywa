@@ -1,3 +1,8 @@
+# saywa 0.4.3 (en desarrollo)
+
+* `saywa_acceso()` crea un icono en el escritorio (Mac, Windows y Linux) que abre SAYWA con doble clic, busca si hay una versión nueva y pregunta antes de instalarla. SAYWA se cierra solo al cerrar la pestaña del navegador.
+* Instalación con una sola línea: `source("https://raw.githubusercontent.com/bryanchavez03/saywa/v030/instalar/instalar.R", encoding = "UTF-8")`.
+
 # saywa 0.4.2 (en desarrollo)
 
 * El fondo NDVI del mapa busca, como la lámina, una fecha con el punto despejado, y dice si no la encontró.
