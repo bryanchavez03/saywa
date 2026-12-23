@@ -101,6 +101,10 @@ saywa_ui <- navbarPage(
     tags$script(src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
                 onerror = "saywaMlFallback()"),
     tags$script(src = paste0("saywa3d.js?v=", as.integer(file.mtime(file.path("www", "saywa3d.js"))))),
+    tags$link(rel = "stylesheet", type = "text/css",
+              href = paste0("saywa_taller.css?v=", as.integer(file.mtime(file.path("www", "saywa_taller.css"))))),
+    tags$script(src = paste0("saywa_taller.js?v=", as.integer(file.mtime(file.path("www", "saywa_taller.js"))))),
+    # bar of the phone (saywa_taller.css shows it only there)
     tags$script(src = paste0("saywa_ui.js?v=", as.integer(file.mtime(file.path("www", "saywa_ui.js")))))
   ),
 
@@ -245,9 +249,9 @@ saywa_ui <- navbarPage(
     title = tr("Terreno", "Field"),
     value = "Terreno",
     icon = icon("map-location-dot"),
-    fluidRow(
-      column(
-        width = 3,
+    div(id = "taller", class = "saywa-taller",
+      # left: what the field is (place, corners, plots)
+      tags$aside(id = "taller-izq", class = "saywa-panel saywa-panel-izq",
         card(tr(" Ubicaci\u00f3n", " Location"), "location-dot",
              tags$small(tr("Escribe el nombre del lugar y elige una sugerencia, o pon las coordenadas: el otro dato se llena solo. Tambi\u00e9n puedes hacer clic en el mapa, en la esquina de la parcela 1.",
                            "Type the name of the place and choose a suggestion, or write the coordinates: the other one fills in by itself. You can also click on the map, at the corner of plot 1.")),
@@ -267,20 +271,23 @@ saywa_ui <- navbarPage(
              div(style = "display:none;",
                  numericInput("lat", NULL, -6.2318, step = 0.0001),
                  numericInput("lon", NULL, -77.8712, step = 0.0001)),
-             radioButtons("base_map", tr("Fondo", "Basemap"), inline = TRUE,
-                          choiceNames = list(tr("Sat\u00e9lite", "Satellite"),
-                                             tr("Topogr\u00e1fico", "Topographic"),
-                                             tr("NDVI", "NDVI")),
-                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI"))),
+             # GPS of the phone (saywa_taller.js)
+             div(class = "saywa-gps",
+                 tags$button(type = "button", id = "gps-aqui", class = "btn btn-outline-primary btn-sm",
+                             icon("location-crosshairs"), tr(" Usar mi ubicaci\u00f3n", " Use my location")))),
         # the field from corners taken on the ground or from a file
         card(tr(" Mi terreno", " My field"), "draw-polygon",
              tags$p(class = "text-muted",
-                    tr("Dib\u00fajalo en el mapa (\"Dibujar terreno\"), pega las esquinas o sube un archivo.",
-                       "Draw it on the map (\"Draw field\"), paste the corners or upload a file.")),
+                    tr("Dib\u00fajalo en el mapa (\"Dibujar\"), pega las esquinas o sube un archivo.",
+                       "Draw it on the map (\"Draw\"), paste the corners or upload a file.")),
              textAreaInput("esquinas", tr("Esquinas (una por l\u00ednea: lat, lon, o UTM)", "Corners (one per line: lat, lon, or UTM)"),
                            rows = 4, placeholder = "-6.231512, -77.871603\n-6.231498, -77.870981\n-6.232105, -77.870962\n-6.232120, -77.871590"),
              actionButton("esquinas_go", tr("Dibujar con estos puntos", "Draw from these points"),
                           icon = icon("location-dot"), class = "btn btn-primary btn-sm"),
+             div(class = "saywa-gps",
+                 tags$button(type = "button", id = "gps-esquina", class = "btn btn-outline-primary btn-sm",
+                             icon("person-walking"), tr(" Marcar esquina con GPS", " Mark corner with GPS")),
+                 div(id = "gps-info", class = "saywa-gps-info", `aria-live` = "polite")),
              div(class = "saywa-section",
                  fileInput("terreno_file", tr("O sube un archivo", "Or upload a file"),
                            accept = c(".kml", ".gpx", ".geojson", ".json", ".gpkg", ".zip"),
@@ -307,17 +314,24 @@ saywa_ui <- navbarPage(
                         tr("Sin fieldbook, saywa usa un solo rect\u00e1ngulo: el \u00e1rea de estudio, con este ancho y largo desde la esquina de las coordenadas.",
                            "Without a fieldbook, saywa uses one rectangle: the study area, with this width and length from the corner at the coordinates.")))
       ),
-      column(
-        width = 9,
-        div(class = "saywa-card saywa-card--map",
+      # centre: the map, with its tools above and the coordinates below
+      div(class = "saywa-taller-mapa saywa-card--map",
             div(class = "saywa-view-bar",
+                tags$button(type = "button", class = "btn btn-sm saywa-ver-panel", `data-panel` = "taller-izq", title = "Mostrar u ocultar el panel del terreno",
+                            icon("sliders"), tr(" Terreno", " Field")),
                 div(class = "btn-group saywa-view-btns", role = "group",
                     tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dView('tilt')",
                                 icon("cube"), tr(" Vista 3D", " 3D view")),
                     tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dView('top')",
-                                icon("arrow-down"), tr(" Desde arriba", " Top view")),
+                                icon("arrow-down"), tr(" Arriba", " Top")),
+                    tags$button(type = "button", id = "gps-mapa", class = "btn btn-outline-primary btn-sm solo-cel",
+                                icon("location-crosshairs"), tr(" Mi ubicaci\u00f3n", " My location")),
+                    tags$button(type = "button", id = "saywa3d-info",
+                                class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dInfo()",
+                                icon("circle-info"), tr(" Datos", " Identify")),
                     tags$button(type = "button", id = "saywa3d-measure",
                                 class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dMeasure()",
@@ -325,22 +339,61 @@ saywa_ui <- navbarPage(
                     tags$button(type = "button", id = "saywa3d-draw",
                                 class = "btn btn-outline-primary btn-sm",
                                 onclick = "saywa3dDraw()",
-                                icon("draw-polygon"), tr(" Dibujar terreno", " Draw field")),
-                    tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
+                                icon("draw-polygon"), tr(" Dibujar", " Draw")),
+                    tags$button(type = "button", id = "saywa3d-change",
+                                class = "btn btn-outline-primary btn-sm",
+                                onclick = "saywa3dEdit()",
+                                icon("pen-to-square"), tr(" Editar", " Edit")),
+                    tags$button(type = "button", class = "btn btn-outline-primary btn-sm solo-pc",
                                 onclick = "saywa3dPhoto()",
-                                icon("camera"), tr(" Foto", " Photo")),
-                    # light mode for slower computers (saywa3d.js turns it on by itself)
-                    tags$button(type = "button", id = "saywa3d-light",
-                                class = "btn btn-outline-primary btn-sm saywa-light-btn",
-                                onclick = "saywa3dLight()",
-                                title = "Menos detalle y sin efectos: m\u00e1s r\u00e1pido en computadoras con pocos recursos",
-                                icon("feather"), tr(" Liviano", " Light"))),
-                div(class = "saywa-view-opts",
-                    selectInput("h3d", tr("Altura de parcelas", "Plot height"),
-                                choices = c("Planas" = "plano"), width = "190px"),
-                    sliderInput("exag3d", tr("Relieve \u00d7", "Relief \u00d7"),
-                                min = 1, max = 3, value = 1.5, step = 0.5,
-                                width = "150px"))),
+                                title = "Guardar la vista como imagen", `aria-label` = "Foto de la vista",
+                                icon("camera"), tr(" Foto", " Photo"))),
+                tags$button(type = "button", class = "btn btn-sm saywa-ver-panel saywa-ver-fechas",
+                            icon("calendar-days"), tr(" NDVI", " NDVI")),
+                tags$button(type = "button", class = "btn btn-primary btn-sm saywa-a-lamina", onclick = "saywaGo('Lamina')",
+                            icon("file-image"), tr(" L\u00e1mina", " Sheet")),
+                tags$button(type = "button", class = "btn btn-sm saywa-ver-panel saywa-ver-capas", `data-panel` = "taller-der", title = "Mostrar u ocultar las capas",
+                            icon("layer-group"), tr(" Capas", " Layers"))),
+            div(id = "map3d", class = "saywa-map3d"),
+            # NDVI of the field, date by date (saywa_taller.js)
+            div(id = "taller-fechas", class = "saywa-fechas", role = "region", `aria-label` = "NDVI"),
+            uiOutput("dibujo_info"),
+            # 2D map (leaflet, comes with R): used when the 3D view cannot load
+            div(id = "map2d", class = "saywa-map2d", style = "display:none;",
+                div(class = "saywa-map2d-note",
+                    tr("No se pudo cargar la vista 3D (sin WebGL o la red bloquea el servidor del mapa). Se muestra el mapa 2D.",
+                       "The 3D view could not load (no WebGL or the network blocks the map server). Showing the 2D map.")),
+                leaflet::leafletOutput("map", height = "640px")),
+            div(id = "taller-estado", class = "saywa-estado"),
+            div(id = "taller-hoja", class = "saywa-hoja-btns",
+                tags$button(type = "button", class = "btn btn-sm", `data-panel` = "taller-izq", icon("draw-polygon"), tr(" Terreno", " Field")),
+                tags$button(type = "button", class = "btn btn-sm", `data-panel` = "taller-der", icon("layer-group"), tr(" Capas", " Layers")),
+                tags$button(type = "button", class = "btn btn-sm saywa-ver-fechas", icon("calendar-days"), tr(" NDVI", " NDVI")))
+      ),
+      # right: layers and how each one looks
+      tags$aside(id = "taller-der", class = "saywa-panel saywa-panel-der",
+        card(tr(" Capas", " Layers"), "layer-group",
+             div(id = "taller-capas", class = "saywa-capas"),
+             tags$small(class = "text-muted", tr("Toca el nombre de una capa para cambiar c\u00f3mo se ve.", "Touch the name of a layer to change how it looks."))),
+        card(tr(" Simbolog\u00eda", " Symbology"), "palette",
+             div(id = "taller-simbologia", class = "saywa-simbologia")),
+        card(tr(" Vista 3D", " 3D view"), "mountain",
+             selectInput("h3d", tr("Altura de parcelas", "Plot height"),
+                         choices = c("Planas" = "plano"), width = "100%"),
+             sliderInput("exag3d", tr("Relieve \u00d7", "Relief \u00d7"),
+                         min = 1, max = 3, value = 1.5, step = 0.5, width = "100%"),
+             # light mode for slower computers (saywa3d.js turns it on by itself)
+             tags$button(type = "button", id = "saywa3d-light",
+                         class = "btn btn-outline-primary btn-sm saywa-light-btn",
+                         onclick = "saywa3dLight()",
+                         title = "Menos detalle y sin efectos: m\u00e1s r\u00e1pido en computadoras con pocos recursos",
+                         icon("feather"), tr(" Liviano", " Light"))),
+        card(tr(" Mapa base", " Basemap"), "earth-americas",
+             radioButtons("base_map", NULL,
+                          choiceNames = list(tr("Sat\u00e9lite", "Satellite"),
+                                             tr("Topogr\u00e1fico", "Topographic"),
+                                             tr("NDVI", "NDVI")),
+                          choiceValues = c("Esri.WorldImagery", "Esri.WorldTopoMap", "Sentinel2.NDVI")),
             # image of another date (Esri Wayback), to compare with the current one
             div(class = "saywa-wayback",
                 tags$label(`for` = "saywa3d-wayback", tr("Imagen:", "Image:")),
@@ -350,21 +403,13 @@ saywa_ui <- navbarPage(
                             tags$option(value = "", "Imagen actual (elige otra fecha)")),
                 tags$button(type = "button", class = "btn btn-outline-primary btn-sm",
                             title = "Alternar con la imagen actual", onclick = "saywa3dWaybackSwap()",
-                            HTML("&#8644;"))),
-            div(id = "map3d", class = "saywa-map3d"),
-            uiOutput("dibujo_info"),
-            # 2D map (leaflet, comes with R): used when the 3D view cannot load
-            div(id = "map2d", class = "saywa-map2d", style = "display:none;",
-                div(class = "saywa-map2d-note",
-                    tr("No se pudo cargar la vista 3D (sin WebGL o la red bloquea el servidor del mapa). Se muestra el mapa 2D.",
-                       "The 3D view could not load (no WebGL or the network blocks the map server). Showing the 2D map.")),
-                leaflet::leafletOutput("map", height = "640px")),
-            tags$small(class = "saywa-map3d-note",
+                            HTML("&#8644;")))
+        ),
+        div(class = "saywa-taller-nota", tags$small(class = "saywa-map3d-note",
                        tr("Clic en el mapa: esquina de la parcela 1. Clic derecho y arrastrar (o Ctrl + arrastrar): inclinar y girar. Relieve: Mapterhorn (Copernicus DEM, ~30 m); imagen: Esri.",
-                          "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: Mapterhorn (Copernicus DEM, ~30 m); imagery: Esri."))
-        )
+                          "Click the map: corner of plot 1. Right-drag (or Ctrl + drag): tilt and rotate. Relief: Mapterhorn (Copernicus DEM, ~30 m); imagery: Esri.")))
       )
-    ),
+    )
   ),
 
   # -------------------------------------------------------------------------
@@ -1216,6 +1261,12 @@ saywa_ui <- navbarPage(
   # -------------------------------------------------------------------------
   # Navbar: idioma y enlaces (como tarpuy y yupana)
   # -------------------------------------------------------------------------
+
+  footer = tags$nav(id = "saywa-abajo", `aria-label` = "Principal",
+    lapply(list(list("Intro", "house", "Inicio", "Home"), list("Terreno", "map-location-dot", "Mapa", "Map"),
+                list("Lamina", "file-image", "L\u00e1mina", "Sheet"), list("Clima", "cloud-sun-rain", "Clima", "Weather"),
+                list("", "bars", "M\u00e1s", "More")),
+           function(b) tags$button(type = "button", `data-ir` = b[[1]], icon(b[[2]]), tr(b[[3]], b[[4]])))),
 
   bslib::nav_spacer(),
   # project: a .saywa file on the user's computer (nothing goes to a server)

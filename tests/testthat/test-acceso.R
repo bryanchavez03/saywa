@@ -14,13 +14,13 @@ test_that("the icon of the desktop is made and opens the app", {
   on.exit(if(is.na(old)) Sys.unsetenv("SAYWA_PRUEBA") else Sys.setenv(SAYWA_PRUEBA = old), add = TRUE)
   log <- file.path(datos, "saywa.log")
   if(sistema == "mac") {
-    system2(shQuote(file.path(ico, "Contents", "MacOS", "SAYWA")), wait = FALSE, stdout = FALSE, stderr = FALSE)
+    system2(file.path(ico, "Contents", "MacOS", "SAYWA"), wait = FALSE, stdout = FALSE, stderr = FALSE)
   } else if(sistema == "windows") {
     # what the shortcut has written inside is what is run
     ps <- system2("powershell", c("-NoProfile", "-Command", shQuote(paste0(
       "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('", normalizePath(ico), "'); $s.TargetPath; $s.Arguments"))), stdout = TRUE)
     expect_true(file.exists(ps[1])); expect_match(ps[2], "abrir.R", fixed = TRUE)
-    system2(shQuote(ps[1]), ps[2], wait = FALSE, stdout = log, stderr = log)
+    system2(ps[1], ps[2], wait = FALSE, stdout = log, stderr = log)
   } else {
     ex <- sub("^Exec=", "", grep("^Exec=", readLines(ico), value = TRUE))
     system(paste(ex, ">", shQuote(log), "2>&1"), wait = FALSE)

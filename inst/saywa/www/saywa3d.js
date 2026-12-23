@@ -59,6 +59,36 @@
     box.style.display = text ? '' : 'none';
   }
 
+  // layers panel (saywa_taller.js): what is on and how each layer looks. Kept
+  // here because the map is made again when it changes to the light mode
+  var sobreIndice = false;
+  var CAPAS = { plots: { on: true, op: 1 }, labels: { on: true }, draw: { on: true, op: 1 }, dron: { on: true, op: 1 },
+                fecha: { on: true, op: 1 }, ndvi: { on: true, op: 0.72 }, sat: { on: true, op: 1, brillo: 0, contraste: 0, saturacion: 0 } };
+  function capasAplica() {
+    if (!map || !map.getLayer) return;
+    var pinta = function (l, p, v) { if (map.getLayer(l)) map.setPaintProperty(l, p, v); };
+    // while the field is being changed only its new outline is seen
+    var op = function (k) { if (drawing && k === 'plots') return 0; if (drawing && k === 'draw') return 1; return CAPAS[k].on ? CAPAS[k].op : 0; };
+    pinta('plots-flat', 'fill-opacity', (sobreIndice || lastFecha) ? 0 : 0.6 * op('plots'));
+    pinta('plots-line', 'line-opacity', 0.9 * op('plots'));
+    pinta('plots-3d', 'fill-extrusion-opacity', 0.9 * op('plots'));
+    pinta('draw-fill', 'fill-opacity', (sobreIndice || lastFecha) ? 0 : 0.25 * op('draw'));
+    pinta('draw-line', 'line-opacity', op('draw')); pinta('draw-pts', 'circle-opacity', op('draw'));
+    pinta('dron', 'raster-opacity', op('dron')); pinta('ndvi', 'raster-opacity', op('ndvi')); pinta('fecha', 'raster-opacity', op('fecha'));
+    var s = CAPAS.sat;
+    ['sat', 'sathi'].forEach(function (l) {
+      pinta(l, 'raster-opacity', op('sat'));
+      pinta(l, 'raster-brightness-min', Math.max(0, s.brillo) * 0.5); pinta(l, 'raster-brightness-max', 1 + Math.min(0, s.brillo) * 0.7);
+      pinta(l, 'raster-contrast', s.contraste); pinta(l, 'raster-saturation', s.saturacion);
+    });
+    showLabels(CAPAS.plots.on && CAPAS.labels.on && !moving); sizeLabels();
+  }
+  window.saywa3dCapa = function (k, v) {
+    if (v) { Object.keys(v).forEach(function (x) { CAPAS[k][x] = v[x]; }); capasAplica(); }
+    return CAPAS[k];
+  };
+  window.saywa3dHay = function () { return { dron: !!lastDron, fecha: !!lastFecha, ndvi: curBase === 'ndvi', plots: !!lastGeo }; };
+
   var TILES = {
     sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     topo: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
@@ -90,10 +120,11 @@
     return [(c[0] + 180) / 360,
             (1 - Math.log(Math.tan(Math.PI / 4 + c[1] * Math.PI / 360)) / Math.PI) / 2];
   }
-  function dronTile(params) {
-    var p = params.url.replace(/^sdron:\/\/[^/]*\//, '').split('/').map(Number), n = Math.pow(2, p[0]), T = 256;
-    return dronImg.then(function (im) {
-      var a = merc(lastDron.esquinas[0]), b = merc(lastDron.esquinas[2]);
+  function dronTile(params) { return cutTile(params, dronImg, lastDron); }
+  function cutTile(params, imagen, de) {
+    var p = params.url.replace(/^\w+:\/\/[^/]*\//, '').split('/').map(Number), n = Math.pow(2, p[0]), T = 256;
+    return imagen.then(function (im) {
+      var a = merc(de.esquinas[0]), b = merc(de.esquinas[2]);
       var k = T * n, cv = document.createElement('canvas');
       cv.width = cv.height = T;
       cv.getContext('2d').drawImage(im, a[0] * k - p[1] * T, a[1] * k - p[2] * T, (b[0] - a[0]) * k, (b[1] - a[1]) * k);
@@ -115,7 +146,27 @@
     m.addLayer({ id: 'dron', type: 'raster', source: 'dron',
       paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
       m.getLayer('plots-flat') ? 'plots-flat' : undefined);
+    capasAplica();
   }
+  // NDVI (or its change) of the field on one date
+  var lastFecha = null, fechaImg = null, fechaProto = false;
+  function applyFecha(m) {
+    if (!m || m !== map) return;
+    if (m.getLayer('fecha')) m.removeLayer('fecha');
+    if (m.getSource('fecha')) m.removeSource('fecha');
+    if (!lastFecha) return;
+    if (!fechaProto) { maplibregl.addProtocol('sfecha', function (p) { return cutTile(p, fechaImg, lastFecha); }); fechaProto = true; }
+    var e = lastFecha.esquinas;
+    m.addSource('fecha', { type: 'raster', tileSize: 256, minzoom: 10, maxzoom: 20,
+      tiles: ['sfecha://' + Date.now() + '/{z}/{x}/{y}'], bounds: [e[0][0], e[2][1], e[2][0], e[0][1]], attribution: 'NDVI: Copernicus Sentinel-2 L2A' });
+    m.addLayer({ id: 'fecha', type: 'raster', source: 'fecha', paint: { 'raster-fade-duration': 0 } }, m.getLayer('plots-flat') ? 'plots-flat' : undefined);
+    capasAplica();
+  }
+  window.saywa3dFecha = function (d) {
+    lastFecha = d || null;
+    fechaImg = lastFecha ? new Promise(function (ok, mal) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = mal; im.src = lastFecha.url; }) : null;
+    if (map && ready) { applyFecha(map); capasAplica(); }
+  };
   function dronWhenLoaded(m) {
     if (ready && m === map) applyDron(m); else m.once('load', function () { applyDron(m); });
   }
@@ -289,7 +340,12 @@
     // DOM labels are moved one by one on every frame over the relief: hide
     // them while the camera moves and show them again when it stops
     map.on('movestart', function () { moving = true; showLabels(false); });
-    map.on('moveend', function () { moving = false; sizeLabels(); });
+    map.on('moveend', function () {
+      moving = false; sizeLabels();
+      // MapLibre 4.7 keeps the height of the ground fixed after an animation:
+      // relief that arrives later would cover the camera
+      if (map._elevationFreeze && !map.isMoving()) { map._elevationFreeze = false; map.triggerRepaint(); }
+    });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
@@ -337,9 +393,11 @@
         } catch (e) {}
       }
 
+      map.on('dblclick', function () { if (drawing && !closed) drawClose(); });
       map.on('click', function (e) {
         if (drawing) { drawClick(e); return; }
         if (measuring) { measureClick(e); return; }
+        if (informa) { infoClick(e); return; }
         var f = map.queryRenderedFeatures(e.point, { layers: ['plots-flat', 'plots-3d'] });
         if (f.length) {
           var p = f[0].properties;
@@ -355,12 +413,13 @@
       ready = true;
       apply(pending || d);
       if (lastDron) applyDron(map);
+      if (lastFecha) applyFecha(map);
       // Tilt to the 3D view only once the tiles are in. Tilting over a relief
       // whose DEM/imagery has not arrived (slow network, blocking VPN) shows a
       // "smeared" horizon; staying flat until 'idle' avoids it. If the tiles
       // never load, the map just stays flat and the user can tilt by hand.
       var tilt = function () {
-        map.easeTo({ pitch: light ? 45 : 62, bearing: -25, duration: light ? 0 : 2200 });
+        tiltTo(light, 2200);
       };
       if (map.areTilesLoaded()) tilt(); else map.once('idle', tilt);
     });
@@ -373,7 +432,7 @@
     if (!map || !markers.length || !plotw) return;
     var mpp = 78271.517 * Math.cos(labLat * Math.PI / 180) / Math.pow(2, map.getZoom());
     var px = plotw / mpp;
-    var show = px >= 24 && !moving;
+    var show = px >= 24 && !moving && CAPAS.plots.on && CAPAS.labels.on;
     var fs = Math.max(9, Math.min(15, px * 0.34));
     markers.forEach(function (m) {
       var el = m.getElement();
@@ -384,6 +443,14 @@
 
   function showLabels(on) {
     markers.forEach(function (m) { m.getElement().style.display = on ? '' : 'none'; });
+  }
+
+  // in the light mode without animation. jumpTo and not easeTo of 0 ms: that one
+  // leaves the height of the ground at zero, the camera goes under the relief
+  // and the map is blank
+  function tiltTo(light, ms) {
+    if (light) map.jumpTo({ pitch: 45, bearing: -25 });
+    else map.easeTo({ pitch: 62, bearing: -25, duration: ms });
   }
 
   function apply(d) {
@@ -410,8 +477,8 @@
     ndviLegend(curBase === 'ndvi');
     // over an index only the outline: a filling changes its colours
     var indice = curBase === 'ndvi' || curBase === 'agri' || curBase === 'cir';
-    map.setPaintProperty('plots-flat', 'fill-opacity', indice ? 0 : 0.6);
-    map.setPaintProperty('draw-fill', 'fill-opacity', indice ? 0 : 0.25);
+    sobreIndice = indice;
+    capasAplica();
 
     var geo = d.geojson || '';
     if (geo !== lastGeo) {
@@ -423,6 +490,8 @@
     map.getSource('origin').setData({ type: 'Feature', properties: {},
       geometry: { type: 'Point', coordinates: d.origin } });
 
+    // R sends a single plot as a value, not as a list of one
+    ['labels', 'lng', 'lat'].forEach(function (k) { if (d[k] !== undefined && d[k] !== null && !Array.isArray(d[k])) d[k] = [d[k]]; });
     var labKey = JSON.stringify([d.labels || [], d.lng || [], d.lat || []]);
     if (labKey !== lastLabels) {
       lastLabels = labKey;
@@ -507,63 +576,234 @@
     if (window.saywaMl && window.saywaMl.failed) window.saywa3dFallback();
   });
 
-  // draw the field on the image ------------------------------------------------
-  // click on each corner; double click, or a click on the first point,
-  // closes it; Esc cancels. The polygon goes to R (input$terreno_dibujo).
-  var drawing = false, drawPts = [];
+  // draw the field on the image, and change it --------------------------------
+  // Click on each corner; double click, or a click on the first point, closes it.
+  // Every corner can be dragged (mouse or finger), also while drawing. Closed, the
+  // small points in the middle of the sides make a new corner, and the cross moves
+  // the whole field. Nothing goes to R (input$terreno_dibujo) until "Guardar".
+  var drawing = false, closed = false, drawPts = [], drawHist = [], drawSel = -1, drawMarks = [], savedPts = null;
+  function dtx(es, en) { return document.documentElement.getAttribute('data-lang') === 'en' ? en : es; }
   function drawRender() {
     if (!map || !map.getSource('draw')) return;
-    var feats = drawPts.map(function (p) {
-      return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } };
-    });
+    var feats = [];
     if (drawPts.length >= 2) feats.push({ type: 'Feature', properties: {},
-      geometry: { type: 'LineString', coordinates: drawPts } });
+      geometry: { type: 'LineString', coordinates: closed ? drawPts.concat([drawPts[0]]) : drawPts } });
     if (drawPts.length >= 3) feats.push({ type: 'Feature', properties: {},
       geometry: { type: 'Polygon', coordinates: [drawPts.concat([drawPts[0]])] } });
     map.getSource('draw').setData({ type: 'FeatureCollection', features: feats });
+    drawBar();
   }
-  function drawFinish() {
-    if (drawPts.length < 3) return;
-    var pts = drawPts.slice();
-    drawStop();
+  // metres on the plane that touches the ellipsoid (WGS 84) in the middle of the field
+  function drawM() {
+    var n = drawPts.length, la = 0, lo = 0, r = Math.PI / 180;
+    drawPts.forEach(function (p) { lo += p[0] / n; la += p[1] / n; });
+    var e2 = 0.00669437999, w = 1 - e2 * Math.pow(Math.sin(la * r), 2), N = 6378137 / Math.sqrt(w), M = N * (1 - e2) / w;
+    return drawPts.map(function (p) { return [(p[0] - lo) * r * N * Math.cos(la * r), (p[1] - la) * r * M]; });
+  }
+  function drawMeasures() {
+    var m = drawM(), a = 0, per = 0;
+    m.forEach(function (p, i) { var q = m[(i + 1) % m.length]; a += p[0] * q[1] - q[0] * p[1]; if (closed || i < m.length - 1) per += Math.hypot(q[0] - p[0], q[1] - p[1]); });
+    return { ha: Math.abs(a) / 20000, per: per };
+  }
+  // sides that cross (a figure of 8) have no area: they are not saved
+  function drawCross() {
+    var m = drawPts, n = m.length;
+    function s(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
+    for (var i = 0; i < n; i++) for (var k = i + 2; k < n; k++) {
+      if (i === 0 && k === n - 1) continue;
+      var a = m[i], b = m[i + 1], c = m[k], d = m[(k + 1) % n];
+      if (s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0) return true;
+    }
+    return false;
+  }
+  function drawBar() {
+    var b = document.getElementById('saywa3d-edit');
+    if (!drawing) { if (b) b.style.display = 'none'; return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'saywa3d-edit'; b.className = 'saywa-editor';
+      b.innerHTML = '<div class="txt" aria-live="polite"></div><div class="bot"></div>';
+      ['click', 'dblclick', 'mousedown', 'touchstart', 'pointerdown'].forEach(function (x) { b.addEventListener(x, function (e) { e.stopPropagation(); }); });
+      document.getElementById('map3d').appendChild(b);
+      [['quita', drawDelete], ['atras', drawUndo], ['cancela', function () { drawStop(); }], ['guarda', drawSave]].forEach(function (x) {
+        var k = document.createElement('button'); k.type = 'button'; k.className = 'btn btn-sm ' + (x[0] === 'guarda' ? 'btn-primary' : 'btn-outline-primary') + ' ' + x[0];
+        k.addEventListener('click', x[1]); b.querySelector('.bot').appendChild(k);
+      });
+    }
+    b.style.display = '';
+    var n = drawPts.length, cruza = n > 3 && drawCross(), x = n > 1 ? drawMeasures() : null, q = function (c) { return b.querySelector('.' + c); };
+    var dato = !x ? '' : (n > 2 ? x.ha.toFixed(x.ha < 10 ? 3 : 1) + ' ha \u00b7 ' : '') + Math.round(x.per) + ' m \u00b7 ' + n + dtx(' puntos', ' points');
+    var que = cruza ? dtx('Los lados se cruzan: mueve un punto.', 'The sides cross: move a point.') :
+      closed ? dtx('Arrastra los puntos. Los chicos agregan una esquina.', 'Drag the points. The small ones add a corner.') :
+      n < 3 ? dtx('Toca cada esquina de tu terreno.', 'Click each corner of your field.') : dtx('Toca el primer punto para cerrar, o Guarda.', 'Click the first point to close, or Save.');
+    q('txt').innerHTML = ''; var s1 = document.createElement('strong'), s2 = document.createElement('span');
+    s1.textContent = dato; s2.textContent = que; if (dato) q('txt').appendChild(s1); q('txt').appendChild(s2);
+    b.classList.toggle('mal', cruza);
+    q('quita').textContent = dtx('Borrar punto', 'Delete point'); q('quita').style.display = drawSel >= 0 ? '' : 'none'; q('quita').disabled = closed && n <= 3;
+    q('atras').textContent = dtx('Deshacer', 'Undo'); q('atras').disabled = !drawHist.length;
+    q('cancela').textContent = dtx('Cancelar', 'Cancel'); q('guarda').textContent = dtx('Guardar', 'Save'); q('guarda').disabled = n < 3 || cruza;
+  }
+  function drawKeep() { drawHist.push({ p: drawPts.map(function (x) { return x.slice(); }), c: closed }); if (drawHist.length > 60) drawHist.shift(); }
+  function drawUndo() { var h = drawHist.pop(); if (!h) return; drawPts = h.p; closed = h.c; drawSel = -1; drawHandles(); }
+  function drawDelete() {
+    if (drawSel < 0 || (closed && drawPts.length <= 3)) return;
+    drawKeep(); drawPts.splice(drawSel, 1); drawSel = -1; drawHandles();
+  }
+  function handle(cls, at, name) {
+    var el = document.createElement('div'); el.className = 'saywa-punto ' + cls; el.title = name;
+    el.addEventListener('click', function (e) { e.stopPropagation(); });
+    el.addEventListener('dblclick', function (e) { e.stopPropagation(); });
+    var m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(at).addTo(map);
+    drawMarks.push(m); return m;
+  }
+  function middle(i) { var a = drawPts[i], b = drawPts[(i + 1) % drawPts.length]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+  function centre() { var n = drawPts.length, x = 0, y = 0; drawPts.forEach(function (p) { x += p[0] / n; y += p[1] / n; }); return [x, y]; }
+  function drawHandles() {
+    drawMarks.forEach(function (m) { m.remove(); }); drawMarks = [];
+    if (!drawing || !map) { drawRender(); return; }
+    var mids = [], cen = null, verts = [];
+    // while one moves, the others that depend on it follow
+    function follow(skip) {
+      mids.forEach(function (m, i) { if (m !== skip) m.setLngLat(middle(i)); });
+      if (cen && cen !== skip) cen.setLngLat(centre());
+      drawRender();
+    }
+    drawPts.forEach(function (p, i) {
+      var m = handle('esquina' + (i === drawSel ? ' elegido' : '') + (!closed && i === 0 && drawPts.length > 2 ? ' cierra' : ''), p, dtx('Esquina ', 'Corner ') + (i + 1));
+      verts.push(m);
+      m.on('dragstart', drawKeep);
+      m.on('drag', function () { var l = m.getLngLat(); drawPts[i] = [l.lng, l.lat]; follow(m); });
+      m.on('dragend', function () { drawSel = i; drawHandles(); });
+      // without dragging: with the keyboard, 1 m with each arrow (10 m with Shift)
+      m.getElement().tabIndex = 0; m.getElement().setAttribute('role', 'button'); m.getElement().setAttribute('aria-label', dtx('Esquina ', 'Corner ') + (i + 1) + dtx(', flechas para mover', ', arrows to move'));
+      m.getElement().addEventListener('keydown', function (e) {
+        var d = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+        if (e.key === 'Enter') { e.preventDefault(); m.getElement().click(); return; }
+        if (!d) return;
+        e.preventDefault(); e.stopPropagation(); if (!e.repeat) drawKeep();
+        var k = (e.shiftKey ? 10 : 1) / 111320, q = drawPts[i];
+        drawPts[i] = [q[0] + d[0] * k / Math.cos(q[1] * Math.PI / 180), q[1] + d[1] * k];
+        m.setLngLat(drawPts[i]); follow(m);
+      });
+      m.getElement().addEventListener('click', function () {
+        if (!closed && i === 0 && drawPts.length > 2) { drawClose(); return; }
+        drawSel = drawSel === i ? -1 : i; drawHandles();
+      });
+    });
+    if (closed) {
+      // with very many corners the middle ones would cover the field
+      if (drawPts.length <= 60) drawPts.forEach(function (p, i) {
+        var m = handle('medio', middle(i), dtx('Arrastra para agregar una esquina', 'Drag to add a corner')), l0 = null;
+        mids.push(m);
+        m.on('dragstart', function () { drawKeep(); });
+        m.on('drag', function () {
+          var l = m.getLngLat(), q = [l.lng, l.lat];
+          if (!l0) { drawPts.splice(i + 1, 0, q); l0 = true; mids.forEach(function (x) { if (x !== m) x.getElement().style.display = 'none'; }); } else drawPts[i + 1] = q;
+          drawRender();
+        });
+        m.on('dragend', function () { drawSel = l0 ? i + 1 : -1; drawHandles(); });
+      });
+      var from = null; cen = handle('centro', centre(), dtx('Arrastra para mover todo el terreno', 'Drag to move the whole field'));
+      cen.on('dragstart', function () { drawKeep(); from = { c: centre(), p: drawPts.map(function (x) { return x.slice(); }) }; });
+      cen.on('drag', function () {
+        var l = cen.getLngLat(), dx = l.lng - from.c[0], dy = l.lat - from.c[1];
+        drawPts = from.p.map(function (x) { return [x[0] + dx, x[1] + dy]; });
+        verts.forEach(function (m, i) { m.setLngLat(drawPts[i]); }); follow(cen);
+      });
+      cen.on('dragend', function () { drawSel = -1; drawHandles(); });
+    }
+    drawRender();
+  }
+  function drawClose() { if (drawPts.length < 3) return; drawKeep(); closed = true; drawSel = -1; if (map) map.getCanvas().style.cursor = ''; drawHandles(); }
+  function drawSave() {
+    if (drawPts.length < 3 || drawCross()) return;
+    var pts = drawPts.map(function (p) { return p.slice(); });
+    savedPts = pts; drawStop();
     if (window.Shiny) Shiny.setInputValue('terreno_dibujo', { coords: pts }, { priority: 'event' });
   }
   function drawStop() {
-    drawing = false; drawPts = []; drawRender();
+    drawing = false; closed = false; drawPts = []; drawHist = []; drawSel = -1; drawHandles();
     if (map) { map.getCanvas().style.cursor = ''; map.doubleClickZoom.enable(); }
-    mapNote('');
-    $('#saywa3d-draw').removeClass('active');
+    mapNote(''); capasAplica();
+    $('#saywa3d-draw, #saywa3d-change').removeClass('active');
   }
   function drawClick(e) {
-    if (drawPts.length >= 3) {
-      var first = map.project(drawPts[0]);
-      if (Math.hypot(first.x - e.point.x, first.y - e.point.y) < 12) { drawFinish(); return; }
-    }
+    if (closed) { if (drawSel >= 0) { drawSel = -1; drawHandles(); } return; }
     // a double click also sends two clicks on the same spot: not new corners
     if (drawPts.length) {
       var last = map.project(drawPts[drawPts.length - 1]);
       if (Math.hypot(last.x - e.point.x, last.y - e.point.y) < 5) return;
     }
-    drawPts.push([e.lngLat.lng, e.lngLat.lat]);
-    drawRender();
+    drawKeep(); drawPts.push([e.lngLat.lng, e.lngLat.lat]); drawSel = -1;
+    drawHandles();
+  }
+  function drawStart(button) {
+    if (measuring) measureStop(false);
+    if (informa) infoStop();
+    drawing = true; mapNote(''); drawHist = []; drawSel = -1;
+    map.doubleClickZoom.disable();
+    $(button).addClass('active'); capasAplica();
   }
   window.saywa3dDraw = function () {
     if (!map || !ready) return;
     if (drawing) { drawStop(); return; }
-    drawing = true; drawPts = [];
+    drawStart('#saywa3d-draw'); closed = false; drawPts = [];
     // from above, so every click lands where it is seen
     map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
-    map.doubleClickZoom.disable();
     map.getCanvas().style.cursor = 'crosshair';
-    $('#saywa3d-draw').addClass('active');
-    mapNote('Dibuja tu terreno: clic en cada esquina; doble clic o clic en el primer punto para cerrar. Esc cancela.');
-    map.once('dblclick', function () { if (drawing) drawFinish(); });
+    drawHandles();
+  };
+  // change the field that is already there: drawn, pasted or from a file
+  window.saywa3dEdit = function () {
+    if (!map || !ready) return;
+    if (drawing) { drawStop(); return; }
+    if (!savedPts || !savedPts.length) {
+      mapNote(savedPts === false ? dtx('Este terreno tiene huecos o demasiados puntos: ed\u00edtalo en el archivo.', 'This field has holes or too many points: edit it in its file.') :
+        dtx('Todav\u00eda no hay terreno: usa Dibujar.', 'There is no field yet: use Draw.'));
+      setTimeout(function () { if (!drawing && !measuring && !informa) mapNote(''); }, 4500); return;
+    }
+    drawStart('#saywa3d-change'); closed = true; drawPts = savedPts.map(function (p) { return p.slice(); });
+    var b = new maplibregl.LngLatBounds(); drawPts.forEach(function (p) { b.extend(p); });
+    map.fitBounds(b, { padding: { top: 60, left: 50, right: 70, bottom: 130 }, maxZoom: 19, pitch: 0, bearing: 0, duration: 600 });
+    drawHandles();
   };
   window.saywa3dDrawClear = function () {
-    drawStop();
+    drawStop(); savedPts = null;
     if (window.Shiny) Shiny.setInputValue('terreno_dibujo', { coords: [] }, { priority: 'event' });
   };
-  $(document).on('keydown', function (e) { if (e.key === 'Escape' && drawing) drawStop(); });
+  $(document).on('keydown', function (e) {
+    if (!drawing || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key === 'Escape') drawStop();
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && drawSel >= 0) { e.preventDefault(); drawDelete(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); drawUndo(); }
+  });
+
+  // identify: what is under the click (plot, coordinates, height) --------------
+  var informa = false;
+  function infoClick(e) {
+    var f = map.queryRenderedFeatures(e.point, { layers: ['plots-flat', 'plots-3d'] }), l = [];
+    var en = document.documentElement.getAttribute('data-lang') === 'en';
+    if (f.length) l.push((en ? 'Plot ' : 'Parcela ') + f[0].properties.label + (f[0].properties.value ? ' \u2022 ' + f[0].properties.value : ''));
+    l.push(e.lngLat.lat.toFixed(6) + ', ' + e.lngLat.lng.toFixed(6));
+    if (window.saywaUtm) { var u = window.saywaUtm(e.lngLat.lng, e.lngLat.lat); l.push('UTM ' + u.zona + '  ' + u.e.toFixed(1) + ' E  ' + u.n.toFixed(1) + ' N'); }
+    // the relief is drawn exaggerated: the real height is without it. The map
+    // answers relative to its own centre, so that one is added back
+    var h = map.queryTerrainElevation ? map.queryTerrainElevation(e.lngLat) : null;
+    if (h !== null) h += (map.transform && map.transform.elevation) || 0;
+    if (h) l.push((en ? 'Height ~' : 'Altura ~') + Math.round(h / (curExag || 1)) + (en ? ' m a.s.l. (relief)' : ' m s. n. m. (relieve)'));
+    var d = document.createElement('div'); d.className = 'saywa-dato';
+    l.forEach(function (x) { var p = document.createElement('div'); p.textContent = x; d.appendChild(p); });
+    new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
+  }
+  function infoStop() { informa = false; $('#saywa3d-info').removeClass('active'); mapNote(''); }
+  window.saywa3dInfo = function () {
+    if (!map || !ready) return;
+    if (informa) { infoStop(); return; }
+    if (drawing) drawStop();
+    if (measuring) measureStop(false);
+    informa = true; $('#saywa3d-info').addClass('active');
+    mapNote(document.documentElement.getAttribute('data-lang') === 'en' ? 'Click any point to see its data. Esc to leave.' : 'Clic en cualquier punto para ver sus datos. Esc para salir.');
+  };
+  $(document).on('keydown', function (e) { if (e.key === 'Escape' && informa) infoStop(); });
 
   // measure distances ---------------------------------------------------------
   var measuring = false, measPts = [];
@@ -607,6 +847,7 @@
     if (!map || !ready) return;
     if (measuring) { measureStop(false); return; }
     if (drawing) drawStop();
+    if (informa) infoStop();
     measuring = true; measPts = [];
     map.doubleClickZoom.disable();
     map.getCanvas().style.cursor = 'crosshair';
@@ -701,6 +942,9 @@
     // a place was searched, pasted or typed: go there at once, from top view
     // (the tilt comes back when the plots arrive and the camera fits them)
     // the Sentinel-2 scene of this place, found by R (as for the NDVI sheet)
+    // corners of the field that R holds, to change them with "Editar"; false if it
+    // has holes or too many of them
+    Shiny.addCustomMessageHandler('saywa3dcampo', function (d) { savedPts = d.no ? false : (d.coords || null); });
     Shiny.addCustomMessageHandler('saywa3dscene', function (sc) {
       lastScene = (sc && sc.id !== undefined && sc.id !== null) ? sc : null;
       if (map) whenLoaded(map, lastScene);
@@ -721,7 +965,7 @@
         map.jumpTo({ center: c, zoom: d.zoom || 17, pitch: 0, bearing: 0 });
         map.once('idle', function () {
           var lt = lightMode();
-          map.easeTo({ pitch: lt ? 45 : 62, bearing: -25, duration: lt ? 0 : 1200 });
+          tiltTo(lt, 1200);
         });
       }
     });

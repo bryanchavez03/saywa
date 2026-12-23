@@ -1,0 +1,248 @@
+/* SAYWA: workbench of the Terreno tab: panels, map to the edges, state bar.
+   White with the blue of SAYWA, as the rest of the app. */
+#taller {
+  --t-0: #ffffff; --t-1: #ffffff; --t-2: #f1f4f7; --t-linea: #d8dee4;
+  --t-txt: #262626; --t-gris: #5b6670; --t-acento: #325d88;
+  display: grid; grid-template-columns: 318px minmax(0, 1fr) 262px;
+  height: calc(100dvh - var(--barra, 60px)); min-height: 520px; margin: 0 -12px;
+  background: var(--t-0); color: var(--t-txt); font-size: 14px;
+}
+#taller.sin-izq { grid-template-columns: 0 minmax(0, 1fr) 262px; }
+#taller.sin-der { grid-template-columns: 318px minmax(0, 1fr) 0; }
+#taller.sin-izq.sin-der { grid-template-columns: 0 minmax(0, 1fr) 0; }
+#taller.sin-izq #taller-izq, #taller.sin-der #taller-der { visibility: hidden; }
+
+#taller .saywa-panel { overflow: hidden auto; background: var(--t-1); scrollbar-width: thin; scrollbar-color: var(--t-linea) transparent; min-width: 0; }
+#taller .saywa-panel-izq { border-right: 1px solid var(--t-linea); }
+#taller .saywa-panel-der { border-left: 1px solid var(--t-linea); }
+#taller .saywa-panel .saywa-card { background: none; border: 0; border-bottom: 1px solid var(--t-linea); border-radius: 0; box-shadow: none; margin: 0; padding: 0 14px 14px; gap: 0; transform: none; }
+#taller .saywa-card-title { display: flex; align-items: center; gap: 8px; margin: 0 -14px 10px; padding: 9px 14px; background: var(--t-2); color: var(--t-txt); font-weight: 600; font-size: 14px; cursor: pointer; user-select: none; }
+#taller .saywa-card-title::after { content: ""; width: 7px; height: 7px; margin-left: auto; border: solid var(--t-gris); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform 140ms; }
+#taller .saywa-card.plegada { padding-bottom: 0; }
+#taller .saywa-card.plegada > :not(.saywa-card-title) { display: none !important; }
+#taller .saywa-card.plegada .saywa-card-title { margin-bottom: 0; }
+#taller .saywa-card.plegada .saywa-card-title::after { transform: rotate(-45deg); }
+#taller .saywa-card .fa, #taller .saywa-card .fas, #taller .saywa-card svg { color: inherit; font-size: 1em; margin: 0; }
+#taller .saywa-card span { color: inherit; font-size: inherit; }
+
+#taller label, #taller .control-label { color: var(--t-txt); font-size: 13px; margin-bottom: 4px; }
+#taller p, #taller small, #taller .text-muted { color: var(--t-gris) !important; font-size: 12.5px; line-height: 1.45; text-align: left; }
+#taller .saywa-ndvi-key small, #taller .saywa-map2d small { color: #5b6670 !important; }
+#taller .form-group { margin-bottom: 10px; width: 100%; }
+#taller .form-control, #taller .form-select, #taller .selectize-input {
+  background: var(--t-0) !important; color: var(--t-txt) !important; border: 1px solid var(--t-linea); border-radius: 4px; font-size: 14px; box-shadow: none; width: 100%;
+}
+#taller .form-control::placeholder { color: #808a93; }
+#taller .form-control:focus, #taller .form-select:focus { border-color: var(--t-acento); }
+#taller .selectize-dropdown { background: var(--t-0); color: var(--t-txt); border-color: var(--t-linea); }
+#taller .selectize-dropdown .active { background: #325d88; color: #fff; }
+#taller .btn { border-radius: 4px; }
+#taller .btn-primary { background: #325d88; border-color: #325d88; color: #fff; }
+#taller .btn-outline-primary, #taller .btn-default { background: var(--t-2); border-color: var(--t-linea); color: var(--t-txt); }
+#taller .btn-outline-primary:hover, #taller .btn-default:hover { background: #e3e9ef; color: var(--t-txt); }
+#taller :is(button, input, select, textarea, [role=button]):focus-visible { outline: 2px solid var(--t-acento); outline-offset: 1px; }
+#taller .irs-line { background: var(--t-0); border-color: var(--t-linea); }
+#taller .irs-min, #taller .irs-max, #taller .irs-grid-text { color: var(--t-gris); background: none; }
+#taller .saywa-suggest { color: #262626; }
+
+/* tools */
+#taller .saywa-taller-mapa { display: flex; flex-direction: column; min-width: 0; position: relative; background: var(--t-0); padding: 0; }
+#taller .saywa-view-bar { margin: 0; padding: 6px 8px; gap: 6px; align-items: center; background: var(--t-1); border-bottom: 1px solid var(--t-linea); }
+#taller .saywa-view-btns { flex-wrap: wrap; gap: 2px; }
+#taller .saywa-view-btns .btn { background: none; border: 0; border-radius: 4px !important; margin: 0; font-weight: 500; font-size: 13px; padding: 6px 7px; }
+#taller .saywa-view-btns .btn:hover { background: var(--t-2); }
+#taller .saywa-view-btns .btn.active { background: #325d88; color: #fff; }
+#taller .saywa-ver-panel, #taller .saywa-a-lamina { font-size: 13px; }
+#taller .saywa-ver-panel { background: none; border: 1px solid var(--t-linea); color: var(--t-txt); }
+#taller .saywa-ver-panel.activo { background: var(--t-2); }
+#taller .saywa-a-lamina { margin-left: auto; }
+#taller .input-group { flex-wrap: nowrap; }
+#taller .input-group .form-control { width: 1%; flex: 1 1 auto; }
+#taller .maplibregl-popup-content { color: #262626; font-size: 13px; line-height: 1.5; }
+.saywa-dato div:first-child { font-weight: 600; }
+#taller .saywa-map3d { flex: 1 1 auto; height: auto; min-height: 0; border-radius: 0; }
+#taller .saywa-map2d { flex: 1; overflow: auto; background: #fff; color: #262626; }
+#taller .saywa-draw-info { margin: 0; border-radius: 0; border: 0; border-top: 1px solid var(--t-linea); background: var(--t-2); color: var(--t-txt); }
+#taller .saywa-draw-info .btn-link { color: #325d88; padding: 0 0 0 8px; }
+#taller .saywa-estado { display: flex; flex-wrap: wrap; gap: 4px 22px; min-height: 28px; padding: 5px 12px; background: var(--t-1); border-top: 1px solid var(--t-linea); color: var(--t-gris); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: pre; }
+#taller .saywa-estado span:nth-child(2) { color: var(--t-txt); }
+#taller .saywa-hoja-btns { display: none; }
+
+/* corners that are dragged */
+#taller .solo-cel { display: none; }
+.saywa-punto { box-sizing: border-box; border-radius: 50%; cursor: grab; touch-action: none; z-index: 3; }
+.saywa-punto:active { cursor: grabbing; }
+/* the mark is small and what can be grabbed is larger */
+.saywa-punto::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.saywa-punto.esquina { width: 18px; height: 18px; background: #fff; border: 4px solid #325d88; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); z-index: 5; }
+.saywa-punto.elegido { background: #C0392B; border-color: #fff; }
+.saywa-punto.cierra { width: 24px; height: 24px; border-color: #2e8b57; }
+.saywa-punto.medio { width: 12px; height: 12px; background: rgba(255, 255, 255, .75); border: 2px solid #325d88; z-index: 4; }
+.saywa-punto.centro { width: 34px; height: 34px; background: #325d88; border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .45); cursor: move; }
+.saywa-punto.centro::before { content: "\2725"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 20px; line-height: 1; }
+.saywa-editor { position: absolute; z-index: 6; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px 18px; padding: 10px 12px 10px 16px; border-radius: 10px; background: #fff; color: #262626; box-shadow: 0 4px 18px rgba(30, 35, 40, .32); cursor: default; }
+.saywa-editor .txt { display: grid; font-size: 13px; line-height: 1.35; color: #5b6670; min-width: 210px; }
+.saywa-editor .txt strong { color: #262626; font-size: 15px; font-variant-numeric: tabular-nums; }
+.saywa-editor.mal .txt span { color: #b2182b; font-weight: 600; }
+.saywa-editor .bot { display: flex; gap: 6px; white-space: nowrap; }
+
+/* NDVI by date */
+.saywa-fechas { display: none; }
+#taller .saywa-fechas.ver { display: block; position: relative; padding: 8px 12px 9px; background: var(--t-0); border-top: 1px solid var(--t-linea); }
+.saywa-fechas-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding-right: 34px; font-size: 13px; color: var(--t-gris); }
+.saywa-fechas-cab strong { font-size: 17px; color: var(--t-txt); font-variant-numeric: tabular-nums; }
+.saywa-fechas-modo { margin-left: auto; display: flex; border: 1px solid var(--t-linea); border-radius: 6px; overflow: hidden; }
+.saywa-fechas-modo button { border: 0; background: none; color: var(--t-txt); font-size: 13px; padding: 5px 12px; }
+.saywa-fechas-modo button.activo { background: var(--t-acento); color: #fff; }
+.saywa-fechas-modo button:disabled { color: #a3abb2; }
+.saywa-fechas-x { position: absolute; right: 6px; top: 4px; width: 34px; height: 34px; border: 0; background: none; color: var(--t-gris); font-size: 22px; line-height: 1; }
+.saywa-fechas-msj { padding: 6px 40px 6px 0; }
+.saywa-fechas-msj.espera::before { content: ""; display: inline-block; width: 14px; height: 14px; margin: 0 9px -2px 0; border: 2px solid var(--t-linea); border-top-color: var(--t-acento); border-radius: 50%; animation: saywa-gira .9s linear infinite; }
+@keyframes saywa-gira { to { transform: rotate(360deg); } }
+.saywa-fechas-tira { display: flex; gap: 8px; margin: 8px 0 6px; overflow-x: auto; position: relative; scrollbar-width: thin; }
+.saywa-fecha { flex: 0 0 104px; display: grid; justify-items: center; gap: 1px; padding: 6px 4px 5px; border: 1px solid var(--t-linea); border-radius: 8px; background: var(--t-0); color: var(--t-txt); }
+.saywa-fecha.activo { border-color: var(--t-acento); box-shadow: inset 0 0 0 1px var(--t-acento); background: var(--t-2); }
+.saywa-fecha img { height: 42px; max-width: 88px; object-fit: contain; }
+.saywa-fecha .dia { font-size: 12px; color: var(--t-gris); }
+.saywa-fecha .valor { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.saywa-fecha i { font-style: normal; font-weight: 500; } .saywa-fecha i.baja { color: #b2182b; } .saywa-fecha i.sube { color: #2166ac; }
+.saywa-fechas-clave { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t-gris); }
+.saywa-fechas-clave i { width: 150px; height: 8px; border-radius: 3px; background: linear-gradient(90deg, #8c5a3c, #b8860b, #e6c800, #f2e600, #a8d000, #4ca600, #1e6e00); }
+.saywa-fechas-clave.dif i { background: linear-gradient(90deg, #b2182b, #f4a582, #f7f7f7, #92c5de, #2166ac); }
+#saywa-abajo { display: none; }
+.saywa-taller-nota { padding: 12px 14px; }
+
+/* layers and symbology */
+.saywa-capas { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px 8px; }
+.saywa-capa { display: flex; align-items: flex-start; gap: 8px; padding: 6px; border-radius: 4px; }
+.saywa-capa input { margin: 3px 0 0; accent-color: #325d88; width: 16px; height: 16px; flex: none; }
+.saywa-capa-nombre { flex: 1; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; }
+.saywa-capa-nombre small { display: block; }
+.saywa-capa.elegida { background: var(--t-2); box-shadow: inset 3px 0 0 var(--t-acento); }
+.saywa-capa.falta { color: #77828c; }
+.saywa-simb-capa { font-weight: 600; margin-bottom: 8px; }
+.saywa-simbologia .saywa-mando { display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; align-items: center; gap: 8px; min-height: 30px; }
+.saywa-mando input { width: 100%; accent-color: #325d88; }
+.saywa-mando output { text-align: right; font-size: 12.5px; color: var(--t-gris); font-variant-numeric: tabular-nums; padding: 0; }
+.saywa-simbologia .btn { margin-top: 6px; }
+.saywa-gps { margin-top: 10px; }
+#taller .saywa-gps .btn { width: 100%; }
+.saywa-gps-info { margin-top: 6px; font-size: 13px; color: #22415f; }
+.saywa-gps-info:empty { display: none; }
+.saywa-gps-info.mal { color: #a34a00; }
+#taller .saywa-wayback { flex-wrap: wrap; }
+#taller .saywa-wayback select { max-width: 170px; flex: 1; }
+
+@media (min-width: 992px) and (max-width: 1250px) { #taller { grid-template-columns: 280px minmax(0, 1fr) 230px; }
+  #taller.sin-izq { grid-template-columns: 0 minmax(0, 1fr) 230px; } #taller.sin-der { grid-template-columns: 280px minmax(0, 1fr) 0; } }
+
+/* phone: the map is the screen and the panels come from below */
+@media (max-width: 991px) {
+  #taller, #taller.sin-izq, #taller.sin-der, #taller.sin-izq.sin-der { display: block; position: relative; height: calc(100dvh - var(--barra, 56px) - 58px - env(safe-area-inset-bottom)); min-height: 400px; overflow: hidden; overflow: clip; }
+  #taller .saywa-taller-mapa { height: 100%; }
+  #taller .saywa-panel, #taller.sin-izq #taller-izq, #taller.sin-der #taller-der {
+    visibility: visible; position: absolute; z-index: 6; left: 0; right: 0; bottom: 50px; max-height: 70%; border: 0; border-top: 1px solid var(--t-linea);
+    border-radius: 14px 14px 0 0; box-shadow: 0 -8px 26px rgba(30, 35, 40, .18); transform: translateY(calc(100% + 60px)); transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
+  #taller .saywa-panel.abierta, #taller.sin-izq #taller-izq.abierta, #taller.sin-der #taller-der.abierta { transform: none; }
+  #taller .saywa-panel:not(.abierta) { visibility: hidden !important; }
+  #shiny-notification-panel { bottom: 132px; }
+  /* the tools float over the map, one column of icons */
+  #taller .saywa-view-bar { display: block; position: absolute; z-index: 5; top: 10px; right: 10px; padding: 0; background: none; border: 0; }
+  #taller .saywa-view-bar > .btn { display: none; }
+  #taller .saywa-view-btns { display: flex; flex-direction: column; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(30, 35, 40, .28); }
+  #taller .saywa-view-btns .btn { width: 46px; height: 46px; padding: 0; font-size: 16px; border-radius: 0 !important; }
+  #taller .saywa-view-btns .btn + .btn { border-top: 1px solid var(--t-linea); }
+  #taller .saywa-view-btns .btn :is(.lang-es, .lang-en) { display: none !important; }
+  #taller .maplibregl-ctrl-top-right { display: none; }
+  #taller .saywa-ndvi-key { top: 10px; left: 10px; }
+  /* what is in the map, as chips over it */
+  #taller .saywa-hoja-btns { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-top: 1px solid var(--t-linea); }
+  #taller .saywa-hoja-btns .btn { border: 0; border-radius: 0; color: var(--t-txt); font-weight: 600; min-height: 50px; }
+  #taller .saywa-hoja-btns .btn.activo { background: var(--t-2); box-shadow: inset 0 3px 0 var(--t-acento); }
+  #taller .saywa-fecha { flex-basis: 92px; } .saywa-fechas-modo button { min-height: 36px; } .saywa-fechas-x { width: 44px; height: 44px; right: 0; top: 0; } .saywa-fechas-cab { padding-right: 38px; }
+  #taller .solo-cel { display: inline-flex; } #taller .solo-pc { display: none; }
+  .saywa-editor { left: 8px; right: 8px; bottom: 8px; transform: none; display: grid; gap: 8px; padding: 10px; }
+  .saywa-editor .bot { display: flex; } .saywa-editor .bot .btn { flex: 1 1 auto; min-height: 44px; padding: 0 8px; } .saywa-editor .txt { min-width: 0; }
+  .saywa-punto.esquina { width: 24px; height: 24px; } .saywa-punto.cierra { width: 28px; height: 28px; } .saywa-punto.medio { width: 16px; height: 16px; } .saywa-punto.centro { width: 40px; height: 40px; }
+  .saywa-punto::after { inset: -10px; }
+  /* bar of the app */
+  #saywa-abajo { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; z-index: 1025; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #d8dee4; padding-bottom: env(safe-area-inset-bottom); }
+  #saywa-abajo button { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 58px; border: 0; background: none; color: #5b6670; font-size: 12px; }
+  #saywa-abajo button :is(i, svg) { font-size: 19px; }
+  #saywa-abajo button.activo { color: #325d88; font-weight: 600; box-shadow: inset 0 3px 0 #325d88; }
+  body { padding-bottom: 62px; }
+  .navbar .navbar-collapse { max-height: calc(100dvh - 118px); overflow-y: auto; }
+  #taller .saywa-estado { gap: 2px 14px; font-size: 12px; }
+  #taller .saywa-estado span:nth-child(1) { display: none; }
+  /* 16 px: a smaller letter makes the phone zoom into the box */
+  #taller .form-control, #taller .form-select { font-size: 16px; min-height: 44px; }
+  #taller .saywa-panel .btn, #dibujo_info .btn { min-height: 44px; }
+  .saywa-capa { padding: 11px 8px; } .saywa-capa input { width: 20px; height: 20px; margin: 0; }
+  .saywa-ndvi-key { width: 150px; }
+}
+@media (prefers-reduced-motion: reduce) { #taller .saywa-panel { transition: none; } }
+
+/* the first half of the name was black on dark */
+.navbar .navbar-brand a { color: #fff !important; }
+.navbar .navbar-brand a .saywa-red { color: #ff7a6b; }
+
+/* on white: the value of the slider reads on its blue, and boxes show their edge */
+#taller .saywa-card span.irs-single { color: #fff; }
+#taller .radio input, #taller .checkbox input, #taller .form-check-input { border-color: #7b8790; }
+
+/* phone: forms of the other tabs. 44 px is the smallest comfortable touch and
+   letters under 16 px make the phone zoom in */
+#saywa-hacer { display: none; }
+@media (max-width: 991px) {
+  .tab-content .form-control, .tab-content .form-select, .tab-content .selectize-input { font-size: 16px; min-height: 44px; }
+  .tab-content .selectize-input { display: flex; align-items: center; flex-wrap: wrap; }
+  .tab-content .form-group, .tab-content .shiny-input-container:not(.shiny-input-container-inline) { width: 100% !important; max-width: 100%; }
+  .tab-content .btn:not(.btn-link) { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+  .tab-content .radio, .tab-content .checkbox { min-height: 32px; }
+  .saywa-pliega > .saywa-card-title { position: relative; min-height: 44px; margin: -6px 0 0; padding-right: 26px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .saywa-pliega > .saywa-card-title::after { content: ""; position: absolute; right: 6px; top: 15px; width: 9px; height: 9px; border: solid #5b6670; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .saywa-pliega.cerrada > :not(.saywa-card-title) { display: none !important; }
+  .saywa-pliega.cerrada > .saywa-card-title { margin-bottom: -6px; }
+  .saywa-pliega.cerrada > .saywa-card-title::after { transform: rotate(-45deg); }
+  #saywa-hacer.ver { display: block; position: fixed; z-index: 1020; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); min-height: 50px; font-size: 16px; box-shadow: 0 4px 16px rgba(30, 35, 40, .28); }
+  body.con-hacer { padding-bottom: 134px; }
+  body.con-hacer #shiny-notification-panel { bottom: 126px; }
+}
+
+/* what is SAYWA: its hexagon in the bar and the red of its name marks where you are */
+.navbar .navbar-brand strong::before { content: ""; display: inline-block; width: 27px; height: 31px; margin: -7px 8px -8px 0; background: #fff url("saywa_hex.png") center / 92% no-repeat; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+@media (min-width: 992px) and (max-width: 1300px) { .navbar .navbar-brand strong::before { display: none; } }
+#taller .btn:active, #saywa-abajo button:active, .saywa-fecha:active { opacity: .72; }
+#saywa-abajo button:focus-visible, .saywa-punto:focus-visible, .saywa-fechas button:focus-visible, #saywa-hacer:focus-visible { outline: 3px solid #C0392B; outline-offset: 1px; }
+@media (max-width: 991px) { #saywa-abajo button.activo { box-shadow: inset 0 3px 0 #C0392B; } }
+@media (prefers-reduced-motion: reduce) { .saywa-fechas-msj.espera::before { animation-duration: 3s; } }
+
+/* computer (web, Mac and the Windows program): the same floating tools as in the
+   phone, with their name, and the map up to the edge */
+@media (min-width: 992px) {
+  #taller .saywa-taller-mapa { container: mapa / size; }
+  #taller .saywa-view-bar { position: absolute; z-index: 5; top: 10px; left: 10px; right: 58px; padding: 0; gap: 8px; align-items: flex-start; flex-wrap: nowrap; background: none; border: 0; pointer-events: none; }
+  #taller .saywa-view-bar > * { pointer-events: auto; }
+  #taller .saywa-view-bar > .btn { min-height: 38px; background: #fff; border: 0; border-radius: 8px; box-shadow: 0 2px 8px rgba(30, 35, 40, .26); font-weight: 600; }
+  #taller .saywa-view-bar > .btn:hover { background: #e9eef3; }
+  #taller .saywa-view-bar > .btn.activo { color: var(--t-acento); box-shadow: inset 0 -3px 0 var(--t-acento), 0 2px 8px rgba(30, 35, 40, .26); }
+  #taller .saywa-view-bar > .btn.btn-primary { background: var(--t-acento); color: #fff; }
+  #taller .saywa-view-bar > .btn.btn-primary:hover { background: #22415f; }
+  #taller .saywa-view-btns { order: -1; display: flex; flex-direction: column; gap: 0; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(30, 35, 40, .28); }
+  #taller .saywa-view-btns .btn { display: grid; justify-items: center; align-content: center; gap: 4px; width: 70px; height: 52px; padding: 0; border-radius: 0 !important; font-size: 12px; }
+  #taller .saywa-view-btns .btn :is(i, svg) { font-size: 16px; }
+  #taller .saywa-view-btns .btn + .btn { border-top: 1px solid var(--t-linea); }
+  #taller .saywa-view-btns .btn.solo-cel { display: none; }
+  #taller .saywa-ndvi-key { left: 92px; top: 58px; }
+  #taller .saywa3d-note { top: 58px; }
+  /* little height (dates open, low window): only the pictures, their name on hover */
+  #taller .saywa-taller-mapa:has(.saywa-fechas.ver) .saywa-view-btns .btn { width: 44px; height: 40px; }
+  #taller .saywa-taller-mapa:has(.saywa-fechas.ver) .saywa-view-btns .btn :is(.lang-es, .lang-en) { display: none !important; }
+  @container mapa (max-height: 560px) { #taller .saywa-view-btns .btn { width: 44px; height: 40px; } #taller .saywa-view-btns .btn :is(.lang-es, .lang-en) { display: none !important; } }
+  @container mapa (max-height: 460px) { #taller .saywa-view-btns .btn { height: 34px; } }
+}
+@media (max-width: 991px) {
+  /* with the dates open their panel already says it, and the map needs the room */
+  #taller .saywa-fechas.ver ~ #dibujo_info { display: none; }
+  #taller .saywa-fechas-cab span { flex: 1; }
+}

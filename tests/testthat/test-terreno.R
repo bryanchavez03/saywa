@@ -105,3 +105,8 @@ test_that("one file per band, called with letters, as the DJI camera leaves them
   g <- file.path(d, paste0(0:3, ".tif")); file.copy(f, g)
   expect_equal(saywa_dron_bandas(g, nombres = basename(f))$capas$banda, c("verde", "rojo", "borde_rojo", "nir"))
 })
+
+test_that("swapped latitude and longitude are not accepted", {
+  expect_error(saywa_terreno("-77.8720, -6.2310\n-77.8700, -6.2310\n-77.8700, -6.2325"), "al rev")
+  expect_s3_class(saywa_terreno("-6.2310, -77.8720\n-6.2310, -77.8700\n-6.2325, -77.8700"), "sfc")
+})

@@ -1,3 +1,18 @@
+# saywa 0.5.0 (en desarrollo)
+
+* Terreno es ahora una mesa de trabajo: el mapa ocupa toda la pantalla, el terreno va a la izquierda, las capas a la derecha y los dos paneles se pliegan.
+* Panel de capas: cada una se prende, se apaga y cambia de transparencia; la imagen de fondo también de brillo, contraste y saturación.
+* Barra de estado con latitud y longitud, UTM (con su zona) y escala del punto donde está el cursor.
+* Información: clic en cualquier punto para ver parcela, coordenadas, UTM y altura aproximada.
+* Celular: el mapa es la pantalla y los paneles suben desde abajo. "Usar mi ubicación" y "Marcar esquina con GPS" promedian varias lecturas y dicen el error; un celular suele fallar por varios metros: sirve para un croquis, no para un lindero.
+* NDVI por fechas: las últimas fechas con *tu terreno* despejado, recortadas a su borde, con el promedio de cada una y el mapa de cambio respecto a la anterior. Usa la misma imagen corregida (Sentinel-2 L2A) que la lámina.
+* Dibujar y editar el terreno: las esquinas se arrastran con el mouse, el dedo o las flechas del teclado; se agregan, se borran, se mueve todo el terreno y se deshace. El área cambia al momento y no se guarda si los lados se cruzan. Sirve también para el terreno pegado o cargado de un archivo.
+* Computadora, programa de Windows y celular comparten el diseño: herramientas flotantes sobre el mapa. En el celular, además, barra de navegación abajo. El programa de Windows abre a pantalla completa y su ventana se puede angostar hasta la forma de celular.
+* Celular, demás pestañas: tarjetas plegadas, botones y casillas del tamaño del dedo, y el botón principal ("Generar lámina", "Calcular riego"...) siempre a la vista.
+* Con una sola parcela el mapa 3D se detenía a medio dibujar y no seguía al terreno: corregido.
+* Modo liviano: el mapa podía quedar en blanco al inclinarse, con la cámara debajo del relieve: corregido.
+* Latitud y longitud al revés: avisa, en vez de dibujar el terreno en la Antártida.
+
 # saywa 0.4.4 (en desarrollo)
 
 * Programa de Windows (en prueba): `SAYWA-instalar.exe` trae R y todos los paquetes adentro, se abre en su propia ventana y no toca el R que la persona ya tenga. Se arma y se prueba solo en GitHub con cada versión y queda en la página de descargas (Releases).

@@ -1,0 +1,26 @@
+test_that("the NDVI by date is that of the field, oldest first, with its change", {
+  skip_if_not_installed("terra"); skip_if_not_installed("curl"); skip_if_not_installed("jsonlite"); skip_if_not_installed("png")
+  dir <- tempfile("fe_"); dir.create(dir)
+  g <- terra::rast(xmin = 390000, xmax = 396000, ymin = 8963000, ymax = 8969000, resolution = 10, crs = "EPSG:32718")
+  tif <- function(v, n) { f <- file.path(dir, paste0(n, ".tif")); terra::writeRaster(terra::init(g, v), f, datatype = "INT2U"); list(href = f) }
+  item <- function(dias, nir, clase = 4) list(id = paste0("d", dias),
+    properties = list(datetime = paste0(Sys.Date() - dias, "T15:00:00Z"), "eo:cloud_cover" = 5, "earthsearch:boa_offset_applied" = TRUE),
+    assets = list(scl = tif(clase, paste0("s", dias)), blue = tif(300, paste0("b", dias)), red = tif(400, paste0("r", dias)), nir = tif(nir, paste0("n", dias))))
+  todo <- list(item(3, 3600), item(8, 3600, 9), item(13, 1200))
+  local_mocked_bindings(saywa_stac_buscar = function(q) {
+    d <- substr(strsplit(q$datetime, "/")[[1]], 1, 10)
+    Filter(function(i) { x <- substr(i$properties$datetime, 1, 10); x >= d[1] && x <= d[2] }, todo)
+  })
+  p <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(393000, 8966000), c(393200, 8966000),
+    c(393200, 8966150), c(393000, 8966150), c(393000, 8966000)))), crs = 32718))
+  x <- saywa_ndvi_fechas(p)
+  # the cloudy one is left out
+  expect_equal(vapply(x, `[[`, "", "fecha"), as.character(Sys.Date() - c(13, 3)))
+  expect_equal(vapply(x, `[[`, 1, "media"), c(0.5, 0.8)); expect_equal(x[[2]]$cambio, 0.3); expect_null(x[[1]]$dif)
+  e <- do.call(rbind, x[[1]]$ndvi$esquinas); b <- sf::st_bbox(sf::st_transform(p, 4326))
+  # the picture covers the field and little more (40 m around)
+  expect_true(min(e[, 1]) <= b[["xmin"]] && max(e[, 2]) >= b[["ymax"]] && max(e[, 1]) - b[["xmax"]] < 0.0006)
+  px <- png::readPNG(jsonlite::base64_dec(sub("^data:image/png;base64,", "", x[[2]]$ndvi$url)))
+  expect_equal(mean(px[, , 4]), 200 * 150 / (prod(dim(px)[1:2]) * (200 * 150 / sum(px[, , 4]))), tolerance = 0.01)
+  expect_error(saywa_ndvi_fechas(sf::st_buffer(sf::st_centroid(sf::st_geometry(p)), 5)), "p.xeles")
+})

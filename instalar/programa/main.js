@@ -69,8 +69,10 @@ else {
         { label: 'Avisar de un error', click: () => shell.openExternal('https://github.com/bryanchavez03/saywa/issues') },
         { label: 'Ver registro', click: () => shell.openPath(archivo) }] }
     ]));
-    ventana = new BrowserWindow({ width: 1360, height: 860, minWidth: 900, minHeight: 600, title: 'SAYWA', backgroundColor: '#f7f7f5',
+    ventana = new BrowserWindow({ width: 1360, height: 860, minWidth: 400, minHeight: 600, show: false, title: 'SAYWA', backgroundColor: '#f7f7f5',
       icon: path.join(__dirname, 'saywa.png'), webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+    // the map is the screen: it opens as large as the screen is. Narrow, it is the app of the phone
+    ventana.maximize(); ventana.show();
     ventana.loadFile('espera.html');
     const p = await puertoLibre(), casa = 'http://127.0.0.1:' + p + '/';
     // links to other sites go to the browser of the computer

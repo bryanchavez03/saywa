@@ -729,6 +729,17 @@ function(input, output, session) {
     updateNumericInput(session, "lon", value = unname(round(cen[1, 1], 6)))
   })
 
+  # its corners go to the map, where "Editar" lets them be dragged
+  observeEvent(dibujo(), {
+    g <- dibujo()
+    session$sendCustomMessage("saywa3dcampo", if(is.null(g)) list(coords = NULL) else {
+      p <- sf::st_cast(sf::st_geometry(g), "POLYGON")
+      m <- if(length(p) == 1 && length(p[[1]]) == 1) p[[1]][[1]] else NULL
+      if(is.null(m) || nrow(m) > 301) list(no = TRUE) else
+        list(coords = lapply(seq_len(nrow(m) - 1), function(i) as.numeric(m[i, 1:2])))
+    })
+  }, ignoreNULL = FALSE)
+
   # the field from pasted corners or a file: the same as a drawing
   usar_terreno <- function(g, origen) {
     dibujo(sf::st_sfc(sf::st_geometry(g)[[1]], crs = 4326))
@@ -1106,6 +1117,44 @@ function(input, output, session) {
     if(is.null(sc)) sc <- tryCatch(saywa:::saywa_s2_escena(p$lon, p$lat), error = function(e) NULL)
     session$sendCustomMessage("saywa3dscene", if(is.null(sc)) list(id = NULL) else sc)
   })
+
+  # NDVI de las ultimas fechas despejadas, recortado al terreno (tira de fechas) ----
+  fechas_task <- ExtendedTask$new(function(terreno, dev) {
+    hace <- function(terreno, dev) {
+      if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
+        suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
+      tryCatch(utils::getFromNamespace("saywa_ndvi_fechas", "saywa")(terreno), error = function(e) list(error = conditionMessage(e)))
+    }
+    if(use_mirai) mirai::mirai(hace(terreno, dev), hace = hace, terreno = terreno, dev = dev, .timeout = 180000) else
+      promises::promise_resolve(hace(terreno, NULL))
+  })
+  fechas_clave <- function(g) paste(round(sf::st_coordinates(g)[, 1:2], 6), collapse = " ")
+  fechas_de <- reactiveVal(""); fechas_geo <- reactive({
+    # the drawn field; without it, the outline of the plots
+    g <- dibujo()
+    if(is.null(g)) { x <- tryCatch(georef(), error = function(e) NULL); if(!is.null(x)) g <- sf::st_convex_hull(sf::st_union(sf::st_geometry(x))) }
+    if(is.null(g)) NULL else sf::st_transform(g, 4326)
+  })
+  observeEvent(input$fechas_go, {
+    g <- fechas_geo()
+    if(is.null(g)) { session$sendCustomMessage("saywafechas", list(error = "Dibuja o carga tu terreno primero.")); return() }
+    if(identical(fechas_task$status(), "running")) return()
+    fechas_de(fechas_clave(g))
+    session$sendCustomMessage("saywafechas", list(espera = TRUE))
+    fechas_task$invoke(g, saywa_dev_path)
+  })
+  observe({
+    if(!fechas_task$status() %in% c("success", "error")) return()
+    x <- tryCatch(fechas_task$result(), error = function(e) list(error = "La b\u00fasqueda tard\u00f3 demasiado. Prueba otra vez."))
+    g <- isolate(fechas_geo())
+    # another field while it was working: that answer is not of this one
+    if(is.null(g) || !identical(isolate(fechas_de()), fechas_clave(g))) { session$sendCustomMessage("saywafechas", list(borra = TRUE)); return() }
+    session$sendCustomMessage("saywafechas", if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x))
+  })
+  observeEvent(fechas_geo(), {
+    if(nzchar(fechas_de()) && !identical(fechas_de(), if(is.null(fechas_geo())) "" else fechas_clave(fechas_geo())))
+      session$sendCustomMessage("saywafechas", list(borra = TRUE))
+  }, ignoreNULL = FALSE, ignoreInit = TRUE)
 
   # sitio: altitud (elevatr) y clima (NASA POWER) ---------------------------------
 

@@ -243,6 +243,11 @@ saywa_terreno <- function(x, zona = NULL, poligonos = c("mayor", "todos")) {
   if(any(abs(pts[, 2]) > 90) || any(abs(pts[, 1]) > 180)) {
     stop("Hay coordenadas fuera de rango: revisa que cada l\u00ednea sea 'latitud, longitud'.", call. = FALSE)
   }
+  # nobody farms south of 60: it is a longitude written in place of the latitude
+  # (all of Peru and most of America fall here when they are swapped)
+  if(all(pts[, 2] < -60)) {
+    stop("Parece que la latitud y la longitud est\u00e1n al rev\u00e9s: esas esquinas caen en la Ant\u00e1rtida. Escribe primero la latitud, por ejemplo -6.2310, -77.8720.", call. = FALSE)
+  }
   # in metres, near enough: less than half a metre wide is a line, not a field
   km <- cbind((pts[, 1] - pts[1, 1]) * cos(mean(pts[, 2]) * pi / 180), pts[, 2] - pts[1, 2]) * 111320
   if(min(stats::prcomp(km)$sdev) < 0.15)
