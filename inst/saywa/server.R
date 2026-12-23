@@ -85,7 +85,7 @@ saywa_build_sheet <- function(args) {
   preview <- tempfile(fileext = ".png")
   withCallingHandlers(
     ggplot2::ggsave(preview, plot, width = 42, height = 29.7, units = "cm",
-                    dpi = 72, bg = "white",
+                    dpi = 130, bg = "white",
                     device = if(requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"),
     warning = function(w) if(font_warning(w)) invokeRestart("muffleWarning"))
   avance(1, "Listo")
@@ -1538,7 +1538,7 @@ function(input, output, session) {
       file.copy(s$preview, f)          # rendered in the background process
     } else {
       ggplot2::ggsave(f, s$plot, width = 42, height = 29.7, units = "cm",
-                      dpi = 72, bg = "white")
+                      dpi = 130, bg = "white")
     }
     list(src = f, contentType = "image/png", alt = "lamina",
          style = "width:100%;max-width:1000px;height:auto;display:block;margin:0 auto;")
