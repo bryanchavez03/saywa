@@ -1,3 +1,7 @@
+# saywa 0.4.4 (en desarrollo)
+
+* Programa de Windows (en prueba): `SAYWA-instalar.exe` trae R y todos los paquetes adentro, se abre en su propia ventana y no toca el R que la persona ya tenga. Se arma y se prueba solo en GitHub con cada versión y queda en la página de descargas (Releases).
+
 # saywa 0.4.3 (en desarrollo)
 
 * `saywa_acceso()` crea un icono en el escritorio (Mac, Windows y Linux) que abre SAYWA con doble clic, busca si hay una versión nueva y pregunta antes de instalarla. SAYWA se cierra solo al cerrar la pestaña del navegador.

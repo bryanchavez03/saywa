@@ -4,7 +4,11 @@
 local({
   mac <- Sys.info()[["sysname"]] == "Darwin"; win <- .Platform$OS.type == "windows"
   prueba <- Sys.getenv("SAYWA_PRUEBA")     # a port: automatic test, without windows
+  puerto <- Sys.getenv("SAYWA_PUERTO")     # opened by the program, that has its own window
+  if(nzchar(Sys.getenv("SAYWA_FOTO"))) prueba <- puerto
   options(repos = c(CRAN = "https://cloud.r-project.org"), timeout = 900)
+
+  message("SAYWA ", tryCatch(as.character(utils::packageVersion("saywa")), error = function(e) "?"), " - ", R.version.string)
 
   # a message, or a question (TRUE if the answer is yes), in a window of the system
   ventana <- function(txt, pregunta = FALSE) {
@@ -55,11 +59,15 @@ local({
     }
   }, error = function(e) message("Sin buscar version nueva: ", conditionMessage(e)))
 
-  options(saywa.escritorio = TRUE)
+  options(saywa.escritorio = !nzchar(puerto))
   # the automatic test closes it by itself
-  if(nzchar(prueba)) later::later(function() shiny::stopApp(), 25)
+  if(nzchar(prueba) && !nzchar(puerto)) later::later(function() shiny::stopApp(), 25)
   tryCatch(
     if(nzchar(prueba)) saywa::saywa(port = as.integer(prueba), launch.browser = FALSE) else
+      if(nzchar(puerto)) saywa::saywa(port = as.integer(puerto), launch.browser = FALSE) else
       saywa::saywa(port = httpuv::randomPort(), launch.browser = TRUE),
-    error = function(e) ventana(paste0("SAYWA no se pudo abrir: ", conditionMessage(e))))
+    error = function(e) {
+      ventana(paste0("SAYWA no se pudo abrir: ", conditionMessage(e)))
+      quit(save = "no", status = 1)
+    })
 })

@@ -93,7 +93,8 @@ saywa_s2_lista <- function(pol, n = 80) {
 #' @export
 #' @examples
 #' \dontrun{
-#' p <- saywa_parcela(data.frame(lon = c(-77.8716, -77.8709, -77.8710), lat = c(-6.2315, -6.2315, -6.2321)))
+#' p <- saywa_parcela(data.frame(lon = c(-77.8716, -77.8709, -77.8710),
+#'                               lat = c(-6.2315, -6.2315, -6.2321)))
 #' saywa_s2_fechas(p$poligono)
 #' }
 saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE, max_revisar = 40, segundos = 75,

@@ -1,0 +1,133 @@
+# Arma el programa de Windows (SAYWA-instalar.exe): R, los paquetes y SAYWA dentro,
+# con ventana propia. Lo abre una vez, le toma una foto y, si funciona, lo deja en
+# la pagina de descargas (Releases). Corre al cambiar la version o el programa.
+name: Programa Windows
+
+on:
+  push:
+    branches: [v030]
+    paths: ['instalar/programa/**', '.github/workflows/programa-windows.yaml', 'DESCRIPTION']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: programa-windows
+  cancel-in-progress: true
+
+jobs:
+  armar:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Copiar R (sin lo que no se usa)
+        shell: Rscript {0}
+        run: |
+          d <- "instalar/programa/R"; dir.create(d)
+          h <- normalizePath(R.home(), "/")
+          for(k in c("bin", "etc", "include", "library", "modules", "share", "Tcl", "COPYING")) if(file.exists(file.path(h, k))) file.copy(file.path(h, k), d, recursive = TRUE)
+          # only the packages of R itself
+          b <- rownames(installed.packages(file.path(d, "library"), priority = c("base", "recommended")))
+          x <- setdiff(list.dirs(file.path(d, "library"), recursive = FALSE, full.names = FALSE), b)
+          unlink(file.path(d, "library", x), recursive = TRUE)
+          cat("Paquetes de R:", length(b), "\n")
+
+      - name: Instalar SAYWA y sus paquetes adentro
+        shell: Rscript {0}
+        run: |
+          lib <- normalizePath("instalar/programa/R/library", "/")
+          options(timeout = 900)
+          falta <- function(x) x[!vapply(x, function(p) dir.exists(file.path(lib, p)), logical(1))]
+          need <- c("shiny", "bslib", "shinydashboard", "leaflet", "DT", "readxl", "colourpicker", "writexl", "jsonlite", "curl", "httpuv", "later",
+                    "sf", "ggplot2", "cowplot", "rlang", "terra", "geoperu", "maptiles", "ggrepel", "lwgeom", "ragg", "systemfonts", "agricolae", "inti")
+          mas <- c("mirai", "promises", "elevatr", "osmdata", "nasapower", "showtext", "sysfonts", "png", "jpeg", "rgl", "qrcode",
+                   "xml2", "svglite", "googlesheets4", "htmltools", "lidR", "remotes")
+          .libPaths(lib)
+          install.packages(falta(c(need, mas)), lib = lib)
+          if(length(f <- falta(need))) stop("Faltan: ", paste(f, collapse = ", "))
+          if(length(f <- falta(mas))) message("::warning::Sin estos extras: ", paste(f, collapse = ", "))
+          install.packages(".", lib = lib, repos = NULL, type = "source")
+          stopifnot(dir.exists(file.path(lib, "saywa")))
+          # lighter: help pages and examples are not used by the program
+          for(k in c("help", "html", "doc", "tests", "demo", "examples")) unlink(file.path(list.dirs(lib, recursive = FALSE), k), recursive = TRUE)
+
+      - name: Preparar el programa
+        shell: bash
+        working-directory: instalar/programa
+        run: |
+          V=$(sed -n 's/^Version: *//p' ../../DESCRIPTION | tr -d '\r')
+          node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$V';f.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          cp ../../inst/escritorio/saywa.ico ../../inst/escritorio/saywa.png .
+          cp ../../LICENSE.md LICENCIA.txt
+          npm install --no-audit --no-fund -D electron@45.8.2 electron-builder@26.18.0
+          du -sh R
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - name: Armar el instalador
+        working-directory: instalar/programa
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ''
+        run: npx electron-builder --win nsis --x64 --publish never && ls -la dist
+
+      # as a person would: install it (in silence) and open it
+      - name: Instalar y abrir
+        shell: pwsh
+        run: |
+          $i = (Resolve-Path instalar/programa/dist/SAYWA-instalar.exe).Path
+          Start-Process -FilePath $i -ArgumentList '/S' -Wait
+          $e = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter SAYWA.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $e) { throw 'No se encontro SAYWA.exe despues de instalar' }
+          Write-Host $e.FullName
+          # without the R of this computer
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:R_HOME = ''
+          $env:SAYWA_FOTO = "$PWD\foto-windows.png"
+          $p = Start-Process -FilePath $e.FullName -PassThru -RedirectStandardOutput salida.txt -RedirectStandardError errores.txt
+          if (-not $p.WaitForExit(360000)) { $p.Kill(); Get-Content salida.txt, errores.txt; throw 'SAYWA no termino de abrir' }
+          Get-Content salida.txt, errores.txt
+          Get-Content "$env:APPDATA\SAYWA\saywa.log" -ErrorAction SilentlyContinue | Select-Object -Last 30
+          if (-not (Test-Path $env:SAYWA_FOTO)) { throw 'SAYWA no abrio' }
+          if (-not (Select-String -Path salida.txt -Pattern 'conectado: true' -Quiet)) { throw 'La ventana abrio, pero sin conexion con R' }
+
+      - name: Guardar la foto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foto-windows
+          path: foto-windows.png
+          if-no-files-found: ignore
+
+      - name: Poner en la pagina de descargas
+        shell: bash
+        run: |
+          T="programa-v$V"
+          cat > notas.md <<FIN
+          Programa de prueba para Windows 10 y 11 (64 bits). No necesita R.
+
+          1. Descarga **SAYWA-instalar.exe** y abrelo.
+          2. Si Windows muestra un aviso azul, pulsa **Mas informacion** y despues **Ejecutar de todas formas**: el programa aun no tiene firma digital.
+          3. Abre SAYWA con el icono del escritorio.
+
+          Los mapas, el satelite y el clima necesitan internet.
+          FIN
+          sed -i 's/^          //' notas.md
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --target "$GITHUB_SHA" --prerelease --title "SAYWA $V para Windows (prueba)" --notes-file notas.md
+          gh release upload "$T" instalar/programa/dist/SAYWA-instalar.exe foto-windows.png --clobber
+          gh release view "$T" --json url -q .url >> "$GITHUB_STEP_SUMMARY"

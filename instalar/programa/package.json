@@ -1,0 +1,31 @@
+{
+  "name": "saywa",
+  "productName": "SAYWA",
+  "version": "0.0.0",
+  "description": "SAYWA: del diseño experimental al terreno",
+  "author": "Bryan Chávez Velaisosa y Anthony Muñoz Vilca",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/bryanchavez03/saywa",
+  "main": "main.js",
+  "scripts": { "abrir": "electron ." },
+  "build": {
+    "appId": "io.github.bryanchavez03.saywa",
+    "productName": "SAYWA",
+    "files": ["main.js", "espera.html", "saywa.png"],
+    "extraResources": [{ "from": "R", "to": "R" }],
+    "compression": "normal",
+    "publish": null,
+    "win": { "target": "nsis", "icon": "saywa.ico" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "shortcutName": "SAYWA",
+      "artifactName": "SAYWA-instalar.exe",
+      "installerLanguages": ["es_ES"],
+      "language": "3082",
+      "license": "LICENCIA.txt"
+    }
+  }
+}

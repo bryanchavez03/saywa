@@ -1,7 +1,7 @@
 test_that("the icon of the desktop is made and opens the app", {
   skip_on_cran()
   # it runs in another R: the package has to be installed
-  skip_if(requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("saywa"))
+  skip_if(!file.exists(system.file("Meta", "package.rds", package = "saywa")), "saywa is not installed")
   for(p in c("shiny", "bslib", "shinydashboard", "leaflet", "DT", "readxl", "colourpicker", "writexl", "jsonlite", "curl", "httpuv")) skip_if_not_installed(p)
   sistema <- if(.Platform$OS.type == "windows") "windows" else if(Sys.info()[["sysname"]] == "Darwin") "mac" else "linux"
   d <- file.path(tempfile("escritorio "), "con espacio"); dir.create(d, recursive = TRUE)
@@ -25,14 +25,20 @@ test_that("the icon of the desktop is made and opens the app", {
     ex <- sub("^Exec=", "", grep("^Exec=", readLines(ico), value = TRUE))
     system(paste(ex, ">", shQuote(log), "2>&1"), wait = FALSE)
   }
-  pag <- ""
+  pag <- ""; motivo <- ""
   for(i in 1:90) {
-    pag <- tryCatch(rawToChar(curl::curl_fetch_memory(paste0("http://127.0.0.1:", puerto, "/"))$content), error = function(e) "")
+    pag <- tryCatch({
+      z <- curl::curl_fetch_memory(paste0("http://127.0.0.1:", puerto, "/"), handle = curl::new_handle(timeout = 60, noproxy = "*"))
+      motivo <- paste("HTTP", z$status_code, "-", length(z$content), "bytes"); rawToChar(z$content)
+    }, error = function(e) { motivo <<- conditionMessage(e); "" })
     if(nzchar(pag)) break
     Sys.sleep(1)
   }
-  if(!nzchar(pag) && file.exists(log)) message(paste(utils::tail(readLines(log, warn = FALSE), 25), collapse = "\n"))
-  expect_match(pag, "saywa_ui.js", fixed = TRUE)
+  if(!grepl("saywa_ui.js", pag, fixed = TRUE)) {
+    # the reason, in the report itself: from outside only the last lines are seen
+    reg <- if(file.exists(log)) utils::tail(readLines(log, warn = FALSE), 30) else "(no log: the icon did not start anything)"
+    fail(paste(c(paste("SAYWA did not open from the icon:", motivo), paste("log:", reg)), collapse = "\n"))
+  } else succeed()
   # the test does not leave it open
   for(i in 1:30) {
     vivo <- !inherits(tryCatch(curl::curl_fetch_memory(paste0("http://127.0.0.1:", puerto, "/")), error = function(e) e), "error")

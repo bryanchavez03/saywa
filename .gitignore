@@ -16,3 +16,8 @@ rosm.cache/
 # scratch
 nuevos/
 Prueba_capas.R
+
+# programa de escritorio (lo arma GitHub)
+instalar/programa/R/
+instalar/programa/node_modules/
+instalar/programa/dist/
