@@ -1991,17 +1991,19 @@ function(input, output, session) {
     validate(need(!is.null(d) && nrow(d) > 0, "No hay datos de ETo para esas fechas."))
 
     # whole cycle: after the forecast, the 10-year average up to harvest
-    series <- NULL; conocido <- d
+    series <- NULL; conocido <- d; normal_falla <- ""; sin_normal <- NULL
     ciclo <- if(curva && all(is.finite(etapas))) sum(etapas) else input$riego_ciclo
     if(is.numeric(ciclo) && is.finite(ciclo) && ciclo > 0) {
       fin_ciclo <- siembra + ciclo - 1
       if(fin_ciclo > max(d$fecha)) {
         nor <- withProgress(message = "Clima de los \u00faltimos 10 a\u00f1os para el resto del ciclo (ERA5)...", value = 0.6,
                             tryCatch(saywa::saywa_clima_normal(input$lat, input$lon, max(d$fecha) + 1, fin_ciclo),
-                                     error = function(e) NULL))
+                                     error = function(e) { normal_falla <<- conditionMessage(e); NULL }))
         if(is.null(nor)) {
-          showNotification("No se pudo traer el clima de los \u00faltimos 10 a\u00f1os: el plan llega hasta el pron\u00f3stico.",
-                           type = "warning", duration = 8)
+          # it stays in the results, not only in a notice that goes away
+          sin_normal <- paste0("El plan llega solo hasta el pron\u00f3stico (", format(max(d$fecha), "%d/%m/%Y"),
+                               "), no hasta la cosecha: no se pudo traer el clima de los \u00faltimos 10 a\u00f1os",
+                               if(nzchar(normal_falla)) paste0(" (", normal_falla, ")") else "", ". Espera un minuto y vuelve a calcular.")
         } else { d <- rbind(d, nor[, keep]); series <- attr(nor, "series") }
       }
       d <- d[d$fecha <= fin_ciclo, , drop = FALSE]
@@ -2019,7 +2021,7 @@ function(input, output, session) {
     x <- tryCatch(withCallingHandlers(do.call(saywa::saywa_riego, c(list(d), arg)), warning = function(w) {
       aviso <<- c(aviso, conditionMessage(w)); invokeRestart("muffleWarning") }),
       error = function(e) validate(need(FALSE, conditionMessage(e))))
-    x$avisos <- c(aviso,
+    x$avisos <- c(sin_normal, aviso,
       if(!curva && !is.na(kc_tab$l_ini[match(input$riego_cultivo, kc_tab$cultivo)]) && nrow(d) > 45)
         sprintf("Usaste un solo Kc (%.2f) para %d d\u00edas. En %s el Kc cambia mucho durante el ciclo: usa la curva por etapas.",
                 input$riego_kc, nrow(d), tolower(input$riego_cultivo)))

@@ -49,3 +49,21 @@ test_that("the typical year keeps real days", {
   expect_equal(sum(n$lluvia > 0), 5)
   expect_length(attr(n, "series"), 9)
 })
+
+test_that("the last years are asked in short pieces and one failure does not stop it", {
+  skip_if_not_installed("curl"); skip_if_not_installed("jsonlite")
+  old <- options(saywa.meteo_espera = 0); on.exit(options(old))
+  pedidos <- character(0)
+  local_mocked_bindings(saywa_meteo_get = function(base, query) {
+    pedidos <<- c(pedidos, query$start_date)
+    if(length(unique(pedidos)) == 3) stop("limite")
+    f <- seq(as.Date(query$start_date), as.Date(query$end_date), "day")
+    list(daily = list(time = as.list(format(f)), precipitation_sum = as.list(rep(1, length(f))),
+                      et0_fao_evapotranspiration = as.list(rep(4, length(f)))))
+  })
+  d <- Sys.Date() + 16
+  x <- saywa_clima_normal(-6.111, -77.222, d, d + 59)
+  expect_equal(nrow(x), 60); expect_length(attr(x, "series"), 9)
+  local_mocked_bindings(saywa_meteo_get = function(...) stop("limite por minuto"))
+  expect_error(saywa_clima_normal(-7.5, -77.5, d, d + 59), "limite por minuto")
+})

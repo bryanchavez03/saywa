@@ -304,8 +304,9 @@ saywa_riego_plot <- function(x, font = "sans") {
     ggplot2::geom_line(ggplot2::aes(y = .data$afa), linetype = "22", colour = "#E08214") +
     ggplot2::geom_line(ggplot2::aes(y = .data$adt), linetype = "22", colour = "#B2182B") +
     # a growing root starts at the left with little water: label on the right
-    ggplot2::annotate("text", x = if(is.null(pr$zr_ini)) min(d$fecha) else max(d$fecha),
-                      y = c(d$afa[nrow(d)], d$adt[nrow(d)]), hjust = if(is.null(pr$zr_ini)) 0 else 1, vjust = -0.4,
+    ggplot2::annotate("label", x = if(is.null(pr$zr_ini)) min(d$fecha) else max(d$fecha),
+                      y = c(d$afa[nrow(d)], d$adt[nrow(d)]), hjust = if(is.null(pr$zr_ini)) 0 else 1, vjust = 1.15,
+                      fill = "#FFFFFFB3", label.size = 0, label.padding = ggplot2::unit(0.08, "lines"),
                       label = c(sprintf("AFA = %.0f mm (regar)", pr$afa),
                                 sprintf("ADT = %.0f mm (marchitez)", pr$adt)),
                       size = 2.6, family = font, colour = c("#8C4A0B", "#7F1D1D")) +
@@ -356,13 +357,30 @@ saywa_clima_normal <- function(lat, lon, desde, hasta, anios = 10, tipo = c("tip
   a0 <- as.Date(vapply(k, function(z) as.numeric(ini(z)), numeric(1)), origin = "1970-01-01")
   a0 <- utils::head(a0[a0 + n - 1 <= fin], anios)
   if(!length(a0)) return(NULL)
-  ar <- saywa_meteo_get("https://archive-api.open-meteo.com/v1/archive", list(
-    latitude = lat, longitude = lon, timezone = "auto",
-    start_date = format(min(a0)), end_date = format(max(a0) + n - 1),
-    daily = "precipitation_sum,et0_fao_evapotranspiration"))
+  # only the days that are needed of each year: Open-Meteo counts a long period as
+  # many calls, and on the web several people share the limit of one server
   num <- function(z) as.numeric(vapply(z %||% list(), function(k) if(is.null(k)) NA_real_ else k, numeric(1)))
-  h <- data.frame(fecha = as.Date(unlist(ar$daily$time)), lluvia = num(ar$daily$precipitation_sum),
-                  et0 = num(ar$daily$et0_fao_evapotranspiration))
+  partes <- list(); falla <- NULL; seguidas <- 0
+  for(a in as.list(a0)) {
+    clave <- paste("normal", round(lat, 3), round(lon, 3), format(a), n)
+    p <- if(exists(clave, saywa_mem, inherits = FALSE)) get(clave, saywa_mem)
+    for(intento in 1:2) {
+      if(!is.null(p)) break
+      if(intento == 2) Sys.sleep(getOption("saywa.meteo_espera", 2))
+      p <- tryCatch({
+        ar <- saywa_meteo_get("https://archive-api.open-meteo.com/v1/archive", list(
+          latitude = lat, longitude = lon, timezone = "auto", start_date = format(a), end_date = format(a + n - 1),
+          daily = "precipitation_sum,et0_fao_evapotranspiration"))
+        data.frame(fecha = as.Date(unlist(ar$daily$time)), lluvia = num(ar$daily$precipitation_sum),
+                   et0 = num(ar$daily$et0_fao_evapotranspiration))
+      }, error = function(e) { falla <<- conditionMessage(e); NULL })
+    }
+    if(is.null(p)) { seguidas <- seguidas + 1; if(seguidas >= 2) break; next }
+    seguidas <- 0; assign(clave, p, saywa_mem); partes <- c(partes, list(p))
+  }
+  # with fewer than 5 years there is no typical one
+  if(length(partes) < min(5, length(a0))) stop(if(is.null(falla)) "sin datos" else falla, call. = FALSE)
+  h <- do.call(rbind, partes); h <- h[!duplicated(h$fecha), ]
   saywa_normal_series(h, desde, a0, n, tipo)
 }
 
