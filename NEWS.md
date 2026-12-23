@@ -1,3 +1,19 @@
+# saywa 0.6.1 (en desarrollo)
+
+* El mapa aparece de una vez, algo borroso, y se afina encima: antes se dibujaba cuadro por cuadro. El topográfico pide cuatro veces menos imágenes, se lee mejor y ya no se vuelve a pedir al ir y venir del satélite.
+* NDVI de fondo: buscar la fecha sin nubes ya no detiene la app, y las imágenes se piden una sola vez. El mapa dice qué está esperando.
+* Mapa terreno, Suelo y Cartografía van por pasos numerados, con el resultado siempre a la vista. Dron dice qué sale de cada archivo antes de subirlo.
+* Diseño experimental en tres partes: diseñar (con el croquis del ensayo), cargar datos y analizar.
+* Cartografía sin archivos: arma el mapa con los distritos de tu provincia (INEI).
+* NDVI por fechas: busca hasta 400 días atrás (antes, las 30 fechas más recientes) y separa las fechas al menos 20 días, para que se vea el cambio del cultivo. No abre las imágenes casi cubiertas de nubes, y si hay pocas fechas dice hasta cuándo miró.
+* NDVI sin terreno marcado: ofrece dibujarlo, pegar sus esquinas o probar con un ejemplo.
+
+# saywa 0.6.0 (en desarrollo)
+
+* Franja del terreno en uso (lugar, hectáreas, último NDVI y próximo riego) arriba de todas las pestañas.
+* Clima responde al entrar, sin pulsar nada: cómo está ahora, los próximos 7 días y avisos de helada (mínima de 3 °C o menos), lluvia fuerte (20 mm o más), calor (35 °C o más) y días para fumigar (sin lluvia y con viento de hasta 15 km/h).
+* Riego empieza por la respuesta: qué día regar, cuántos milímetros, metros cúbicos, horas y costo del agua. Pide solo cultivo, siembra, textura, sistema y área (la del terreno dibujado); lo demás queda plegado.
+
 # saywa 0.5.3 (en desarrollo)
 
 * Terreno se congelaba en algunas computadoras: la vista inicial, muy inclinada y cerca del suelo, pedía cientos de imágenes de detalle hasta el horizonte. Ahora se inclina menos cuanto más cerca está, y en pantallas grandes dibuja a una resolución razonable.

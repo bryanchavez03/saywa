@@ -103,8 +103,9 @@
     pinta('draw-line', 'line-opacity', op('draw')); pinta('draw-pts', 'circle-opacity', op('draw'));
     pinta('dron', 'raster-opacity', op('dron')); pinta('ndvi', 'raster-opacity', op('ndvi')); pinta('fecha', 'raster-opacity', op('fecha'));
     var s = CAPAS.sat;
-    ['sat', 'sathi'].forEach(function (l) {
-      pinta(l, 'raster-opacity', op('sat'));
+    // the blurred one is only to wait for the sharp: through a transparent one it would show
+    ['sat', 'sathi', 'topo', 'fondo', 'fondotopo'].forEach(function (l) {
+      pinta(l, 'raster-opacity', /^fondo/.test(l) && op('sat') < 1 ? 0 : op('sat'));
       pinta(l, 'raster-brightness-min', Math.max(0, s.brillo) * 0.5); pinta(l, 'raster-brightness-max', 1 + Math.min(0, s.brillo) * 0.7);
       pinta(l, 'raster-contrast', s.contraste); pinta(l, 'raster-saturation', s.saturacion);
     });
@@ -121,7 +122,7 @@
     topo: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     // NDVI of Sentinel-2 (10 m, latest images), colored by Esri as in ArcGIS
     ndvi: 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer/exportImage' +
-          '?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image' +
+          '?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png&f=image' +
           '&interpolation=RSP_BilinearInterpolation' +
           // least cloudy images (the service keeps the last 14 months), one over
           // the other until the view is covered: the latest image alone is a
@@ -129,6 +130,9 @@
           '&mosaicRule=' + encodeURIComponent('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover","ascending":true,"where":"cloudcover < 0.3"}') +
           '&renderingRule=' + encodeURIComponent('{"rasterFunction":"NDVI Colormap"}')
   };
+  // Esri gives the same images at two addresses: the browser asks each for a few at
+  // a time, so with both they come in half the time
+  function dos(u) { return [u, u.replace('//server.', '//services.')]; }
   // one Sentinel-2 scene for the whole view: without it every tile picked its own
   // least cloudy image (patches of different dates and colours, empty squares)
   var S2 = 'https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer';
@@ -203,6 +207,22 @@
   function dronWhenLoaded(m) {
     if (ready && m === map) applyDron(m); else m.once('load', function () { applyDron(m); });
   }
+  // the index waits for its date: asking for it before meant asking for all of it twice
+  var esperaEscena = true, relojEscena = null;
+  function muestraIndice() {
+    if (!map || !map.getLayer('ndvi')) return;
+    var es = curBase === 'ndvi' || curBase === 'agri' || curBase === 'cir', en = document.documentElement.getAttribute('data-lang') === 'en';
+    ['ndvi', 'agri', 'cir'].forEach(function (k) { map.setLayoutProperty(k, 'visibility', curBase === k && !esperaEscena ? 'visible' : 'none'); });
+    clearTimeout(relojEscena);
+    if (!es) return;
+    if (esperaEscena) {
+      mapNote(en ? 'Looking for a clear Sentinel-2 date... You can go on working.' : 'Buscando una fecha sin nubes de Sentinel-2... Puedes seguir trabajando.');
+      relojEscena = setTimeout(function () { esperaEscena = false; muestraIndice(); }, 45000);
+    } else {
+      mapNote(en ? 'The satellite service is computing the index...' : 'El servicio del sat\u00e9lite est\u00e1 calculando el \u00edndice...');
+      map.once('idle', function () { mapNote(''); });
+    }
+  }
   function whenLoaded(m, sc) {
     if (ready && m === map) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
   }
@@ -215,6 +235,7 @@
         if (src && src.setTiles) src.setTiles([lockTiles(TILES[k], sc.id)]);
       });
     }
+    esperaEscena = false; muestraIndice();
     var box = document.getElementById('saywa-ndvi-key');
     if (box) box.querySelector('small').innerHTML = sceneText();
   }
@@ -293,18 +314,27 @@
           // zoom 17 exists everywhere; above it MapLibre enlarges it
           // tileSize 128: each 256 px Esri tile is drawn at half size, so MapLibre asks
           // for one zoom level more detail (sharper image when the view is tilted)
-          sat: { type: 'raster', tileSize: light ? 256 : 128, maxzoom: 17, tiles: [TILES[curBase === 'topo' ? 'topo' : 'sat']],
+          sat: { type: 'raster', tileSize: light ? 256 : 128, maxzoom: 17, tiles: dos(TILES.sat),
                  attribution: 'Esri, Maxar, Earthstar Geographics, ESA Sentinel-2' },
+          // the same with a sixteenth of the images: it is there at once, a little blurred,
+          // and the sharp ones come over it (before, the ground was drawn square by square)
+          fondo: { type: 'raster', tileSize: light ? 512 : 1024, maxzoom: 16, tiles: dos(TILES.sat) },
+          fondotopo: { type: 'raster', tileSize: 1024, maxzoom: 16, tiles: dos(TILES.topo) },
+          // a source of its own: going back and forth does not ask for it again. At its
+          // real size, so that the names on the map can be read
+          topo: { type: 'raster', tileSize: 256, maxzoom: 18, tiles: dos(TILES.topo), attribution: 'Esri' },
           // sharper tiles only where Esri has them; missing ones fail quietly
           sathi: { type: 'raster', tileSize: 256, minzoom: 18, maxzoom: 19,
                    tiles: [TILES.sat + '?blankTile=false'] },
           // NDVI: Sentinel-2 pixels are 10 m; tiles stop at z14 (~10 m per pixel) and
           // MapLibre blends them smoothly above that, over the satellite image
-          ndvi: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.ndvi],
+          // of 512: the Esri service computes each picture when it is asked, and a few large
+          // ones take much less than many small ones
+          ndvi: { type: 'raster', tileSize: 512, maxzoom: 13, tiles: [TILES.ndvi],
                   attribution: 'NDVI: ESA Sentinel-2 (Esri)' },
-          agri: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.agri],
+          agri: { type: 'raster', tileSize: 512, maxzoom: 13, tiles: [TILES.agri],
                   attribution: 'ESA Sentinel-2 (Esri)' },
-          cir: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: [TILES.cir],
+          cir: { type: 'raster', tileSize: 512, maxzoom: 13, tiles: [TILES.cir],
                  attribution: 'ESA Sentinel-2 (Esri)' },
           // relief: Mapterhorn (Copernicus DEM, ~30 m; open, no key, the source in the
           // MapLibre docs). The AWS bucket is blocked on some campus networks
@@ -314,7 +344,10 @@
                  tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'],
                  attribution: '&copy; Mapterhorn' }
         },
-        layers: [{ id: 'sat', type: 'raster', source: 'sat' },
+        layers: [{ id: 'fondo', type: 'raster', source: 'fondo', layout: { visibility: curBase === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
+                 { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: curBase === 'topo' ? 'none' : 'visible' } },
+                 { id: 'fondotopo', type: 'raster', source: 'fondotopo', layout: { visibility: curBase === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 0 } },
+                 { id: 'topo', type: 'raster', source: 'topo', layout: { visibility: curBase === 'topo' ? 'visible' : 'none' } },
                  { id: 'sathi', type: 'raster', source: 'sathi', minzoom: 17.5,
                    layout: { visibility: (curBase !== 'sat' || light) ? 'none' : 'visible' } },
                  // from far away (below zoom 9) the satellite image shows: Esri does
@@ -347,6 +380,7 @@
       opts.center = d.origin; opts.zoom = 17;
     }
     try {
+      if (maplibregl.setMaxParallelImageRequests) maplibregl.setMaxParallelImageRequests(light ? 16 : 32);
       map = new maplibregl.Map(opts);
       window.saywa3dMap = map;   // for tests and the browser console
       ndviScene = null;
@@ -452,6 +486,7 @@
 
       ready = true;
       apply(pending || d);
+      muestraIndice();
       if (lastDron) applyDron(map);
       if (lastFecha) applyFecha(map);
       // Tilt to the 3D view only once the tiles are in. Tilting over a relief
@@ -507,26 +542,8 @@
       curExag = d.exag || 1.5;
       map.setTerrain({ source: 'dem', exaggeration: curExag });
     }
-    var b = baseKey(d.base);
-    if (b !== curBase) {
-      // the image under the NDVI is the same satellite image: only a change
-      // between satellite and topographic reloads it (a reload of every tile
-      // at once, plus the NDVI ones, froze slower computers)
-      var wasTopo = curBase === 'topo', isTopo = b === 'topo';
-      curBase = b;
-      if (wasTopo !== isTopo) map.getSource('sat').setTiles([TILES[isTopo ? 'topo' : 'sat']]);
-      // sharp zoom 18-19 tiles only for the plain satellite view and never in
-      // light mode (under the NDVI they are hardly seen and cost many requests)
-      map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
-      map.setLayoutProperty('ndvi', 'visibility', b === 'ndvi' ? 'visible' : 'none');
-      map.setLayoutProperty('agri', 'visibility', b === 'agri' ? 'visible' : 'none');
-      map.setLayoutProperty('cir', 'visibility', b === 'cir' ? 'visible' : 'none');
-    }
-    ndviLegend(curBase === 'ndvi');
-    // over an index only the outline: a filling changes its colours
-    var indice = curBase === 'ndvi' || curBase === 'agri' || curBase === 'cir';
-    sobreIndice = indice;
-    capasAplica();
+    // what is chosen now, not what was when R wrote the message
+    ponBase(baseKey($('input[name=base_map]:checked').val() || d.base));
 
     var geo = d.geojson || '';
     if (geo !== lastGeo) {
@@ -584,6 +601,25 @@
         map.easeTo({ center: d.origin, duration: 800 });
       }
     }
+  }
+
+  // change of the basemap. Also called by the page as soon as it is chosen, without
+  // waiting for R, that may be busy with something else
+  function ponBase(b) {
+    if (b !== curBase) {
+      curBase = b;
+      ['fondo', 'sat'].forEach(function (l) { map.setLayoutProperty(l, 'visibility', b === 'topo' ? 'none' : 'visible'); });
+      ['fondotopo', 'topo'].forEach(function (l) { map.setLayoutProperty(l, 'visibility', b === 'topo' ? 'visible' : 'none'); });
+      // sharp zoom 18-19 tiles only for the plain satellite view and never in
+      // light mode (under the NDVI they are hardly seen and cost many requests)
+      map.setLayoutProperty('sathi', 'visibility', (b === 'sat' && !lightMode()) ? 'visible' : 'none');
+      muestraIndice();
+    }
+    ndviLegend(curBase === 'ndvi');
+    // over an index only the outline: a filling changes its colours
+    var indice = curBase === 'ndvi' || curBase === 'agri' || curBase === 'cir';
+    sobreIndice = indice;
+    capasAplica();
   }
 
   function update() {
@@ -909,7 +945,7 @@
   var wayback = null, wbCurrent = '', wbOther = '';
   function setSat(url) {
     if (!map || !map.getSource('sat')) return;
-    map.getSource('sat').setTiles([url || TILES.sat]);
+    ['sat', 'fondo'].forEach(function (k) { map.getSource(k).setTiles(url ? [url] : dos(TILES.sat)); });
     map.setLayoutProperty('sathi', 'visibility', (!url && curBase === 'sat' && !lightMode()) ? 'visible' : 'none');
   }
   window.saywa3dWaybackLoad = function () {
@@ -972,6 +1008,8 @@
     map.triggerRepaint();
   };
 
+  $(document).on('change', 'input[name=base_map]', function () { if (map && ready) ponBase(baseKey(this.value)); });
+
   // Enter in the search box or the coordinates box runs the search
   $(document).on('keydown', '#place, #coords_paste', function (e) {
     if (e.key === 'Enter') {
@@ -992,7 +1030,9 @@
     // the Sentinel-2 scene of this place, found by R (as for the NDVI sheet)
     // corners of the field that R holds, to change them with "Editar"; false if it
     // has holes or too many of them
-    Shiny.addCustomMessageHandler('saywa3dcampo', function (d) { savedPts = d.no ? false : (d.coords || null); });
+    Shiny.addCustomMessageHandler('saywa3dcampo', function (d) { savedPts = d.no ? false : (d.coords || null); if (savedPts && window.saywaCampoListo) window.saywaCampoListo(); });
+    // another place: the date found before is not of here
+    Shiny.addCustomMessageHandler('saywa3dbusca', function (d) { esperaEscena = true; muestraIndice(); });
     Shiny.addCustomMessageHandler('saywa3dscene', function (sc) {
       lastScene = (sc && sc.id !== undefined && sc.id !== null) ? sc : null;
       if (map) whenLoaded(map, lastScene);
@@ -1020,5 +1060,6 @@
   });
   // the Terreno tab was hidden when the data arrived: build the map once it shows
   $(document).on('shown.bs.tab', function () { setTimeout(update, 80); });
-  $(window).on('resize', function () { if (map) map.resize(); });
+  // hidden behind another tab it is not measured: that stopped the page (update() does it on coming back)
+  $(window).on('resize', function () { if (map && visible()) map.resize(); });
 })();

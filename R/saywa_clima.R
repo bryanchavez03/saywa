@@ -56,7 +56,7 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
     latitude = lat, longitude = lon, timezone = "auto",
     current = paste(c("temperature_2m", "relative_humidity_2m", "precipitation",
                       "wind_speed_10m", "weather_code"), collapse = ","),
-    daily = paste(c(vars_d[-3], "precipitation_probability_max", "weather_code"),
+    daily = paste(c(vars_d[-3], "precipitation_probability_max", "weather_code", "wind_speed_10m_max"),
                   collapse = ","),
     forecast_days = dias, past_days = pasado))
 
@@ -76,6 +76,8 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
   pron$fuente <- rep("Pron\u00f3stico (Open-Meteo)", nrow(pron))
   pron$prob_lluvia <- unlist(fc$daily$precipitation_probability_max)[d$fecha >= hoy]
   pron$cielo <- saywa_wmo(unlist(fc$daily$weather_code)[d$fecha >= hoy])
+  vm <- as.numeric(vapply(fc$daily$wind_speed_10m_max %||% list(), function(z) if(is.null(z)) NA_real_ else as.numeric(z), numeric(1)))
+  pron$viento_max <- if(length(vm) == nrow(d)) vm[d$fecha >= hoy] else rep(NA_real_, nrow(pron))
 
   campania <- NULL
   if(!is.null(siembra)) {

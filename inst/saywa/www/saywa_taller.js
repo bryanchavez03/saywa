@@ -21,7 +21,7 @@
     var y = t.getBoundingClientRect().top + window.scrollY;
     t.style.marginTop = (abajo - y) + 'px'; t.style.setProperty('--barra', abajo + 'px');
   }
-  function ajusta() { mide(); setTimeout(function () { var m = mapaListo(); if (m) m.resize(); window.dispatchEvent(new Event('resize')); }, 60); }
+  function ajusta() { mide(); setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60); }
   function panel(id, abrir) {
     var t = $id('taller'), cls = id === 'taller-izq' ? 'izq' : 'der';
     if (!t) return;
@@ -150,6 +150,8 @@
     var m = tx('ene feb mar abr may jun jul ago set oct nov dic', 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec').split(' '), p = f.split('-');
     return Number(p[2]) + ' ' + m[p[1] - 1] + ' ' + p[0].slice(2);
   }
+  // two decimals are shown: a change smaller than that is none
+  function cambio(x) { return Math.abs(x) < 0.005 ? tx('igual', 'same') : signo(x); }
   function signo(x) { return (x > 0 ? '+' : x < 0 ? '\u2212' : '') + Math.abs(x).toFixed(2); }
   function fechas() {
     var c = $id('taller-fechas'); if (!c) return;
@@ -157,15 +159,27 @@
     if (!F) { if (window.saywa3dFecha) window.saywa3dFecha(null); capas(); return; }
     var cierra = el('button', 'saywa-fechas-x', '\u00d7'); cierra.type = 'button'; cierra.setAttribute('aria-label', tx('Cerrar', 'Close'));
     cierra.addEventListener('click', function () { F = null; fechas(); });
+    if (F.falta) {
+      var q = el('div', 'saywa-fechas-msj'); q.appendChild(el('strong', null, tx('Falta marcar el terreno. ', 'The field is not marked. ')));
+      q.appendChild(document.createTextNode(tx('El NDVI se calcula solo dentro de \u00e9l.', 'The NDVI is computed only inside it.')));
+      var bs = el('div', 'saywa-fechas-que');
+      [[tx('Dibujar mi terreno', 'Draw my field'), 'btn-primary', function () { F = null; fechas(); if (window.saywa3dDraw) window.saywa3dDraw(); }],
+       [tx('Pegar sus esquinas', 'Paste its corners'), 'btn-outline-primary', function () { F = null; fechas(); panel('taller-izq', true); setTimeout(function () { var e = $id('esquinas'); e.scrollIntoView({ block: 'center' }); e.focus(); }, 300); }],
+       [tx('Probar con un ejemplo', 'Try an example'), 'btn-outline-primary', function () {
+         F = null; fechas(); trasCampo = true;
+         $('#esquinas').val('18S\n393000 8966000\n393200 8966000\n393200 8966150\n393000 8966150').trigger('change'); setTimeout(function () { $('#esquinas_go').click(); }, 400);
+       }]].forEach(function (z) { var b = el('button', 'btn btn-sm ' + z[1], z[0]); b.type = 'button'; b.addEventListener('click', z[2]); bs.appendChild(b); });
+      q.appendChild(bs); c.appendChild(q); c.appendChild(cierra); return;
+    }
     if (F.espera || F.error) {
-      c.appendChild(el('div', 'saywa-fechas-msj' + (F.espera ? ' espera' : ''), F.error || tx('Buscando fechas sin nubes sobre tu terreno. Puede tardar un minuto.', 'Looking for clear dates over your field. It can take a minute.')));
+      c.appendChild(el('div', 'saywa-fechas-msj' + (F.espera ? ' espera' : ''), F.error || tx('Buscando fechas sin nubes sobre tu terreno. Puede tardar hasta dos minutos.', 'Looking for clear dates over your field. It can take up to two minutes.')));
       c.appendChild(cierra); return;
     }
     var l = F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel];
     if (fModo === 'dif' && !s.dif) fModo = 'ndvi';
     var h = el('div', 'saywa-fechas-cab');
     h.appendChild(el('strong', null, 'NDVI ' + s.media.toFixed(2)));
-    h.appendChild(el('span', null, corta(s.fecha) + (s.dif ? ' \u00b7 ' + signo(s.cambio) + tx(' desde ', ' since ') + corta(l[fSel - 1].fecha) : '')));
+    h.appendChild(el('span', null, corta(s.fecha) + (s.dif ? ' \u00b7 ' + (Math.abs(s.cambio) < 0.005 ? tx('sin cambio', 'no change') : signo(s.cambio)) + tx(' desde ', ' since ') + corta(l[fSel - 1].fecha) : '')));
     var g = el('div', 'saywa-fechas-modo');
     [['ndvi', 'NDVI', 'NDVI'], ['dif', 'Cambio', 'Change']].forEach(function (m) {
       var b = el('button', fModo === m[0] ? 'activo' : '', tx(m[1], m[2])); b.type = 'button'; b.disabled = m[0] === 'dif' && !s.dif; b.setAttribute('aria-pressed', fModo === m[0]);
@@ -177,15 +191,20 @@
       var b = el('button', 'saywa-fecha' + (i === fSel ? ' activo' : '')); b.type = 'button'; b.setAttribute('aria-pressed', i === fSel);
       var im = document.createElement('img'); im.src = x.ndvi.url; im.alt = ''; b.appendChild(im);
       b.appendChild(el('span', 'dia', corta(x.fecha))); var v = el('span', 'valor', x.media.toFixed(2));
-      if (x.dif) v.appendChild(el('i', x.cambio < 0 ? 'baja' : 'sube', ' ' + signo(x.cambio)));
+      if (x.dif) v.appendChild(el('i', Math.abs(x.cambio) < 0.005 ? '' : x.cambio < 0 ? 'baja' : 'sube', ' ' + cambio(x.cambio)));
       b.appendChild(v); b.addEventListener('click', function () { fSel = i; fechas(); }); r.appendChild(b);
     });
     c.appendChild(r);
+    // few dates: it is the clouds, not a failure
+    if (l.length < 3) c.appendChild(el('div', 'saywa-fechas-pocas', tx('Solo ' + l.length + (l.length === 1 ? ' fecha' : ' fechas') + ' sin nubes sobre tu terreno, revisando desde el ' + F.desde + '.', 'Only ' + l.length + ' clear dates over your field, looking back to ' + F.desde + '.')));
     var k = el('div', 'saywa-fechas-clave ' + fModo); k.appendChild(el('span', null, fModo === 'dif' ? tx('baj\u00f3 0.3', 'down 0.3') : '0'));
     k.appendChild(el('i')); k.appendChild(el('span', null, fModo === 'dif' ? tx('subi\u00f3 0.3', 'up 0.3') : '1')); c.appendChild(k);
     window.saywa3dFecha(fModo === 'dif' ? s.dif : s.ndvi); capas();
     var a = r.querySelector('.activo'); r.scrollLeft = a.offsetLeft - r.clientWidth / 2 + a.offsetWidth / 2;
   }
+  // after the example is loaded, its NDVI is asked by itself
+  var trasCampo = false;
+  window.saywaCampoListo = function () { if (trasCampo) { trasCampo = false; setTimeout(function () { if (!F) pideFechas(); }, 900); } };
   function pideFechas() {
     if (F) { F = null; fechas(); return; }
     if (movil()) { ['taller-izq', 'taller-der'].forEach(function (i) { $id(i).classList.remove('abierta'); }); marca(); }
@@ -287,6 +306,8 @@
     b.classList.toggle('ver', !!h); document.body.classList.toggle('con-hacer', !!h);
     if (h) b.textContent = tx(h[1], h[2]);
   }
+  // the field in use: not on Inicio nor on Terreno, that show it already
+  function franja() { var p = pestana(); document.body.classList.toggle('con-franja', p !== '' && p !== 'Intro' && p !== 'Terreno'); }
   // long forms: only the first card is open at the start
   function formularios() {
     document.querySelectorAll('.tab-content > .tab-pane:not([data-value=Terreno]):not([data-value=Intro])').forEach(function (p) {
@@ -310,7 +331,7 @@
     Object.keys(n).forEach(function (i) { var b = $id(i); if (b) { b.setAttribute('aria-label', tx(n[i][0], n[i][1])); b.title = tx(n[i][0], n[i][1]); } });
     document.querySelectorAll('.navbar-toggle, .navbar-toggler').forEach(function (b) { b.setAttribute('aria-label', tx('Men\u00fa', 'Menu')); });
   }
-  $(document).on('shiny:connected', function () { inicia(); formularios(); barra(); nombres(); setTimeout(capas, 500); });
+  $(document).on('shiny:connected', function () { inicia(); franja(); formularios(); barra(); nombres(); setTimeout(capas, 500); });
   function menu(abrir) {
     var m = document.querySelector('.navbar-collapse.show, .navbar-collapse.in'), b = document.querySelector('.navbar-toggle, .navbar-toggler');
     if (b && !!m !== abrir) b.click();
@@ -319,7 +340,7 @@
   var ultima = null;
   $(document).on('shown.bs.tab', function () {
     setTimeout(function () {
-      barra(); var p = pestana(); if (p === ultima) return;
+      barra(); franja(); var p = pestana(); if (p === ultima) return;
       ultima = p; if (movil()) menu(false);
       document.querySelectorAll('#saywa-abajo button').forEach(function (b) { var on = b.dataset.ir === p; b.classList.toggle('activo', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     }, 60);

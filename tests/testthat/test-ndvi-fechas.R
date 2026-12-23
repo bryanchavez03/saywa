@@ -13,10 +13,12 @@ test_that("the NDVI by date is that of the field, oldest first, with its change"
   })
   p <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(393000, 8966000), c(393200, 8966000),
     c(393200, 8966150), c(393000, 8966150), c(393000, 8966000)))), crs = 32718))
-  x <- saywa_ndvi_fechas(p)
+  x <- saywa_ndvi_fechas(p, separa = 5)
   # the cloudy one is left out
   expect_equal(vapply(x, `[[`, "", "fecha"), as.character(Sys.Date() - c(13, 3)))
   expect_equal(vapply(x, `[[`, 1, "media"), c(0.5, 0.8)); expect_equal(x[[2]]$cambio, 0.3); expect_null(x[[1]]$dif)
+  # dates closer than asked are one: the latest
+  expect_length(saywa_ndvi_fechas(p), 1)
   e <- do.call(rbind, x[[1]]$ndvi$esquinas); b <- sf::st_bbox(sf::st_transform(p, 4326))
   # the picture covers the field and little more (40 m around)
   expect_true(min(e[, 1]) <= b[["xmin"]] && max(e[, 2]) >= b[["ymax"]] && max(e[, 1]) - b[["xmax"]] < 0.0006)

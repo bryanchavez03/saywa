@@ -257,3 +257,83 @@ html body .navbar.navbar.navbar.navbar { background: #fff !important; border-bot
   #taller .saywa-fechas.ver ~ #dibujo_info { display: none; }
   #taller .saywa-fechas-cab span { flex: 1; }
 }
+
+/* the field in use, above the tabs */
+.saywa-franja { display: none; }
+body.con-franja .saywa-franja { display: block; margin: 0 0 14px; }
+.saywa-franja > .shiny-html-output { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; padding: 10px 16px; background: #fff; border: 1px solid #e3e6ea; border-left: 4px solid #C0392B; border-radius: 10px; }
+.saywa-franja-n { display: flex; align-items: center; gap: 8px; font-size: 15px; color: #262626; }
+.saywa-franja-n :is(i, svg) { color: #C0392B; }
+.saywa-franja-d { display: flex; align-items: baseline; gap: 7px; font-size: 14px; color: #5b6670; }
+.saywa-franja-d b { color: #262626; font-variant-numeric: tabular-nums; }
+.saywa-franja .btn { margin-left: auto; }
+
+/* pages that open with their answer */
+.saywa-hoja { max-width: 1120px; margin: 0 auto; display: grid; gap: 14px; }
+.saywa-hoja .saywa-card, .saywa-card.saywa-hoy { gap: 0; padding: 18px 20px; }
+.saywa-card.saywa-hoy { margin-bottom: 14px; } .saywa-hoja .saywa-card.saywa-hoy { margin-bottom: 0; }
+.saywa-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.saywa-cab h2 { font-size: 18px; font-weight: 700; margin: 0; color: #262626; }
+.saywa-cab h2 span { font-size: inherit; color: inherit; }
+.saywa-cab-btn { display: flex; flex-wrap: wrap; gap: 6px; }
+.saywa-ahora { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 44px; }
+.saywa-ahora-t { display: flex; align-items: center; gap: 16px; }
+.saywa-card .saywa-ahora-t > :is(i, svg) { font-size: 42px; color: #325d88; margin: 0; }
+.saywa-ahora-t div { display: grid; } .saywa-ahora-t b { font-size: 34px; line-height: 1.1; color: #262626; font-variant-numeric: tabular-nums; }
+.saywa-card .saywa-ahora-t b span { font-size: inherit; color: inherit; } .saywa-ahora-t div > span { font-size: 15px; color: #5b6670; }
+.saywa-ahora-d { display: flex; flex-wrap: wrap; gap: 8px 30px; }
+.saywa-ahora-d > div { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; column-gap: 7px; font-size: 14px; color: #5b6670; }
+.saywa-ahora-d b { font-size: 19px; color: #262626; font-variant-numeric: tabular-nums; } .saywa-ahora-d > div > span:not(.fa) { grid-column: 1 / -1; font-size: 13.5px; }
+.saywa-card .saywa-ahora-d :is(i, svg) { font-size: 15px; margin: 0; }
+.saywa-avisos { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin: 16px 0; }
+.saywa-avisos:empty { display: none; }
+.saywa-aviso { display: flex; gap: 12px; padding: 11px 14px; border-radius: 8px; background: #f1f4f7; border-left: 4px solid #325d88; }
+.saywa-aviso.mal { background: #fdf1ef; border-left-color: #C0392B; } .saywa-aviso.ojo { background: #fff7e6; border-left-color: #c98a00; }
+.saywa-card .saywa-aviso > :is(i, svg) { font-size: 19px; margin: 3px 0 0; color: #325d88; flex: none; }
+.saywa-card .saywa-aviso.mal > :is(i, svg) { color: #C0392B; } .saywa-card .saywa-aviso.ojo > :is(i, svg) { color: #8a5f00; }
+.saywa-aviso strong { display: block; font-size: 15px; color: #262626; } .saywa-card .saywa-aviso strong span { font-size: inherit; color: inherit; }
+.saywa-aviso div > span { font-size: 14px; line-height: 1.4; color: #4a545c; } .saywa-aviso .btn { display: block; margin-top: 8px; }
+.saywa-dias { display: grid; grid-template-columns: repeat(7, minmax(84px, 1fr)); gap: 8px; margin: 4px 0 12px; overflow-x: auto; scrollbar-width: thin; }
+.saywa-dia { display: grid; justify-items: center; gap: 3px; padding: 10px 6px; border: 1px solid #e3e6ea; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.saywa-dia:first-child { border-color: #325d88; background: #f1f4f7; }
+.saywa-card .saywa-dia .d { font-size: 14px; font-weight: 600; color: #262626; } .saywa-card .saywa-dia .d span { font-size: inherit; color: inherit; }
+.saywa-card .saywa-dia > :is(i, svg) { font-size: 24px; margin: 4px 0; } .saywa-dia b { font-size: 18px; color: #262626; line-height: 1.1; }
+.saywa-dia .min { font-size: 14px; } .saywa-card .saywa-dia .ll { color: #22527d; font-size: 13.5px; display: grid; justify-items: center; } .saywa-dia .ll small { color: #5b6670; font-size: 12px; }
+.saywa-mas { border-top: 1px solid #e3e6ea; margin-top: 12px; padding-top: 4px; }
+.saywa-mas summary { cursor: pointer; padding: 9px 0; font-weight: 600; font-size: 14.5px; color: #325d88; } .saywa-card .saywa-mas summary span { color: inherit; font-size: inherit; }
+.saywa-mas summary:focus-visible { outline: 3px solid #C0392B; outline-offset: 2px; border-radius: 4px; }
+.saywa-mas[open] { padding-bottom: 10px; }
+.saywa-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0 14px; } .saywa-hoja .saywa-campos { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); max-width: 720px; }
+.saywa-campos .form-group { width: 100% !important; }
+.saywa-dos { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 24px; }
+.saywa-vacio { display: flex; align-items: center; gap: 16px; } .saywa-card .saywa-vacio > :is(i, svg) { font-size: 34px; margin: 0; } .saywa-vacio strong { display: block; font-size: 20px; } .saywa-card .saywa-vacio strong span { font-size: inherit; color: inherit; } .saywa-vacio div > span { font-size: 15px; }
+@media (max-width: 991px) { .saywa-dos { grid-template-columns: minmax(0, 1fr); } .saywa-mas summary { min-height: 44px; display: flex; align-items: center; } .saywa-mas summary::before { content: "+"; margin-right: 8px; font-size: 18px; } .saywa-mas[open] summary::before { content: "\2212"; }
+  .saywa-ahora-t b { font-size: 28px; } .saywa-dias { grid-template-columns: repeat(7, 84px); } .saywa-franja > .shiny-html-output { gap: 4px 18px; padding: 10px 12px; } .saywa-hoja .saywa-card, .saywa-card.saywa-hoy { padding: 16px 14px; } }
+.saywa-fechas-que { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.saywa-fechas-pocas { font-size: 13px; color: #5b6670; margin: 2px 0 6px; }
+
+/* numbered steps on the left, the result always in sight on the right */
+.saywa-card.saywa-pasos { padding: 4px 0; gap: 0; }
+.saywa-paso + .saywa-paso { border-top: 1px solid #e3e6ea; }
+.saywa-paso > summary, #dis_paso .nav-link { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; font-size: 15px; color: #262626; }
+.saywa-paso > summary { padding: 13px 16px; list-style: none; } .saywa-paso > summary::-webkit-details-marker { display: none; }
+.saywa-paso > summary::after { content: ""; width: 8px; height: 8px; margin-left: auto; border: solid #5b6670; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform 140ms; }
+.saywa-paso[open] > summary::after { transform: rotate(45deg); } .saywa-paso > summary:hover { background: #f6f8fa; }
+.saywa-paso > summary:focus-visible { outline: 3px solid #C0392B; outline-offset: -3px; }
+.saywa-card .saywa-paso > summary span { font-size: inherit; color: inherit; }
+.saywa-paso > summary .n, #dis_paso .n, .saywa-card .saywa-paso > summary .n { display: inline-grid; place-items: center; flex: none; width: 25px; height: 25px; border-radius: 50%; background: #e6edf3; color: #325d88; font-size: 13.5px; font-weight: 700; }
+.saywa-card .saywa-paso[open] > summary .n { background: #325d88; color: #fff; }
+.saywa-paso-c { display: grid; gap: 6px; padding: 2px 16px 16px; } .saywa-paso-c > * { min-width: 0; } .saywa-paso-c .form-group { width: 100% !important; margin-bottom: 8px; }
+.saywa-mas.solo { border-top: 0; margin-top: 0; padding-top: 0; }
+.saywa-card.saywa-vista, .saywa-card .saywa-cab + * { min-width: 0; }
+.saywa-card .saywa-cab h2 span { font-size: 18px; color: #262626; }
+.saywa-muestra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.saywa-muestra img { width: 100%; max-height: 56vh; object-fit: contain; opacity: .55; border: 1px solid #e3e6ea; border-radius: 8px; background: #fff; }
+.saywa-muestra strong { display: block; font-size: 18px; } .saywa-muestra div > span { font-size: 15px; } .saywa-card .saywa-muestra strong span { font-size: inherit; color: inherit; }
+.saywa-baja { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .saywa-baja > .form-group { width: auto !important; margin: 0 8px 0 0; } .saywa-baja .btn { width: auto; margin: 0; } .saywa-baja > strong { flex-basis: 100%; font-size: 14px; margin-top: 4px; }
+.saywa-tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #e3e6ea; }
+.saywa-tres > div { display: grid; gap: 5px; align-content: start; } .saywa-card .saywa-tres :is(i, svg) { font-size: 22px; } .saywa-card .saywa-tres strong span { font-size: inherit; color: inherit; } .saywa-tres div > span { font-size: 14.5px; line-height: 1.45; }
+.saywa-ancha { max-width: 1240px; } #dis_paso { gap: 6px; margin-bottom: 14px; border: 0; flex-wrap: wrap; } #dis_paso .nav-link { padding: 9px 18px 9px 11px; border: 1px solid #d8dee4; border-radius: 10px; background: #fff; text-transform: none; }
+#dis_paso .nav-link.active { background: #325d88; border-color: #325d88; color: #fff; } #dis_paso .nav-link.active .n { background: #fff; }
+.saywa-ancha .tab-pane { display: none; gap: 14px; } .saywa-ancha .tab-pane.active { display: grid; }
+@media (min-width: 992px) { .saywa-card.saywa-vista { position: sticky; top: 74px; } }

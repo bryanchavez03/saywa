@@ -1,0 +1,25 @@
+# Publica la portada (carpeta web) en https://bryanchavez03.github.io/saywa/app/
+# sin tocar el manual, que esta en la raiz de la misma pagina.
+name: Portada
+
+on:
+  push:
+    branches: [v030]
+    paths: ['web/**', '.github/workflows/portada.yaml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juntar las imagenes
+        run: cp inst/saywa/www/galeria/lamina_clasica_satelital.jpg inst/saywa/www/galeria/lamina_circulos_ndvi.jpg inst/saywa/www/saywa_hex.png web/
+      - uses: JamesIves/github-pages-deploy-action@v4.5.0
+        with:
+          branch: gh-pages
+          folder: web
+          target-folder: app

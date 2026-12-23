@@ -219,7 +219,8 @@ function(input, output, session) {
     dosis <- num[vapply(num, function(k) { u <- length(unique(d[[k]][!is.na(d[[k]])])); u >= 2 && u <= nrow(d) / 2 && u <= 30 }, logical(1))]
     updateSelectInput(session, "an_var", choices = num,
                       selected = c(setdiff(num, dosis), num)[1])
-    if(!length(num) && nrow(d) > 0)
+    # a design just made has no data yet: that is not a problem
+    if(!length(num) && nrow(d) > 0 && !identical(isolate(input$dis_paso), "disenar"))
       showNotification(paste("El fieldbook no tiene variables con datos para el ANOVA.",
                              "Llena en la Hoja de evaluaci\u00f3n una columna con n\u00fameros (por ejemplo rendimiento) y s\u00fabela."),
                        type = "warning", duration = 10)
@@ -626,6 +627,22 @@ function(input, output, session) {
         p(span(class = "lang-es", "Pega el link de tu Google Sheet o sube tu Excel para ver aqu\u00ed el fieldbook."),
           span(class = "lang-en", "Paste your Google Sheet link or upload your Excel to see the fieldbook here.")))
   })
+
+  # layout of the trial, as it goes in the field
+  output$dis_hay <- reactive(isTRUE(has_fb()))
+  outputOptions(output, "dis_hay", suspendWhenHidden = FALSE)
+  output$dis_croquis <- renderPlot({
+    d <- tryCatch(fb_ready(), error = function(e) NULL)
+    validate(need(!is.null(d) && nrow(d) > 1, "El croquis sale cuando el fieldbook tiene filas y columnas."))
+    f <- fill_col(); l <- if(isTRUE(input$col_label %in% names(d))) as.character(d[[input$col_label]]) else ""
+    d$.f <- factor(as.character(d[[f]]), levels = levels_fill()); d$.l <- l
+    ggplot2::ggplot(d, ggplot2::aes(x = .data$cols, y = .data$rows, fill = .data$.f)) +
+      ggplot2::geom_tile(color = "white", linewidth = 1.6) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$.l), size = 4, fontface = "bold", color = "white") +
+      ggplot2::scale_fill_manual(values = stats::setNames(unname(palette()), levels_fill()), name = NULL) +
+      ggplot2::coord_equal(ratio = min(2, max(0.5, input$largo / input$ancho))) + ggplot2::theme_void(base_size = 14) +
+      ggplot2::theme(legend.position = "bottom")
+  }, res = 96)
 
   output$fb_table <- DT::renderDT({
     es <- !identical(input$lang, "en")
@@ -1107,15 +1124,33 @@ function(input, output, session) {
     key <- paste(round(p$lon, 2), round(p$lat, 2))
     if(identical(isolate(escena3d_key()), key)) return()
     escena3d_key(key)
-    # a date with the point clear, as in the sheet; if it is not found in time, the
-    # one with fewer clouds in the scene, and the key says it
-    sc <- withProgress(message = "Buscando una imagen sin nubes sobre tu terreno...", value = 0.5, tryCatch({
-      pt <- sf::st_buffer(sf::st_transform(sf::st_sfc(sf::st_point(c(p$lon, p$lat)), crs = 4326), 3857), 100)
-      z <- saywa:::saywa_s2_despejada(sf::st_transform(pt, 4326), segundos = 25)
-      if(is.null(z)) NULL else list(id = z$ids[1], fecha = format(z$fecha, "%d/%m/%Y"), nubes = z$nubes_terreno, limpia = TRUE)
-    }, error = function(e) NULL))
-    if(is.null(sc)) sc <- tryCatch(saywa:::saywa_s2_escena(p$lon, p$lat), error = function(e) NULL)
-    session$sendCustomMessage("saywa3dscene", if(is.null(sc)) list(id = NULL) else sc)
+    session$sendCustomMessage("saywa3dbusca", list(ya = TRUE))
+    isolate(escena_task$invoke(p$lon, p$lat, key, saywa_dev_path))
+  })
+  # in another process: here it stopped the whole app, up to 25 s. A date with the
+  # point clear, as in the sheet; if it is not found in time, the one with fewer
+  # clouds in the scene, and the key says it
+  escena_task <- ExtendedTask$new(function(lon, lat, key, dev) {
+    hace <- function(lon, lat, key, dev) {
+      if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
+        suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
+      de <- function(f) utils::getFromNamespace(f, "saywa")
+      sc <- tryCatch({
+        pt <- sf::st_buffer(sf::st_transform(sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326), 3857), 100)
+        z <- de("saywa_s2_despejada")(sf::st_transform(pt, 4326), segundos = 25)
+        if(is.null(z)) NULL else list(id = z$ids[1], fecha = format(z$fecha, "%d/%m/%Y"), nubes = z$nubes_terreno, limpia = TRUE)
+      }, error = function(e) NULL)
+      if(is.null(sc)) sc <- tryCatch(de("saywa_s2_escena")(lon, lat), error = function(e) NULL)
+      list(key = key, sc = sc)
+    }
+    if(use_mirai) mirai::mirai(hace(lon, lat, key, dev), hace = hace, lon = lon, lat = lat, key = key, dev = dev, .timeout = 60000) else
+      promises::promise_resolve(hace(lon, lat, key, NULL))
+  })
+  observe({
+    if(!escena_task$status() %in% c("success", "error")) return()
+    x <- tryCatch(escena_task$result(), error = function(e) NULL)
+    if(!is.null(x) && !identical(x$key, isolate(escena3d_key()))) return()
+    session$sendCustomMessage("saywa3dscene", if(is.null(x$sc)) list(id = NULL) else x$sc)
   })
 
   # NDVI de las ultimas fechas despejadas, recortado al terreno (tira de fechas) ----
@@ -1138,7 +1173,7 @@ function(input, output, session) {
   })
   observeEvent(input$fechas_go, {
     g <- fechas_geo()
-    if(is.null(g)) { session$sendCustomMessage("saywafechas", list(error = "Primero marca tu terreno: pulsa Dibujar, o pega sus esquinas en Mi terreno.")); return() }
+    if(is.null(g)) { session$sendCustomMessage("saywafechas", list(falta = TRUE)); return() }
     if(identical(fechas_task$status(), "running")) return()
     fechas_de(fechas_clave(g))
     session$sendCustomMessage("saywafechas", list(espera = TRUE))
@@ -1150,7 +1185,7 @@ function(input, output, session) {
     g <- isolate(fechas_geo())
     # another field while it was working: that answer is not of this one
     if(is.null(g) || !identical(isolate(fechas_de()), fechas_clave(g))) { session$sendCustomMessage("saywafechas", list(borra = TRUE)); return() }
-    session$sendCustomMessage("saywafechas", if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x))
+    session$sendCustomMessage("saywafechas", if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x, desde = format(attr(x, "desde"), "%d/%m/%Y")))
   })
   observeEvent(fechas_geo(), {
     if(nzchar(fechas_de()) && !identical(fechas_de(), if(is.null(fechas_geo())) "" else fechas_clave(fechas_geo())))
@@ -1248,7 +1283,8 @@ function(input, output, session) {
   # the reason of the last failure stays on the page (not only a notice that
   # disappears and leaves "choose the sowing date")
   clima_error <- reactiveVal(NULL)
-  clima <- eventReactive(input$clima_go, {
+  clima <- eventReactive(list(input$clima_go, clima_auto()), {
+    req(input$clima_go > 0 || clima_auto() > 0)
     req(is.finite(input$lat), is.finite(input$lon))
     fin <- if(isTRUE(input$clima_hasta_hoy)) NULL else input$clima_cosecha
     clima_error(NULL)
@@ -1274,35 +1310,73 @@ function(input, output, session) {
     content = function(file) ggplot2::ggsave(file, saywa::saywa_clima_extra_plot(clima(), font = input$font),
                                              width = 16, height = 12, units = "cm", dpi = 600, bg = "white"))
 
+  # Clima opens with its answer: it is asked by itself the first time in a place
+  clima_auto <- reactiveVal(0); clima_visto <- ""
+  observe({
+    req(identical(input$tabs, "Clima"), is.finite(input$lat), is.finite(input$lon))
+    k <- paste(round(input$lat, 3), round(input$lon, 3))
+    if(!identical(k, clima_visto)) { clima_visto <<- k; isolate(clima_auto(clima_auto() + 1)) }
+  })
+
+  cielo_icono <- function(x) {
+    if(grepl("torment", x)) "cloud-bolt" else if(grepl("niev|graniz", x)) "snowflake" else
+      if(grepl("lluv|llov|chub|aguac", x)) "cloud-showers-heavy" else if(grepl("niebla|neblina", x)) "smog" else
+        if(grepl("despejado", x)) "sun" else if(grepl("parcial", x)) "cloud-sun" else "cloud"
+  }
+  dia_corto <- function(f, hoy) {
+    if(f == hoy) return(tr("Hoy", "Today"))
+    k <- as.POSIXlt(f)$wday + 1
+    tagList(tr(c("Dom", "Lun", "Mar", "Mi\u00e9", "Jue", "Vie", "S\u00e1b")[k], c("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[k]), format(f, " %d"))
+  }
+  # what a farmer has to look at in the next 7 days, with the limit that was used
+  clima_avisos <- function(p) {
+    p <- utils::head(p, 7); d <- function(k) paste(format(p$fecha[k], "%d/%m"), collapse = ", ")
+    out <- list()
+    frio <- which(is.finite(p$tmin) & p$tmin <= 3)
+    if(length(frio)) {
+      m <- min(p$tmin[frio])
+      out <- c(out, list(list("mal", "snowflake", if(m <= 0) tr("Helada probable", "Frost likely") else tr("Riesgo de helada", "Frost risk"),
+        tr(sprintf("%s: m\u00ednima de hasta %.0f \u00b0C. En hondonadas puede bajar m\u00e1s.", d(frio), m), sprintf("%s: minimum down to %.0f \u00b0C. Hollows can be colder.", d(frio), m)))))
+    }
+    agua <- which(is.finite(p$lluvia) & p$lluvia >= 20)
+    if(length(agua)) out <- c(out, list(list("mal", "cloud-showers-heavy", tr("Lluvia fuerte", "Heavy rain"),
+        tr(sprintf("%s: hasta %.0f mm en un d\u00eda. Revisa drenajes y no abones antes.", d(agua), max(p$lluvia[agua])), sprintf("%s: up to %.0f mm in a day. Check drains and do not fertilise before.", d(agua), max(p$lluvia[agua]))))))
+    calor <- which(is.finite(p$tmax) & p$tmax >= 35)
+    if(length(calor)) out <- c(out, list(list("mal", "temperature-high", tr("Calor extremo", "Extreme heat"),
+        tr(sprintf("%s: m\u00e1xima de hasta %.0f \u00b0C.", d(calor), max(p$tmax[calor])), sprintf("%s: maximum up to %.0f \u00b0C.", d(calor), max(p$tmax[calor]))))))
+    if(!is.null(p$viento_max) && any(is.finite(p$viento_max))) {
+      ok <- which(is.finite(p$viento_max) & p$viento_max <= 15 & is.finite(p$lluvia) & p$lluvia < 1)
+      out <- c(out, list(if(length(ok)) list("bien", "spray-can-sparkles", tr("D\u00edas para fumigar", "Days to spray"),
+        tr(paste0(d(ok), ": sin lluvia y viento m\u00e1ximo de 15 km/h. Mide el viento en el campo antes de aplicar."), paste0(d(ok), ": no rain and wind up to 15 km/h. Measure the wind in the field before spraying."))) else
+        list("ojo", "wind", tr("Sin d\u00edas claros para fumigar", "No clear days to spray"),
+        tr("Cada d\u00eda tiene lluvia o viento de m\u00e1s de 15 km/h. Busca las horas calmadas de la ma\u00f1ana.", "Every day has rain or wind above 15 km/h. Look for the calm hours of the morning."))))
+    }
+    lapply(out, function(a) div(class = paste("saywa-aviso", a[[1]]), icon(a[[2]]), div(tags$strong(a[[3]]), tags$span(a[[4]]))))
+  }
+
   output$clima_now <- renderUI({
     x <- clima()
+    if(!is.null(clima_error())) return(div(class = "saywa-aviso ojo", icon("cloud"), div(tags$strong(tr("El servicio del clima no respondi\u00f3", "The weather service did not answer")),
+      tags$span(clima_error()), tags$button(type = "button", class = "btn btn-sm btn-outline-primary", onclick = "document.getElementById('clima_go').click()", tr("Probar otra vez", "Try again")))))
     req(x)
-    a <- x$actual
-    tile <- function(valor, etiqueta, ico) {
-      div(class = "saywa-wx-tile", icon(ico),
-          div(class = "saywa-wx-val", valor), div(class = "saywa-wx-lab", etiqueta))
-    }
+    a <- x$actual; p <- utils::head(x$pronostico, 7); hoy <- p$fecha[1]
     tagList(
-      div(class = "saywa-wx-now",
-          tile(sprintf("%.1f \u00b0C", a$temperatura), a$cielo, "temperature-half"),
-          tile(sprintf("%s %%", a$humedad), "humedad", "droplet"),
-          tile(sprintf("%.1f mm", a$lluvia), "lluvia ahora", "cloud-rain"),
-          tile(sprintf("%.0f km/h", a$viento), "viento", "wind")),
+      div(class = "saywa-ahora",
+          div(class = "saywa-ahora-t", icon(cielo_icono(a$cielo)), div(tags$b(sprintf("%.0f \u00b0C", a$temperatura)), tags$span(a$cielo))),
+          div(class = "saywa-ahora-d",
+              div(icon("droplet"), tags$b(sprintf("%.0f %%", a$humedad)), tr("humedad", "humidity")),
+              div(icon("cloud-rain"), tags$b(sprintf("%.1f mm", a$lluvia)), tr("lluvia", "rain")),
+              div(icon("wind"), tags$b(sprintf("%.0f km/h", a$viento)), tr("viento", "wind")))),
+      div(class = "saywa-avisos", clima_avisos(x$pronostico)),
+      div(class = "saywa-dias", role = "list", lapply(seq_len(nrow(p)), function(i) {
+        r <- p[i, ]
+        div(class = "saywa-dia", role = "listitem", title = r$cielo,
+            tags$span(class = "d", dia_corto(r$fecha, hoy)), icon(cielo_icono(r$cielo)),
+            tags$b(sprintf("%.0f\u00b0", r$tmax)), tags$span(class = "min", sprintf("%.0f\u00b0", r$tmin)),
+            tags$span(class = "ll", sprintf("%.0f mm", r$lluvia), if(!is.na(r$prob_lluvia)) tags$small(sprintf("%.0f %%", r$prob_lluvia))))
+      })),
       tags$small(class = "text-muted",
-                 paste0("Actualizado: ", format(a$hora, "%d/%m/%Y %H:%M"),
-                        " (hora local). Fuente: Open-Meteo.")),
-      tags$h6(class = "saywa-wx-h", "Pron\u00f3stico"),
-      tags$table(class = "table table-sm saywa-wx-table",
-                 tags$thead(tags$tr(tags$th("D\u00eda"), tags$th("M\u00e1x"), tags$th("M\u00edn"),
-                                    tags$th("Lluvia"), tags$th("Prob."), tags$th("Cielo"))),
-                 tags$tbody(lapply(seq_len(nrow(x$pronostico)), function(i) {
-                   r <- x$pronostico[i, ]
-                   tags$tr(tags$td(format(r$fecha, "%d/%m")),
-                           tags$td(sprintf("%.0f\u00b0", r$tmax)), tags$td(sprintf("%.0f\u00b0", r$tmin)),
-                           tags$td(sprintf("%.1f mm", r$lluvia)),
-                           tags$td(if(is.na(r$prob_lluvia)) "-" else paste0(r$prob_lluvia, " %")),
-                           tags$td(r$cielo))
-                 })))
+                 paste0(format(a$hora, "%d/%m/%Y %H:%M"), " (hora local). Open-Meteo, pron\u00f3stico de un modelo: no es una estaci\u00f3n en tu campo."))
     )
   })
 
@@ -1310,7 +1384,7 @@ function(input, output, session) {
     x <- clima()
     validate(need(is.null(clima_error()), clima_error()))
     validate(need(!is.null(x) && !is.null(x$campania) && nrow(x$campania) > 1,
-                  "Elige la fecha de siembra y presiona \"Consultar clima\"."))
+                  "Buscando el clima de tu campa\u00f1a..."))
     f <- tempfile(fileext = ".png")
     # same size as the download (16 x 20 cm, the text width of an A4 page),
     # so what is seen is what goes into the thesis
@@ -1613,8 +1687,10 @@ function(input, output, session) {
     }
   })
 
+  output$lam_hay <- reactive(isTRUE(input$make > 0))
+  outputOptions(output, "lam_hay", suspendWhenHidden = FALSE)
   output$sheet_plot <- renderImage({
-    validate(need(input$make > 0, "Presiona \"Generar l\u00e1mina\"."))
+    req(input$make > 0)
     s <- sheet()
     f <- tempfile(fileext = ".png")
     saywa:::saywa_font(attr(s$plot, "saywa_letra"))   # made in another process
@@ -2114,6 +2190,61 @@ function(input, output, session) {
     x
   })
 
+  # the field in use, above every tab: what is known of it so far
+  ndvi_ultimo <- reactiveVal(NULL); riego_proximo <- reactiveVal(NULL)
+  observeEvent(fechas_task$status(), {
+    if(!identical(fechas_task$status(), "success")) return()
+    x <- tryCatch(fechas_task$result(), error = function(e) NULL)
+    if(length(x) && is.null(x$error)) ndvi_ultimo(list(v = x[[length(x)]]$media, f = as.Date(x[[length(x)]]$fecha), de = fechas_de()))
+  })
+  donde <- function() paste(round(input$lat, 3), round(input$lon, 3))
+  observeEvent(riego(), riego_proximo(list(f = riego()$resumen$proximo, de = donde())))
+  terreno_ha <- reactive({
+    g <- dibujo(); if(is.null(g)) return(NA_real_)
+    s2 <- suppressMessages(sf::sf_use_s2(!requireNamespace("lwgeom", quietly = TRUE))); on.exit(suppressMessages(sf::sf_use_s2(s2)))
+    as.numeric(sf::st_area(g)) / 1e4
+  })
+  # the area of the irrigation is that of the field, while nobody writes another
+  area_puesta <- NA_real_
+  observeEvent(terreno_ha(), {
+    if(is.finite(terreno_ha()) && (!isTRUE(is.finite(input$riego_area)) || isTRUE(abs(input$riego_area - area_puesta) < 1e-6))) {
+      area_puesta <<- round(terreno_ha(), 3); updateNumericInput(session, "riego_area", value = area_puesta)
+    }
+  })
+  output$franja <- renderUI({
+    ha <- terreno_ha(); g <- dibujo(); n <- ndvi_ultimo(); r <- riego_proximo()
+    lugar <- if(nzchar(trimws(if(is.null(input$place)) "" else input$place))) input$place else sprintf("%.4f, %.4f", input$lat, input$lon)
+    dato <- function(es, en, v) div(class = "saywa-franja-d", tags$span(tr(es, en)), tags$b(v))
+    tagList(
+      div(class = "saywa-franja-n", icon("location-dot"), tags$b(lugar)),
+      if(is.finite(ha)) dato("Terreno", "Field", paste(format(round(ha, 2), nsmall = 2), "ha")) else
+        if(sin_fb()) div(class = "saywa-franja-d", tags$span(tr("Todav\u00eda no marcaste tu terreno", "You have not marked your field yet"))),
+      if(!is.null(n) && !is.null(g) && identical(n$de, fechas_clave(sf::st_transform(g, 4326)))) dato("NDVI", "NDVI", paste0(format(n$v, nsmall = 2, digits = 2), " (", format(n$f, "%d/%m"), ")")),
+      if(!is.null(r) && identical(r$de, donde())) dato("Pr\u00f3ximo riego", "Next irrigation", if(is.na(r$f)) "\u2014" else format(r$f, "%d/%m/%Y")),
+      tags$button(type = "button", class = "btn btn-sm btn-outline-primary", onclick = "saywaGo('Terreno')",
+                  if(is.finite(ha)) tr("Cambiar", "Change") else tr("Marcar mi terreno", "Mark my field")))
+  })
+
+  output$riego_hoy <- renderUI({
+    if(input$riego_go < 1) return(div(class = "saywa-vacio", icon("droplet"), div(tags$strong(tr("\u00bfCu\u00e1ndo y cu\u00e1nto regar?", "When and how much to irrigate?")),
+      tags$span(tr("Elige tu cultivo y la fecha de siembra, y pulsa Calcular riego.", "Choose your crop and the sowing date, and press Compute irrigation.")))))
+    x <- riego(); cal <- x$calendario; hoy <- saywa:::saywa_hoy(input$lon); f <- x$resumen$proximo
+    if(is.na(f)) return(div(class = "saywa-vacio", icon("circle-check"), div(tags$strong(tr("No hace falta regar", "No need to irrigate")),
+      tags$span(tr("Con la lluvia prevista, el suelo no llega al punto de riego en este periodo.", "With the expected rain the soil does not reach the irrigation point in this period.")))))
+    k <- cal[cal$fecha == f, ][1, ]; names(k)[1:8] <- c("fecha", "dds", "riego", "fuente", "neto", "bruto", "vol", "horas"); dias <- as.numeric(f - hoy)
+    cuando <- if(dias <= 0) tr("Riega hoy", "Irrigate today") else if(dias == 1) tr("Riega ma\u00f1ana", "Irrigate tomorrow") else
+      tr(sprintf("Riega el %s", format(f, "%d/%m/%Y")), sprintf("Irrigate on %s", format(f, "%d/%m/%Y")))
+    tagList(
+      div(class = "saywa-ahora",
+          div(class = "saywa-ahora-t", icon("droplet"), div(tags$b(cuando), tags$span(if(dias > 1) tr(sprintf("faltan %d d\u00edas", dias), sprintf("in %d days", dias))))),
+          div(class = "saywa-ahora-d",
+              div(tags$b(sprintf("%.0f mm", k$bruto)), tr("l\u00e1mina a aplicar", "depth to apply")),
+              if(is.finite(k$vol)) div(tags$b(paste(format(round(k$vol), big.mark = " "), "m\u00b3")), tr("volumen", "volume")),
+              if(is.finite(k$horas)) div(tags$b(sprintf("%.1f h", k$horas)), tr("de riego", "of irrigation")),
+              if(is.finite(k$vol) && isTRUE(input$riego_costo > 0)) div(tags$b(paste("S/", format(round(k$vol * input$riego_costo, 2), nsmall = 2, big.mark = " "))), tr("de agua", "of water")))),
+      if(dias > 16) tags$small(class = "text-muted", tr("Esa fecha est\u00e1 m\u00e1s all\u00e1 del pron\u00f3stico: sale de un a\u00f1o t\u00edpico. Vuelve a calcular cada semana.", "That date is beyond the forecast: it comes from a typical year. Compute again every week.")))
+  })
+
   output$riego_resumen <- renderUI({
     x <- riego(); r <- x$resumen
     caja <- function(valor, es, en, ic) {
@@ -2134,8 +2265,7 @@ function(input, output, session) {
         caja(mm(r$riego_bruto), "Riego bruto", "Gross irrigation", "faucet-drip"),
         caja(if(is.finite(r$volumen_m3)) paste(format(round(r$volumen_m3), big.mark = " "), "m\u00b3") else "\u2014",
              "Volumen (indica el \u00e1rea)", "Volume (give the area)", "water"),
-        caja(if(!is.na(r$proximo)) format(r$proximo, "%d/%m/%Y") else "\u2014",
-             "Pr\u00f3ximo riego", "Next irrigation", "calendar-check")),
+        caja(sprintf("%d", sum(x$calendario[[3]] == "Por hacer")), "Riegos por hacer", "Irrigations to do", "calendar-check")),
     if(!is.null(an) && nrow(an) > 2) tags$p(class = "small",
       sprintf("Seg\u00fan el clima de cada a\u00f1o (%d-%d), el riego bruto del ciclo ir\u00eda de %.0f a %.0f mm (mediana %.0f). El plan usa un a\u00f1o t\u00edpico; para dimensionar un reservorio mira el valor alto.",
               min(an$anio), max(an$anio), min(an$riego_bruto), max(an$riego_bruto), stats::median(an$riego_bruto))),
@@ -2203,7 +2333,7 @@ function(input, output, session) {
     "riego_cultivo", "riego_siembra", "riego_ciclo", "riego_modo", "riego_etapa", "riego_kc",
     "riego_kc_ini", "riego_kc_med", "riego_kc_fin", "riego_l1", "riego_l2", "riego_l3",
     "riego_l4", "riego_textura", "riego_cc", "riego_pmp", "riego_zr", "riego_p",
-    "riego_sistema", "riego_ef", "riego_area", "riego_caudal", "riego_zr_ini", "riego_pasado", "riego_hechos",
+    "riego_sistema", "riego_ef", "riego_area", "riego_caudal", "riego_costo", "riego_zr_ini", "riego_pasado", "riego_hechos",
     "source", "gsheet_url", "gsheet_tab", "col_rows", "col_cols", "col_label", "col_fill")
 
   output$proy_save <- downloadHandler(
@@ -2549,6 +2679,7 @@ function(input, output, session) {
     }
     d <- file.path(tempdir(), paste0("carto_", as.integer(stats::runif(1, 1, 1e6))))
     dir.create(d, showWarnings = FALSE)
+    carto_mia(FALSE)
     ok <- tryCatch({ utils::unzip(input$carto_zip$datapath, exdir = d); TRUE },
                    error = function(e) FALSE)
     if (!ok) {
@@ -2564,6 +2695,29 @@ function(input, output, session) {
     carto_capas(cap)
   })
 
+  # without any file: the districts of the province of the field (INEI, geoperu)
+  observeEvent(input$carto_mio, {
+    x <- withProgress(message = "Buscando tu provincia...", value = 0.5, tryCatch({
+      s2 <- suppressMessages(sf::sf_use_s2(FALSE)); on.exit(suppressMessages(sf::sf_use_s2(s2)))
+      p <- sf::st_transform(sf::st_as_sf(as.data.frame(geoperu::peru)), 4326)
+      k <- suppressMessages(sf::st_intersects(sf::st_sfc(sf::st_point(c(input$lon, input$lat)), crs = 4326), p))[[1]][1]
+      if(is.na(k)) stop("Tu punto est\u00e1 fuera del Per\u00fa: sube tus capas en un .zip.")
+      p <- p[p$provincia == p$provincia[k] & p$departamento == p$departamento[k], ]
+      d <- tempfile("carto_"); dir.create(d)
+      esc <- function(z, n) sf::st_write(z, file.path(d, paste0(n, ".shp")), quiet = TRUE, layer_options = "ENCODING=UTF-8")
+      esc(p["distrito"], "distritos")
+      esc(sf::st_sf(nombre = p$provincia[1], geometry = suppressMessages(sf::st_union(sf::st_make_valid(sf::st_geometry(p))))), "limite")
+      list(dir = d, capas = saywa::saywa_carto_capas(d), prov = p$provincia[1], dep = p$departamento[1])
+    }, error = function(e) e))
+    if(inherits(x, "error")) return(showNotification(conditionMessage(x), type = "warning", duration = 8))
+    carto_src(x$dir); carto_mia(TRUE); carto_capas(x$capas)
+    nom <- function(z) tools::toTitleCase(tolower(z))
+    updateTextInput(session, "carto_titulo", value = paste("Distritos de la provincia de", nom(x$prov)))
+    updateTextInput(session, "carto_sub", value = nom(x$dep))
+    updateTextInput(session, "carto_fuente", value = "INEI (paquete geoperu)")
+    showNotification("Listo: pulsa Generar mapa.", type = "message", duration = 6)
+  })
+  carto_mia <- reactiveVal(FALSE)
   output$carto_roles <- renderUI({
     cap <- carto_capas(); req(cap)
     pols <- cap$capa[grepl("Polygon|POLYGON", cap$geometria)]
@@ -2580,7 +2734,7 @@ function(input, output, session) {
                     l0 <- pols[grepl("limit|ambit|predio|parcela|area", pols, ignore.case = TRUE)]
                     if (length(l0)) l0[1] else if (length(pols)) pols[1] else ""
                   }),
-      selectInput("carto_div", tr("Divisiones", "Divisions"), choices = sel(pols)),
+      selectInput("carto_div", tr("Divisiones", "Divisions"), choices = sel(pols), selected = if(isTRUE(carto_mia()) && "distritos" %in% pols) "distritos" else ""),
       conditionalPanel("input.carto_div !== ''",
         selectInput("carto_div_campo", tr("Nombre de cada divisi\u00f3n", "Name of each division"),
                     choices = NULL)),

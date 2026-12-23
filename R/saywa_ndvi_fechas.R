@@ -2,7 +2,7 @@
 # The same path as the sheet (clear date, Level-2A, smooth cells cut to the field),
 # so both give the same value. A list, oldest first, of: fecha, media, cambio (against
 # the date before), and the pictures "ndvi" and "dif" in Web Mercator with their corners
-saywa_ndvi_fechas <- function(terreno, n = 6, dias = 240, segundos = 60) {
+saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa = 20) {
   pol <- sf::st_union(sf::st_geometry(sf::st_transform(terreno, 4326)))
   xy <- suppressWarnings(sf::st_coordinates(sf::st_centroid(pol)))
   epsg <- (if(xy[1, 2] < 0) 32700 else 32600) + min(60, floor((xy[1, 1] + 180) / 6) + 1)
@@ -10,13 +10,13 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 240, segundos = 60) {
   ha <- as.numeric(sf::st_area(pol)) / 1e4
   if(ha > 5000) stop("El terreno pasa de 5000 ha: d\u00edvidelo para ver el NDVI por fechas.", call. = FALSE)
   if(ha < 0.04) stop("El terreno es m\u00e1s chico que cuatro p\u00edxeles de Sentinel-2 (400 m\u00b2).", call. = FALSE)
-  f <- tryCatch(saywa_s2_fechas(pol, dias = dias, todas = TRUE, max_revisar = 30, segundos = segundos), error = function(e) {
+  f <- tryCatch(saywa_s2_revisar(pol, dias, 0.02, TRUE, 90, segundos, 0.08, hasta = n, max_escena = 0.9, separa = separa), error = function(e) {
     if(grepl("connect|resolve|time|HTTP|SSL|proxy|internet", conditionMessage(e), ignore.case = TRUE))
       stop("No se pudo entrar al cat\u00e1logo de Sentinel-2. Revisa tu internet y prueba otra vez.", call. = FALSE)
     stop(e)
   })
-  f <- utils::head(f$fecha[f$despejada], n)
-  if(!length(f)) stop("No hay fechas sin nubes sobre este terreno en los \u00faltimos ", dias, " d\u00edas.", call. = FALSE)
+  desde <- attr(f, "desde"); f <- utils::head(f$fecha[f$despejada], n)
+  if(!length(f)) stop("No hay fechas sin nubes sobre este terreno desde el ", format(desde, "%d/%m/%Y"), ". En la selva pasa en \u00e9poca de lluvias.", call. = FALSE)
   bb <- as.numeric(sf::st_bbox(pol)); bb <- c(floor(bb[1:2] / 10) - 3, ceiling(bb[3:4] / 10) + 3) * 10
   # cells of 1 m for the edge, larger when the field is
   k <- c(10, 5, 2, 1)[findInterval(ha, c(0, 100, 400, 1600))]
@@ -37,6 +37,7 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 240, segundos = 60) {
     antes <- list(r = r, m = m)
   }
   if(!length(out)) stop("No se pudieron leer las im\u00e1genes de Sentinel-2. Prueba otra vez en unos minutos.", call. = FALSE)
+  attr(out, "desde") <- desde
   out
 }
 

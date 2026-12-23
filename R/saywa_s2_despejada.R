@@ -99,40 +99,58 @@ saywa_s2_lista <- function(pol, n = 80) {
 #' }
 saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE, max_revisar = 40, segundos = 75,
                             max_azul = 0.08) {
+  saywa_s2_revisar(terreno, dias, max_nubes, todas, max_revisar, segundos, max_azul)
+}
+
+# the search itself, from the latest date back. `hasta`: stops with that many clear
+# dates; `separa`: days between them (dates of the same week say the same); `max_escena`:
+# scenes with more clouds than this are not even opened. The attribute "desde" is the
+# oldest date that was looked at: with it nobody says "no more dates" without having looked
+saywa_s2_revisar <- function(terreno, dias, max_nubes, todas, max_revisar, segundos, max_azul, hasta = Inf, max_escena = 1, separa = 0) {
   for(p in c("curl", "jsonlite", "terra")) saywa_need(p)
   if(!inherits(terreno, c("sf", "sfc")) || is.na(sf::st_crs(terreno))) stop("El terreno debe tener coordenadas.", call. = FALSE)
   pol <- sf::st_convex_hull(sf::st_union(sf::st_geometry(terreno)))
   bb <- as.numeric(sf::st_bbox(sf::st_transform(pol, 4326)))
   hoy <- Sys.Date()
-  it <- saywa_stac_buscar(list(collections = I("sentinel-2-l2a"), bbox = bb, limit = 100,
-                               datetime = paste0(hoy - dias, "T00:00:00Z/", hoy + 1, "T23:59:59Z"),
-                               sortby = list(list(field = "properties.datetime", direction = "desc"))))
-  vacio <- data.frame(fecha = as.Date(character(0)), nubes_terreno = numeric(0), nubes_escena = numeric(0),
-                      azul = numeric(0), despejada = logical(0))
-  if(!length(it)) return(vacio)
-  x <- data.frame(fecha = as.Date(substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)),
-                  nubes = vapply(it, function(i) { v <- i$properties[["eo:cloud_cover"]]; if(is.null(v)) NA_real_ else v / 100 }, numeric(1)),
-                  href = vapply(it, function(i) { v <- i$assets$scl$href; if(is.null(v)) "" else v }, ""),
-                  blue = vapply(it, function(i) { v <- i$assets$blue$href; if(is.null(v)) "" else v }, ""),
-                  resta = vapply(it, function(i) saywa_s2_resta(i$properties), numeric(1)))
-  x <- x[nzchar(x$href), ]
-  x <- x[order(-as.numeric(x$fecha), x$nubes), ]
+  out <- data.frame(fecha = as.Date(character(0)), nubes_terreno = numeric(0), nubes_escena = numeric(0),
+                    azul = numeric(0), despejada = logical(0))
   gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
-  t0 <- Sys.time(); out <- vacio; leidas <- 0; fallas <- 0
-  for(i in seq_len(nrow(x))) {
-    if(leidas >= max_revisar || as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) break
-    # the same day comes in more than one tile: one that covers the field is enough
-    if(x$fecha[i] %in% out$fecha) next
-    leidas <- leidas + 1
-    n <- tryCatch(suppressWarnings(saywa_scl_nubes(x$href[i], pol)), error = function(e) { fallas <<- fallas + 1; NA_real_ })
-    if(fallas >= 4 && !nrow(out)) stop("No se pudo leer el mapa de nubes de Sentinel-2.", call. = FALSE)
-    if(is.na(n)) next
-    az <- if(n <= max_nubes) tryCatch(suppressWarnings(saywa_s2_azul(x$href[i], x$blue[i], pol, x$resta[i])), error = function(e) NA_real_) else NA_real_
-    limpia <- n <= max_nubes && !isTRUE(az > max_azul)
-    out <- rbind(out, data.frame(fecha = x$fecha[i], nubes_terreno = round(n, 3), nubes_escena = x$nubes[i],
-                                 azul = round(az, 3), despejada = limpia))
-    if(!todas && limpia) break
+  t0 <- Sys.time(); leidas <- 0; fallas <- 0; desde <- hoy + 1; sigue <- TRUE
+  # the catalogue gives 100 scenes at a time: a long search goes in pieces
+  tramos <- if(dias <= 200) list(c(0, dias)) else lapply(seq(0, dias - 1, by = 100), function(a) c(a, min(dias, a + 100)))
+  for(tr in tramos) {
+    if(!sigue) break
+    q <- list(collections = I("sentinel-2-l2a"), bbox = bb, limit = 100,
+              datetime = paste0(hoy - tr[2], "T00:00:00Z/", hoy + 1 - tr[1], "T23:59:59Z"),
+              sortby = list(list(field = "properties.datetime", direction = "desc")))
+    if(max_escena < 1) q$query <- list("eo:cloud_cover" = list(lte = 100 * max_escena))
+    it <- saywa_stac_buscar(q)
+    if(!length(it)) { desde <- hoy - tr[2]; next }
+    x <- data.frame(fecha = as.Date(substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)),
+                    nubes = vapply(it, function(i) { v <- i$properties[["eo:cloud_cover"]]; if(is.null(v)) NA_real_ else v / 100 }, numeric(1)),
+                    href = vapply(it, function(i) { v <- i$assets$scl$href; if(is.null(v)) "" else v }, ""),
+                    blue = vapply(it, function(i) { v <- i$assets$blue$href; if(is.null(v)) "" else v }, ""),
+                    resta = vapply(it, function(i) saywa_s2_resta(i$properties), numeric(1)))
+    x <- x[nzchar(x$href) & (is.na(x$nubes) | x$nubes <= max_escena), ]
+    x <- x[order(-as.numeric(x$fecha), x$nubes), ]
+    for(i in seq_len(nrow(x))) {
+      if(leidas >= max_revisar || as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) { sigue <- FALSE; break }
+      # the same day comes in more than one tile: one that covers the field is enough
+      if(x$fecha[i] %in% out$fecha) next
+      if(any(abs(as.numeric(out$fecha[out$despejada] - x$fecha[i])) < separa)) next
+      leidas <- leidas + 1; desde <- min(desde, x$fecha[i])
+      n <- tryCatch(suppressWarnings(saywa_scl_nubes(x$href[i], pol)), error = function(e) { fallas <<- fallas + 1; NA_real_ })
+      if(fallas >= 4 && !nrow(out)) stop("No se pudo leer el mapa de nubes de Sentinel-2.", call. = FALSE)
+      if(is.na(n)) next
+      az <- if(n <= max_nubes) tryCatch(suppressWarnings(saywa_s2_azul(x$href[i], x$blue[i], pol, x$resta[i])), error = function(e) NA_real_) else NA_real_
+      limpia <- n <= max_nubes && !isTRUE(az > max_azul)
+      out <- rbind(out, data.frame(fecha = x$fecha[i], nubes_terreno = round(n, 3), nubes_escena = x$nubes[i],
+                                   azul = round(az, 3), despejada = limpia))
+      if((!todas && limpia) || sum(out$despejada) >= hasta) { sigue <- FALSE; break }
+    }
+    if(sigue) desde <- hoy - tr[2]
   }
+  attr(out, "desde") <- desde
   out
 }
 
