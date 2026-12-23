@@ -39,7 +39,7 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
   stopifnot(is.numeric(lat), is.numeric(lon), abs(lat) <= 90, abs(lon) <= 180)
   dias <- max(1, min(16, round(dias)))
 
-  hoy <- Sys.Date()
+  hoy <- saywa_hoy(lon)
   vars_d <- c("temperature_2m_max", "temperature_2m_min", "temperature_2m_mean",
               "precipitation_sum", "et0_fao_evapotranspiration")
 
@@ -328,6 +328,10 @@ scales_pretty <- function(r) {
 # helpers -------------------------------------------------------------------
 
 `%||%` <- function(a, b) if(is.null(a)) b else a
+
+# today at the site, by its longitude: the server of the web app runs in UTC, and
+# after 7 pm in Peru its date is already tomorrow
+saywa_hoy <- function(lon) as.Date(format(Sys.time() + lon / 15 * 3600, "%Y-%m-%d", tz = "UTC"))
 
 saywa_meteo_get <- function(base, query) {
   url <- paste0(base, "?", paste0(names(query), "=",

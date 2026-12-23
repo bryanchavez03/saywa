@@ -26,3 +26,26 @@ test_that("Kc curve follows the four FAO-56 stages", {
   expect_equal(k[c(1, 11, 31, 51, 61)], c(0.3, 0.3, 1.2, 1.2, 0.6))
   expect_equal(k[21], 0.75)
 })
+
+test_that("past irrigations, growing roots and stress close the balance", {
+  f <- as.Date("2026-09-01") + 0:99
+  cl <- data.frame(fecha = f, et0 = 5, lluvia = rep(c(0, 0, 0, 8), 25))
+  x <- saywa_riego(cl, siembra = f[1], kc = c(0.4, 1.15, 0.5), etapas = c(20, 30, 30, 20), cc = 0.25,
+                   pmp = 0.12, zr = 0.6, zr_ini = 0.15, eficiencia = 0.8,
+                   riegos = data.frame(fecha = f[30], mm = 20), planificar_desde = f[70], hoy = f[70])
+  d <- x$diario
+  expect_equal(sum(d$etc_real), sum(d$lluvia_efectiva) + sum(d$riego_neto) + d$agotamiento[100])
+  expect_gt(x$resumen$dias_estres, 0)
+  expect_equal(d$riego_bruto[30], 20)
+  expect_true(all(x$calendario$fecha[x$calendario$riego == "Por hacer"] >= f[70]))
+})
+
+test_that("the typical year keeps real days", {
+  h <- data.frame(fecha = as.Date("2015-01-01") + 0:4000, et0 = 4)
+  h$lluvia <- ifelse(seq_len(4001) %% 10 == 0, 20 + as.integer(format(h$fecha, "%Y")) - 2015, 0)
+  a0 <- as.Date(paste0(2024:2016, "-02-01"))
+  n <- saywa_normal_series(h, as.Date("2027-02-01"), a0, 50, "tipico")
+  expect_equal(n$fecha[1], as.Date("2027-02-01"))
+  expect_equal(sum(n$lluvia > 0), 5)
+  expect_length(attr(n, "series"), 9)
+})

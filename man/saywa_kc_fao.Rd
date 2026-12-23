@@ -7,14 +7,22 @@
 saywa_kc_fao()
 }
 \value{
-\code{data.frame} con \code{cultivo}, \code{kc_ini}, \code{kc_med}, \code{kc_fin} y \code{nota}.
+\code{data.frame} con \code{cultivo}, \code{kc_ini}, \code{kc_med}, \code{kc_fin}, \code{nota},
+\code{l_ini}, \code{l_des}, \code{l_med}, \code{l_fin}, \code{region}, \code{zr} y \code{p}.
 }
 \description{
 Valores de Kc inicial, de mediados de temporada y final del Cuadro 12 de
 FAO-56 (Allen et al., 1998) para algunos cultivos. Son valores para un clima
-subhúmedo (humedad relativa mínima de 45 \% y viento de 2 m/s); FAO-56
+subhumedo (humedad relativa minima de 45 \% y viento de 2 m/s); FAO-56
 recomienda ajustarlos al clima local. Para otros cultivos usa
 \code{cultivo = "Personalizado"} en la app o escribe tus propios Kc.
+}
+\details{
+Trae ademas, como punto de partida, una duracion de etapas del Cuadro 11
+(\code{l_ini}, \code{l_des}, \code{l_med}, \code{l_fin}, en dias; \code{region} dice de donde es) y el
+limite inferior de la profundidad de raices (\code{zr}, m) y la fraccion \code{p} del
+Cuadro 22. Las etapas cambian mucho con la variedad y la zona: usa las de tu
+campo si las tienes. Los cultivos permanentes no llevan etapas (\code{NA}).
 }
 \examples{
 saywa_kc_fao()

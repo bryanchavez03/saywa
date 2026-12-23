@@ -9,6 +9,8 @@ reference:
       - saywa
   - title: "Del diseño al campo"
     contents:
+      - saywa_diseno
+      - saywa_anova
       - saywa_plots
       - saywa_georef
       - saywa_export
@@ -54,6 +56,7 @@ reference:
   - title: "Riego y suelos"
     contents:
       - saywa_riego
+      - saywa_riego_anios
       - saywa_riego_plot
       - saywa_kc_fao
       - saywa_suelos_fao

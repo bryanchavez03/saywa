@@ -22,6 +22,37 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
 * `saywa_parcela()`: de las esquinas del GPS (tabla, CSV, KML, GPX, GeoJSON o
   SHP) al polígono, con área, perímetro y cuadro de coordenadas.
 
+## Diseño experimental
+
+* `saywa_anova()`: DCA, DBCA, cuadrado latino y parcelas divididas, con uno o
+  dos factores. La unidad es la parcela: si hay varias plantas por parcela se
+  promedian. **Antes cada planta contaba como repetición y casi todo salía
+  significativo: vuelve a analizar los ensayos con varias plantas por parcela.**
+* La prueba no paramétrica usa Friedman cuando hay bloques, y las letras salen
+  de las mismas comparaciones que se informan (antes venían de otra prueba).
+* Un DCA creado en la app ya no se analiza como DBCA (tomaba `rep` por bloque).
+* Los supuestos se explican con palabras, con los datos alejados; se puede
+  transformar la variable y descargar el gráfico a 600 dpi.
+* `saywa_diseno()`: cuadrado latino, parcelas divididas y factoriales; guarda
+  la semilla del sorteo y avisa si el error queda con pocos grados de libertad.
+  La hoja de evaluación lleva todos los factores y varias plantas por parcela.
+* Se leen los CSV de Excel en español (punto y coma, coma decimal, tildes) y las
+  dosis escritas como números sirven de tratamiento.
+
+## Suelo y riego
+
+* La saturación de aluminio y la acidez cambiable se calculan siempre sobre la
+  CIC efectiva. **Antes, si el informe traía la CIC, salían varias veces más
+  bajas: revisa los suelos ácidos ya interpretados.**
+* El Excel de varias muestras entiende encabezados con unidades, acepta "<0.1" y
+  avisa de lo que no reconoce (antes esas columnas desaparecían).
+* Riego: la curva de Kc por etapas es lo normal (con valores de FAO-56), la raíz
+  crece con el cultivo, puedes anotar los riegos que hiciste y se avisa si hubo
+  falta de agua (Ks). El resto del ciclo usa los días reales de un año típico,
+  no el promedio diario, que pedía menos riego del necesario;
+  `saywa_riego_anios()` da el rango de los últimos 10 años.
+* La fecha del clima y del riego es la del lugar, no la del servidor.
+
 ## Cartografía (nueva)
 
 * Hoja A3 completa: mapa, información, leyenda con todo lo que está en el mapa

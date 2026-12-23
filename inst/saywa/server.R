@@ -113,25 +113,44 @@ function(input, output, session) {
   observeEvent(input$dis_crear, {
     if(!requireNamespace("inti", quietly = TRUE))
       return(showNotification('Instala el paquete inti: install.packages("inti")', type = "error"))
-    niv <- trimws(strsplit(input$dis_niveles, "[,\n]")[[1]])
-    niv <- unique(niv[nzchar(niv)])
+    niveles <- function(x) {
+      v <- unique(trimws(strsplit(if(is.null(x)) "" else x, "[,\n]")[[1]])); v[nzchar(v)]
+    }
+    niv <- niveles(input$dis_niveles)
     if(length(niv) < 2)
       return(showNotification("Escribe al menos 2 tratamientos.", type = "warning"))
     fac <- trimws(input$dis_factor)
     if(!nzchar(fac)) fac <- "tratamiento"
-    filas <- if(isTRUE(is.finite(input$dis_filas))) input$dis_filas else NA
-    d <- tryCatch(inti::design_repblock(nfactors = 1, factors = stats::setNames(list(niv), fac),
-                                        type = input$dis_tipo, rep = input$dis_rep, nrows = filas,
-                                        seed = sample.int(1e5, 1), project = input$dis_proyecto),
+    fs <- stats::setNames(list(niv), fac)
+    niv2 <- niveles(input$dis_niveles2)
+    if(input$dis_tipo == "latino") niv2 <- character(0)
+    if(length(niv2)) {
+      fac2 <- trimws(input$dis_factor2)
+      fs[[if(nzchar(fac2)) fac2 else "factor2"]] <- niv2
+    }
+    if(input$dis_tipo == "divididas" && length(fs) < 2)
+      return(showNotification("Parcelas divididas necesita el segundo factor (la subparcela).", type = "warning"))
+    semilla <- if(isTRUE(is.finite(input$dis_semilla))) as.integer(input$dis_semilla) else sample.int(1e5, 1)
+    d <- tryCatch(saywa::saywa_diseno(fs, tipo = input$dis_tipo, rep = input$dis_rep,
+                                      filas = if(isTRUE(is.finite(input$dis_filas))) input$dis_filas else NA,
+                                      semilla = semilla, proyecto = input$dis_proyecto),
                   error = function(e) e)
     if(inherits(d, "error")) return(showNotification(conditionMessage(d), type = "error"))
-    f <- file.path(tempdir(), "diseno_saywa.xlsx")
-    writexl::write_xlsx(list(fb = as.data.frame(d$fieldbook)), f)
+    # degrees of freedom of the error: few of them, and only big differences show
+    t <- prod(lengths(fs)); r <- if(input$dis_tipo == "latino") length(niv) else input$dis_rep
+    gle <- switch(input$dis_tipo, crd = t * (r - 1), rcbd = (t - 1) * (r - 1), latino = (t - 1) * (t - 2),
+                  divididas = (length(niv) - 1) * (r - 1))
+    f <- tempfile("diseno_saywa", fileext = ".xlsx")
+    writexl::write_xlsx(list(fb = as.data.frame(d), info = attr(d, "info")), f)
     session$sendInputMessage("source", list(value = "excel"))
     session$sendInputMessage("gsheet_tab", list(value = "fb"))
     fb_file(list(name = "diseno_saywa.xlsx", datapath = f))
-    showNotification(sprintf("Dise\u00f1o creado: %d parcelas. Ya aparece en el terreno.",
-                             nrow(d$fieldbook)), type = "message")
+    showNotification(sprintf("Dise\u00f1o creado: %d parcelas (semilla %d, para repetir el sorteo). Ya aparece en el terreno.",
+                             nrow(d), semilla), type = "message", duration = 8)
+    if(gle < 12)
+      showNotification(sprintf("El error%s tendr\u00e1 solo %d grados de libertad: con menos de 12 el ensayo detecta \u00fanicamente diferencias grandes. Considera m\u00e1s repeticiones.",
+                               if(input$dis_tipo == "divididas") " de la parcela principal" else "", as.integer(gle)),
+                       type = "warning", duration = 12)
   })
 
   # evaluation sheet: the plots in the order they are walked in the field (row
@@ -145,11 +164,18 @@ function(input, output, session) {
         cc <- as.numeric(fb$cols)
         fb <- fb[order(r, ifelse(r %% 2 == 1, cc, -cc)), , drop = FALSE]
       }
-      keep <- intersect(c("plots", "qrcode", "block", "rows", "cols", fill_col()), names(fb))
+      # every column of the design goes in: without the second factor or the block
+      # the analysis cannot be done later
+      keep <- names(fb)[!names(fb) %in% c("sort", "ntreat")]
       hoja <- fb[, keep, drop = FALSE]
       vars <- trimws(strsplit(input$dis_vars, ",")[[1]])
       vars <- unique(vars[nzchar(vars)])
       if(!length(vars)) vars <- "variable_1"
+      np <- if(isTRUE(is.finite(input$dis_plantas))) max(1, min(50, round(input$dis_plantas))) else 1
+      if(np > 1) {
+        hoja <- hoja[rep(seq_len(nrow(hoja)), each = np), , drop = FALSE]
+        hoja$planta <- rep(seq_len(np), length.out = nrow(hoja))
+      }
       for(v in vars) hoja[[v]] <- NA_character_
       hoja$observaciones <- NA_character_
       hoja <- cbind(orden = seq_len(nrow(hoja)), hoja)
@@ -168,25 +194,54 @@ function(input, output, session) {
   # treatment and the block (agricolae: Tukey, Duncan, LSD)
   observeEvent(fieldbook(), {
     d <- as.data.frame(fieldbook())
-    sist <- c("plots", "rows", "cols", "block", "ntreat", "sort", "qrcode", "design")
-    # numbers typed as text or with decimal comma ("7,5") also count
-    es_num <- function(x) {
-      v <- x[!is.na(x) & nzchar(trimws(as.character(x)))]
-      length(v) > 0 && all(!is.na(suppressWarnings(as.numeric(sub(",", ".", as.character(v), fixed = TRUE)))))
-    }
-    num <- setdiff(names(d)[vapply(d, es_num, logical(1))], sist)
-    vacias <- names(d)[vapply(d, function(x) all(is.na(x) | !nzchar(trimws(as.character(x)))), logical(1))]
+    low <- tolower(names(d))
+    sist <- names(d)[low %in% c("plots", "plot", "parcela", "rows", "cols", "row", "col", "fila", "columna", "block",
+                                "bloque", "rep", "repeticion", "ntreat", "sort", "qrcode", "design", "orden", "planta")]
+    tip <- lapply(d, saywa:::saywa_es_num)
+    es <- vapply(tip, `[[`, logical(1), "num"); vacias <- names(d)[vapply(tip, `[[`, logical(1), "vacia")]
+    raro <- Filter(length, lapply(tip, `[[`, "raros"))
+    # mostly numbers with a loose text: still a variable, the text is left out
+    num <- setdiff(names(d)[es | names(d) %in% names(raro)], sist)
     fac <- setdiff(names(d), c(num, sist, vacias))
-    updateSelectInput(session, "an_var", choices = num)
+    # doses written as numbers (0, 50, 100) are treatments too: few values, repeated
+    dosis <- num[vapply(num, function(k) { u <- length(unique(d[[k]][!is.na(d[[k]])])); u >= 2 && u <= nrow(d) / 2 && u <= 30 }, logical(1))]
+    updateSelectInput(session, "an_var", choices = num,
+                      selected = c(setdiff(num, dosis), num)[1])
     if(!length(num) && nrow(d) > 0)
       showNotification(paste("El fieldbook no tiene variables con datos para el ANOVA.",
                              "Llena en la Hoja de evaluaci\u00f3n una columna con n\u00fameros (por ejemplo rendimiento) y s\u00fabela."),
                        type = "warning", duration = 10)
-    updateSelectInput(session, "an_trat", choices = fac,
-                      selected = intersect(c(fill_col(), fac), fac)[1])
-    blk <- intersect(c("block", "bloque", "rep", "repeticion"), names(d))
-    updateSelectInput(session, "an_bloque", choices = c("Sin bloque (DCA)" = "", names(d)),
-                      selected = if(length(blk)) blk[1] else "")
+    if(length(raro))
+      showNotification(paste0("Hay textos entre los n\u00fameros y no entrar\u00e1n al an\u00e1lisis: ",
+                              paste(sprintf("%s (%s)", names(raro), vapply(raro, function(v) paste(utils::head(v, 3), collapse = ", "), "")), collapse = "; ")),
+                       type = "warning", duration = 12)
+    dis <- if("design" %in% low) tolower(as.character(d[[which(low == "design")[1]]][1])) else ""
+    trts <- c(fac, dosis)
+    obs <- grepl("^(obs|observ|nota|coment|fecha)", tolower(trts))
+    trts <- c(trts[!obs], trts[obs])
+    t1 <- intersect(c(if(dis %in% c("", NA)) fill_col(), trts), trts)[1]
+    # a second factor is proposed when it crosses evenly with the first (every
+    # combination, the same number of times); a dose written as a number is one
+    cruza <- function(k) {
+      z <- table(d[[t1]], d[[k]])
+      ncol(z) > 1 && all(z > 0) && length(unique(as.vector(z))) == 1
+    }
+    t2 <- if(is.na(t1) || isTRUE(dis == "latino")) character(0) else Filter(cruza, setdiff(trts[!obs[order(obs)]], t1))
+    if(length(intersect(t2[1], num)))
+      updateSelectInput(session, "an_var", choices = num, selected = c(setdiff(num, dosis), "")[1])
+    updateSelectInput(session, "an_trat", choices = trts, selected = t1)
+    updateSelectInput(session, "an_trat2", choices = c("Ninguno" = "", trts), selected = if(length(t2)) t2[1] else "")
+    pick <- function(...) { i <- match(c(...), low); i <- i[!is.na(i)]; if(length(i)) names(d)[i[1]] else "" }
+    # "rep" of a completely randomized design is not a block
+    blk <- pick("block", "bloque", if(!isTRUE(dis == "crd")) c("rep", "repeticion"))
+    updateSelectInput(session, "an_bloque", choices = names(d), selected = blk)
+    updateSelectInput(session, "an_fila", choices = names(d), selected = pick("rows", "row", "fila"))
+    updateSelectInput(session, "an_col", choices = names(d), selected = pick("cols", "col", "columna"))
+    updateSelectInput(session, "an_parcela", choices = c("No tengo esa columna" = "", names(d)),
+                      selected = pick("plots", "plot", "parcela", "qrcode"))
+    updateSelectInput(session, "an_diseno",
+                      selected = if(isTRUE(dis %in% c("latino", "lsd"))) "latino" else if(isTRUE(dis == "divididas")) "divididas"
+                                 else if(isTRUE(dis == "crd") || !nzchar(blk)) "dca" else "dbca")
   })
 
   # Cerrar diseno: quita el fieldbook y los resultados (no borra archivos)
@@ -211,160 +266,127 @@ function(input, output, session) {
   })
 
   anova_res <- eventReactive(input$an_go, {
-    if(!requireNamespace("agricolae", quietly = TRUE)) {
-      showNotification('Instala el paquete agricolae: install.packages("agricolae")', type = "error")
-      return(NULL)
-    }
     d <- as.data.frame(fieldbook())
     req(input$an_var %in% names(d), input$an_trat %in% names(d))
-    dd <- data.frame(y = suppressWarnings(as.numeric(sub(",", ".", as.character(d[[input$an_var]]), fixed = TRUE))),
-                     trat = factor(d[[input$an_trat]]))
-    kw <- identical(input$an_prueba, "kruskal")
-    blq <- !kw && nzchar(input$an_bloque) && input$an_bloque %in% names(d)
-    if(blq) dd$bloque <- factor(d[[input$an_bloque]])
-    dd <- droplevels(dd[is.finite(dd$y), , drop = FALSE])
-    if(nrow(dd) < 3 || nlevels(dd$trat) < 2) {
-      showNotification("Faltan datos: la variable necesita valores en al menos 2 tratamientos.",
-                       type = "warning")
+    v <- function(x) if(is.null(x) || !nzchar(x) || !x %in% names(d)) NULL else x
+    dis <- input$an_diseno
+    x <- tryCatch(saywa::saywa_anova(
+      d, input$an_var, input$an_trat, factor2 = if(dis != "latino") v(input$an_trat2),
+      bloque = if(dis %in% c("dbca", "divididas")) v(input$an_bloque),
+      fila = if(dis == "latino") v(input$an_fila), columna = if(dis == "latino") v(input$an_col),
+      parcela = v(input$an_parcela), diseno = dis, prueba = input$an_prueba,
+      transformar = input$an_transf), error = function(e) e)
+    if(inherits(x, "error")) {
+      showNotification(conditionMessage(x), type = "error", duration = 12)
       return(NULL)
     }
-    m <- if(blq) stats::aov(y ~ bloque + trat, dd) else stats::aov(y ~ trat, dd)
-    s <- summary(m)[[1]]
-    k <- if(blq) 2 else 1
-    cmp <- switch(input$an_prueba,
-                  tukey = agricolae::HSD.test(m, "trat", group = TRUE),
-                  duncan = agricolae::duncan.test(m, "trat", group = TRUE),
-                  lsd = agricolae::LSD.test(m, "trat", group = TRUE),
-                  kruskal = agricolae::kruskal(dd$y, dd$trat, group = TRUE, p.adj = "holm"))
-    gr <- cmp$groups
-    medias <- data.frame(tratamiento = rownames(gr),
-                         media = round(as.numeric(tapply(dd$y, dd$trat, mean)[rownames(gr)]), 3),
-                         grupo = gr$groups)
-    pares <- NULL
-    if(kw) {
-      h <- stats::kruskal.test(y ~ trat, dd)
-      n <- nrow(dd)
-      rk <- rank(dd$y)
-      mr <- tapply(rk, dd$trat, mean)
-      ni <- tapply(rk, dd$trat, length)
-      emp <- table(dd$y)
-      s2 <- n * (n + 1) / 12 - sum(emp^3 - emp) / (12 * (n - 1))
-      cb <- utils::combn(levels(dd$trat), 2)
-      z <- (mr[cb[1, ]] - mr[cb[2, ]]) / sqrt(s2 * (1 / ni[cb[1, ]] + 1 / ni[cb[2, ]]))
-      pares <- data.frame(grupo1 = cb[1, ], grupo2 = cb[2, ], z = round(as.numeric(z), 3),
-                          p_holm = stats::p.adjust(2 * stats::pnorm(-abs(as.numeric(z))), "holm"))
-      tab <- data.frame(Prueba = "Kruskal-Wallis", H = round(unname(h$statistic), 3),
-                        GL = as.integer(h$parameter),
-                        p = if(h$p.value < 0.001) "< 0.001" else formatC(h$p.value, format = "f", digits = 3),
-                        epsilon2 = round(unname(h$statistic) / (n - 1), 3))
-      est <- unname(h$statistic); gl <- as.integer(h$parameter); pv <- h$p.value
-    } else {
-      tab <- data.frame(Fuente = c(if(blq) "Bloque", input$an_trat, "Error"),
-                        GL = as.integer(s[["Df"]]), SC = round(s[["Sum Sq"]], 3),
-                        CM = round(s[["Mean Sq"]], 3), F = round(s[["F value"]], 3),
-                        p = ifelse(is.na(s[["Pr(>F)"]]), NA,
-                                   ifelse(s[["Pr(>F)"]] < 0.001, "< 0.001",
-                                          formatC(s[["Pr(>F)"]], format = "f", digits = 3))))
-      est <- s[["F value"]][k]; gl <- as.integer(s[["Df"]][c(k, nrow(s))]); pv <- s[["Pr(>F)"]][k]
-    }
-    list(tabla = tab, medias = medias, pares = pares, kw = kw,
-         cv = agricolae::cv.model(m), n = nrow(dd), p = pv, est = est, gl = gl,
-         prueba = input$an_prueba, var = input$an_var, trat = input$an_trat,
-         datos = dd, res = stats::residuals(m))
+    ef <- stats::setNames(names(x$medias), x$nombres[names(x$medias)])
+    updateSelectInput(session, "an_efecto", choices = ef, selected = x$principal)
+    x
   })
+  an_x <- reactive({ r <- if(isTRUE(an_ok())) anova_res(); req(r); r })
+  an_ef <- reactive({ r <- an_x(); if(isTRUE(input$an_efecto %in% names(r$medias))) input$an_efecto else r$principal })
+  output$an_varios <- reactive({ r <- if(isTRUE(an_ok())) anova_res(); length(r$medias) > 1 })
+  outputOptions(output, "an_varios", suspendWhenHidden = FALSE)
 
   output$an_res <- renderUI({
-    r <- if(isTRUE(an_ok())) anova_res()
-    req(r)
-    nom <- c(tukey = "Tukey", duncan = "Duncan", lsd = "LSD de Fisher",
-             kruskal = "Kruskal-Wallis + Dunn (Holm)")[[r$prueba]]
+    r <- an_x()
+    np <- r$prueba == "noparam"
+    cv <- if(np) "" else if(length(r$cv) == 2) sprintf(", CV(a) = %.1f %%, CV(b) = %.1f %%", r$cv[1], r$cv[2]) else sprintf(", CV = %.1f %%", r$cv)
+    sig <- function(p, n) sprintf(if(isTRUE(p < 0.05)) "Hay diferencias significativas entre %s (p < 0.05)."
+                                  else "No se detectaron diferencias significativas entre %s (p \u2265 0.05).", n)
+    frases <- if(length(r$medias) == 1) sig(r$p, "tratamientos") else
+      c(if(r$principal != "AB") vapply(c("A", "B"), function(q) sig(r$p_efectos[[q]], paste("los niveles de", r$nombres[[q]])), ""))
     tagList(
-      tags$h5(class = "mt-3", if(r$kw) sprintf("%s: n = %d", r$var, r$n)
-              else sprintf("%s: n = %d, CV = %.1f %%", r$var, r$n, r$cv)),
-      tags$p(if(isTRUE(r$p < 0.05)) "Hay diferencias significativas entre tratamientos (p < 0.05)."
-             else "No hay diferencias significativas entre tratamientos (p \u2265 0.05)."),
+      tags$h5(class = "mt-3", sprintf("%s: %d parcelas%s", r$variable, r$n, cv)),
+      lapply(frases, tags$p, class = "mb-1"),
+      if(length(r$notas)) div(class = "border rounded bg-light text-dark small py-2 px-2 my-2", tags$ul(class = "mb-0", lapply(r$notas, tags$li))),
       tags$small(class = "text-muted",
-                 sprintf("%s (\u03b1 = 0.05). Las que comparten letra no difieren.%s", nom,
-                         if(r$kw) " Kruskal-Wallis no usa el bloque." else ""))
-    )
+                 sprintf("%s (\u03b1 = 0.05). Las que comparten letra no difieren.", r$metodo)))
   })
-  output$an_tabla <- renderTable({ r <- if(isTRUE(an_ok())) anova_res(); req(r); r$tabla }, na = "", digits = 3)
-  output$an_medias <- renderTable({ r <- if(isTRUE(an_ok())) anova_res(); req(r); r$medias }, digits = 3)
+  r3 <- function(d) { k <- vapply(d, is.double, logical(1)); d[k] <- lapply(d[k], function(v) round(v, 3)); d }
+  output$an_tabla <- renderTable(r3(an_x()$tabla), na = "", digits = 3)
+  output$an_medias <- renderTable({
+    m <- an_x()$medias[[an_ef()]]; m$max <- NULL
+    names(m) <- c(tratamiento = "Tratamiento", n = "n", media = "Media", de = "Desv. est\u00e1ndar", ee = "Error est\u00e1ndar",
+                  mediana = "Mediana", rango_medio = "Rango medio", media_ajustada = "Media ajustada", grupo = "Grupo")[names(m)]
+    m
+  }, na = "", digits = 2)
 
-  output$an_plot <- renderPlot({
-    r <- if(isTRUE(an_ok())) anova_res()
-    req(r)
-    d <- r$datos
-    ord <- r$medias$tratamiento[order(-r$medias$media)]
-    d$trat <- factor(d$trat, levels = ord)
-    res <- do.call(rbind, lapply(split(d$y, d$trat), function(v)
-      data.frame(media = mean(v), ee = sd(v) / sqrt(length(v)), max = max(v))))
-    res$trat <- factor(rownames(res), levels = ord)
-    res$grupo <- r$medias$grupo[match(rownames(res), r$medias$tratamiento)]
-    rango <- diff(range(d$y))
-    fp <- function(p) if(p < 0.001) formatC(p, format = "e", digits = 2) else sprintf("%.3f", p)
-    sub <- if(r$kw) sprintf("Kruskal-Wallis: \u03c7\u00b2(%d) = %.2f, p = %s, \u03b5\u00b2 = %.2f, n = %d",
-                            r$gl[1], r$est, fp(r$p), r$est / (r$n - 1), r$n)
-    else sprintf("ANOVA: F(%d, %d) = %.2f, p = %s, CV = %.1f %%",
-                 r$gl[1], r$gl[2], r$est, fp(r$p), r$cv)
-    sig <- if(r$kw) r$pares[r$pares$p_holm < 0.05, ] else NULL
-    llaves <- !is.null(sig) && nrow(sig) > 0 && nrow(sig) <= 6 && !identical(input$an_tipo, "barras")
+  an_fig <- reactive({
+    r <- an_x(); q <- an_ef()
+    d <- r$datos; res <- r$medias[[q]]
+    d$trat <- factor(d[[q]], levels = res$tratamiento)
+    res$trat <- factor(res$tratamiento, levels = res$tratamiento)
+    rango <- max(diff(range(d$yo)), 1e-9)
+    fp <- function(p) if(p < 0.001) "< 0.001" else sprintf("= %.3f", p)
+    np <- r$prueba == "noparam"
+    sub <- if(np) sprintf("%s: \u03c7\u00b2(%d) = %.2f, p %s, %s = %.2f", r$tabla$Prueba, r$gl[1], r$est, fp(r$p),
+                          if(r$diseno == "dca") "\u03b5\u00b2" else "W de Kendall", r$efecto)
+    else {
+      i <- match(r$nombres[[q]], r$tabla$Fuente)
+      e <- if(r$diseno == "divididas" && q == "A") "Error (a)" else if(r$diseno == "divididas") "Error (b)" else "Error"
+      sprintf("ANOVA: F(%d, %d) = %.2f, p %s", r$tabla$GL[i], r$tabla$GL[match(e, r$tabla$Fuente)], r$tabla$F[i], fp(r$p_efectos[[q]]))
+    }
     g <- if(identical(input$an_tipo, "barras")) {
       ggplot2::ggplot(res, ggplot2::aes(trat, media, fill = trat)) +
         ggplot2::geom_col(width = 0.7) +
-        ggplot2::geom_errorbar(ggplot2::aes(ymin = media - ee, ymax = media + ee), width = 0.2) +
-        ggplot2::geom_text(ggplot2::aes(y = media + ee, label = grupo), vjust = -0.6, size = 5) +
-        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.12)))
+        ggplot2::geom_errorbar(ggplot2::aes(ymin = media - ee, ymax = media + ee), width = 0.2, na.rm = TRUE) +
+        ggplot2::geom_text(ggplot2::aes(y = ifelse(is.na(ee), media, media + ee), label = grupo), vjust = -0.6, size = 5) +
+        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(if(any(res$media < 0)) 0.05 else 0, 0.12)))
     } else {
-      ggplot2::ggplot(d, ggplot2::aes(trat, y)) +
-        ggplot2::geom_jitter(ggplot2::aes(colour = trat), width = 0.15, size = 2.6, alpha = 0.45) +
-        ggplot2::geom_boxplot(outlier.shape = NA, width = 0.3, fill = NA, linewidth = 0.7)
+      ggplot2::ggplot(d, ggplot2::aes(trat, yo)) +
+        ggplot2::geom_boxplot(outlier.shape = NA, width = 0.35, fill = NA, linewidth = 0.6) +
+        ggplot2::geom_jitter(ggplot2::aes(colour = trat), width = 0.12, height = 0, size = 2.6, alpha = 0.6) +
+        ggplot2::geom_text(data = res, ggplot2::aes(y = max + rango * 0.08, label = grupo), size = 5)
     }
-    if(llaves) {
-      x1 <- match(sig$grupo1, ord); x2 <- match(sig$grupo2, ord)
-      o <- order(abs(x2 - x1))
-      yb <- max(d$y) + rango * (0.08 + 0.11 * (seq_along(o) - 1))
-      ll <- data.frame(x1 = pmin(x1, x2)[o], x2 = pmax(x1, x2)[o], y = yb,
-                       lab = sprintf("italic(p)[Holm]=='%s'", sapply(sig$p_holm[o], fp)))
-      g <- g +
-        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x1, xend = x2, y = y, yend = y)) +
-        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x1, xend = x1, y = y, yend = y - rango * 0.025)) +
-        ggplot2::geom_segment(data = ll, ggplot2::aes(x = x2, xend = x2, y = y, yend = y - rango * 0.025)) +
-        ggplot2::geom_text(data = ll, ggplot2::aes(x = (x1 + x2) / 2, y = y, label = lab),
-                           parse = TRUE, vjust = -0.4, size = 4) +
-        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.1)))
-    } else if(!identical(input$an_tipo, "barras")) {
-      g <- g + ggplot2::geom_text(data = res, ggplot2::aes(y = max + rango * 0.08, label = grupo), size = 5)
-    }
-    pie <- if(llaves) "Comparaciones: prueba de Dunn (Holm); solo las significativas"
-    else "Letras iguales: sin diferencia significativa (\u03b1 = 0.05)"
-    g + ggplot2::labs(x = r$trat, y = r$var, subtitle = sub, caption = pie) +
+    pie <- paste0("Letras iguales: sin diferencia significativa (\u03b1 = 0.05). ", r$metodo,
+                  if(q == "AB" && r$diseno == "divididas") paste0(", dentro de cada nivel de ", r$nombres[["A"]]) else "",
+                  if(identical(input$an_tipo, "barras")) ". Barras: \u00b1 error est\u00e1ndar" else "")
+    g + ggplot2::labs(x = r$nombres[[q]], y = r$variable, subtitle = sub, caption = pie) +
       ggplot2::theme_minimal(base_size = 13) +
       ggplot2::theme(legend.position = "none", panel.grid.minor = ggplot2::element_blank(),
+                     axis.text.x = if(nrow(res) > 6 || max(nchar(res$tratamiento)) > 14) ggplot2::element_text(angle = 40, hjust = 1),
                      axis.title = ggplot2::element_text(face = "bold"))
   })
+  output$an_plot <- renderPlot(an_fig())
+  output$an_png <- downloadHandler(
+    filename = function() paste0("anova_", input$an_var, ".png"),
+    content = function(file) ggplot2::ggsave(file, an_fig(), width = 18, height = 12, units = "cm", dpi = 600, bg = "white"))
 
+  output$an_sup <- renderUI({
+    r <- an_x()
+    if(is.null(r$supuestos)) return(tags$p(class = "text-muted", "La prueba no param\u00e9trica no pide normalidad ni varianzas iguales."))
+    tags$p(r$supuestos$dictamen)
+  })
   output$an_diag <- renderPlot({
-    r <- if(isTRUE(an_ok())) anova_res()
-    req(r)
-    sw <- stats::shapiro.test(r$res)$p.value
-    bt <- stats::bartlett.test(y ~ trat, r$datos)$p.value
+    r <- an_x(); req(r$residuos)
+    pv <- function(p) if(is.na(p)) "sin calcular" else sprintf("p = %.3f", p)
     op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
     on.exit(par(op))
-    hist(r$res, main = sprintf("Residuos (Bartlett p = %.3f)", bt),
+    hist(r$residuos, main = sprintf("Residuos (Bartlett %s)", pv(r$supuestos$bartlett)),
          xlab = "Residuo", ylab = "Frecuencia", col = "#c9d6e6", border = "white")
-    qqnorm(r$res, main = sprintf("Normalidad Q-Q (Shapiro p = %.3f)", sw),
+    qqnorm(r$residuos, main = sprintf("Normalidad Q-Q (Shapiro %s)", pv(r$supuestos$shapiro)),
            xlab = "Cuantiles te\u00f3ricos", ylab = "Residuos", pch = 19, col = "#325d88")
-    qqline(r$res, col = "#d9534f", lwd = 2)
+    qqline(r$residuos, col = "#d9534f", lwd = 2)
   })
 
   output$an_xlsx <- downloadHandler(
     filename = function() paste0("anova_", input$an_var, ".xlsx"),
     content = function(file) {
-      r <- if(isTRUE(an_ok())) anova_res()
-      req(r)
-      writexl::write_xlsx(Filter(Negate(is.null),
-                                 list(anova = r$tabla, medias = r$medias, dunn = r$pares)), file)
+      r <- an_x()
+      hojas <- list(anova = r$tabla)
+      for(q in names(r$medias)) {
+        n <- c(A = "medias_A", B = "medias_B", AB = "medias_AxB")[[q]]
+        m <- r$medias[[q]]; m$max <- NULL
+        hojas[[n]] <- m; hojas[[sub("medias", "pares", n)]] <- r$pares[[q]]
+      }
+      dd <- r$datos[setdiff(names(r$datos), c("pa", "y", "AB"))]
+      names(dd) <- c(A = r$nombres[["A"]], B = if("B" %in% names(r$nombres)) r$nombres[["B"]] else "B", bl = "bloque",
+                     fi = "fila", co = "columna", yo = r$variable)[names(dd)]
+      hojas$datos_por_parcela <- dd
+      hojas$notas <- data.frame(nota = c(paste("M\u00e9todo:", r$metodo), if(!is.null(r$supuestos)) r$supuestos$dictamen, r$notas))
+      writexl::write_xlsx(hojas, file)
     })
 
   # fieldbook ---------------------------------------------------------------
@@ -379,7 +401,7 @@ function(input, output, session) {
         req(fb_file())
         path <- fb_file()$datapath
         if(grepl("\\.csv$", fb_file()$name, ignore.case = TRUE)) {
-          utils::read.csv(path)
+          tryCatch(saywa:::saywa_leer_csv(path), error = function(e) validate(need(FALSE, conditionMessage(e))))
         } else {
           sheets <- readxl::excel_sheets(path)
           readxl::read_excel(path, sheet = if(input$gsheet_tab %in% sheets) input$gsheet_tab else 1)
@@ -640,6 +662,16 @@ function(input, output, session) {
     validate(need(nrow(fb) > 0, "El fieldbook est\u00e1 vac\u00edo."),
              need(ok(fb$rows) && ok(fb$cols),
                   "Filas y columnas deben ser n\u00fameros enteros desde 1, sin celdas vac\u00edas. Revisa qu\u00e9 columnas elegiste."))
+    # several plants per plot (evaluation sheet): on the map each plot goes once,
+    # with the mean of its numbers
+    pos <- paste(fb$rows, fb$cols)
+    if(anyDuplicated(pos) && isTRUE(input$col_label %in% names(fb)) &&
+       all(tapply(as.character(fb[[input$col_label]]), pos, function(v) length(unique(v))) == 1)) {
+      uno <- fb[!duplicated(pos), , drop = FALSE]
+      for(k in setdiff(names(fb)[vapply(fb, is.numeric, logical(1))], c("rows", "cols", input$col_label)))
+        uno[[k]] <- as.numeric(tapply(fb[[k]], factor(pos, unique(pos)), mean, na.rm = TRUE))
+      fb <- uno
+    }
     if(anyDuplicated(paste(fb$rows, fb$cols))) {
       showNotification("Hay parcelas con la misma fila y columna: se dibujar\u00e1n encimadas. Revisa las columnas elegidas.",
                        type = "warning", id = "dup_pos", duration = 8)
@@ -1600,10 +1632,22 @@ function(input, output, session) {
     updateNumericInput(session, "riego_kc_ini", value = k$kc_ini)
     updateNumericInput(session, "riego_kc_med", value = k$kc_med)
     updateNumericInput(session, "riego_kc_fin", value = k$kc_fin)
+    for(i in 1:4) updateNumericInput(session, paste0("riego_l", i), value = k[[c("l_ini", "l_des", "l_med", "l_fin")[i]]])
     v <- switch(input$riego_etapa, ini = k$kc_ini, med = k$kc_med, fin = k$kc_fin,
                 # development: FAO-56 goes linearly from Kc ini to Kc mid
                 dev = round((k$kc_ini + k$kc_med) / 2, 2))
     updateNumericInput(session, "riego_kc", value = v)
+  })
+
+  # root depth and p of the crop (FAO-56 Table 22); permanent crops have no
+  # stages, so they go with one Kc
+  observeEvent(input$riego_cultivo, {
+    k <- kc_tab[kc_tab$cultivo == input$riego_cultivo, ]
+    if(nrow(k) == 0) return()
+    updateNumericInput(session, "riego_zr", value = k$zr)
+    updateNumericInput(session, "riego_p", value = k$p)
+    updateRadioButtons(session, "riego_modo", selected = if(is.na(k$l_ini)) "etapa" else "curva")
+    updateNumericInput(session, "riego_zr_ini", value = if(is.na(k$l_ini) || k$cultivo == "Arroz") NA else 0.15)
   })
 
   output$riego_kc_nota <- renderUI({
@@ -1612,7 +1656,9 @@ function(input, output, session) {
       tr("Escribe los Kc de tu cultivo.", "Type the Kc of your crop.")
     } else {
       tr(paste0("Kc de FAO-56 (Cuadro 12) para clima subh\u00famedo; aj\u00fastalos a tu zona.",
-                if(nzchar(k$nota)) paste0(" ", k$nota, ".") else ""),
+                if(nzchar(k$nota)) paste0(" ", k$nota, ".") else "",
+                if(!is.na(k$region)) paste0(" Las etapas son las del Cuadro 11 para ", k$region, ": c\u00e1mbialas por las de tu variedad.") else "",
+                if(k$cultivo == "Arroz") " Para arroz inundado este balance no sirve: es para arroz en suelo sin l\u00e1mina de agua." else ""),
          "FAO-56 Kc (Table 12) for a sub-humid climate; adjust them to your area.")
     }
     tags$small(class = "text-muted", txt)
@@ -1774,7 +1820,7 @@ function(input, output, session) {
   lote <- reactive({
     f <- lote_arch(); req(f)
     x <- tryCatch({
-      if(grepl("\\.csv$", f$name, ignore.case = TRUE)) utils::read.csv(f$datapath, check.names = FALSE)
+      if(grepl("\\.csv$", f$name, ignore.case = TRUE)) saywa:::saywa_leer_csv(f$datapath)
       else readxl::read_excel(f$datapath)
     }, error = function(e) NULL)
     validate(need(!is.null(x) && nrow(x) > 0, "No se pudo leer el archivo: usa la plantilla."))
@@ -1785,9 +1831,11 @@ function(input, output, session) {
   })
   output$lote_nota <- renderUI({
     r <- lote()
-    tags$small(class = "text-muted",
-               sprintf("%d muestras. Cada celda: valor (clase). Las clases usan la tabla elegida arriba.",
-                       nrow(r$valores)))
+    tagList(
+      if(length(r$avisos)) div(class = "alert alert-warning py-2", tags$ul(class = "mb-0", lapply(r$avisos, tags$li))),
+      tags$small(class = "text-muted",
+                 sprintf("%d muestras. Cada celda: valor (clase). Las clases usan la tabla elegida en el an\u00e1lisis de laboratorio.",
+                         nrow(r$valores))))
   })
   output$lote_tabla <- DT::renderDT({
     r <- lote(); v <- r$valores; cl <- r$clases
@@ -1839,6 +1887,19 @@ function(input, output, session) {
     if(!is.na(ef)) updateNumericInput(session, "riego_ef", value = unname(ef))
   })
 
+  # "15/12/2026 20" or "2026-12-15, 20 mm", one irrigation per line
+  leer_riegos <- function(txt) {
+    l <- trimws(strsplit(if(is.null(txt)) "" else txt, "\n")[[1]]); l <- l[nzchar(l)]
+    if(!length(l)) return(NULL)
+    f <- sub("^([0-9/-]+).*$", "\\1", l)
+    mm <- saywa:::saywa_num(sub(" *mm *$", "", sub("^[0-9/-]+[ ,;:\t]+", "", l), ignore.case = TRUE))
+    fe <- as.Date(vapply(f, function(z) as.numeric(as.Date(z, tryFormats = c("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"), optional = TRUE)),
+                         numeric(1)), origin = "1970-01-01")
+    mal <- is.na(fe) | is.na(mm) | mm < 0 | fe < as.Date("2000-01-01")
+    validate(need(!any(mal), paste0("No se entiende este riego: \"", l[mal][1], "\". Escribe fecha y mm, por ejemplo 15/12/2026 20.")))
+    data.frame(fecha = unname(fe), mm = mm)
+  }
+
   riego <- eventReactive(input$riego_go, {
     validate(need(is.numeric(input$lat) && is.numeric(input$lon),
                   "Ubica el ensayo en Terreno."),
@@ -1849,7 +1910,9 @@ function(input, output, session) {
     if(curva) validate(need(all(is.finite(etapas) & etapas > 0),
                             "Para la curva de Kc indica la duraci\u00f3n de las cuatro etapas (d\u00edas)."))
     siembra <- input$riego_siembra
-    hoy <- Sys.Date()
+    hoy <- saywa:::saywa_hoy(input$lon)
+    anota <- identical(input$riego_pasado, "hechos")
+    hechos <- if(anota) leer_riegos(input$riego_hechos) else NULL
 
     wx <- withProgress(message = "Consultando ETo y lluvia (Open-Meteo)...", value = 0.3, {
       tryCatch(saywa::saywa_clima(input$lat, input$lon,
@@ -1868,29 +1931,41 @@ function(input, output, session) {
     validate(need(!is.null(d) && nrow(d) > 0, "No hay datos de ETo para esas fechas."))
 
     # whole cycle: after the forecast, the 10-year average up to harvest
+    series <- NULL; conocido <- d
     ciclo <- if(curva && all(is.finite(etapas))) sum(etapas) else input$riego_ciclo
     if(is.numeric(ciclo) && is.finite(ciclo) && ciclo > 0) {
       fin_ciclo <- siembra + ciclo - 1
       if(fin_ciclo > max(d$fecha)) {
-        nor <- withProgress(message = "Promedio de 10 a\u00f1os para el resto del ciclo (ERA5)...", value = 0.6,
+        nor <- withProgress(message = "Clima de los \u00faltimos 10 a\u00f1os para el resto del ciclo (ERA5)...", value = 0.6,
                             tryCatch(saywa::saywa_clima_normal(input$lat, input$lon, max(d$fecha) + 1, fin_ciclo),
                                      error = function(e) NULL))
         if(is.null(nor)) {
-          showNotification("No se pudo traer el promedio de 10 a\u00f1os: el plan llega hasta el pron\u00f3stico.",
+          showNotification("No se pudo traer el clima de los \u00faltimos 10 a\u00f1os: el plan llega hasta el pron\u00f3stico.",
                            type = "warning", duration = 8)
-        } else d <- rbind(d, nor[, keep])
+        } else { d <- rbind(d, nor[, keep]); series <- attr(nor, "series") }
       }
       d <- d[d$fecha <= fin_ciclo, , drop = FALSE]
     }
 
-    tryCatch(
-      saywa::saywa_riego(
-        d, siembra = siembra,
-        kc = if(curva) c(input$riego_kc_ini, input$riego_kc_med, input$riego_kc_fin) else input$riego_kc,
-        etapas = if(curva) etapas else NULL,
-        cc = input$riego_cc, pmp = input$riego_pmp, zr = input$riego_zr, p = input$riego_p,
-        eficiencia = input$riego_ef, area_ha = input$riego_area, caudal_m3h = input$riego_caudal),
+    arg <- list(
+      siembra = siembra,
+      kc = if(curva) c(input$riego_kc_ini, input$riego_kc_med, input$riego_kc_fin) else input$riego_kc,
+      etapas = if(curva) etapas else NULL,
+      cc = input$riego_cc, pmp = input$riego_pmp, zr = input$riego_zr, p = input$riego_p,
+      eficiencia = input$riego_ef, area_ha = input$riego_area, caudal_m3h = input$riego_caudal,
+      zr_ini = if(curva && isTRUE(is.finite(input$riego_zr_ini))) input$riego_zr_ini else NULL,
+      riegos = hechos, planificar_desde = if(anota) hoy else NULL, hoy = hoy)
+    aviso <- character(0)
+    x <- tryCatch(withCallingHandlers(do.call(saywa::saywa_riego, c(list(d), arg)), warning = function(w) {
+      aviso <<- c(aviso, conditionMessage(w)); invokeRestart("muffleWarning") }),
       error = function(e) validate(need(FALSE, conditionMessage(e))))
+    x$avisos <- c(aviso,
+      if(!curva && !is.na(kc_tab$l_ini[match(input$riego_cultivo, kc_tab$cultivo)]) && nrow(d) > 45)
+        sprintf("Usaste un solo Kc (%.2f) para %d d\u00edas. En %s el Kc cambia mucho durante el ciclo: usa la curva por etapas.",
+                input$riego_kc, nrow(d), tolower(input$riego_cultivo)))
+    if(!is.null(series))
+      x$anios <- tryCatch(do.call(saywa::saywa_riego_anios, c(list(conocido, series), arg)), error = function(e) NULL)
+    x
   })
 
   output$riego_resumen <- renderUI({
@@ -1900,6 +1975,12 @@ function(input, output, session) {
           div(class = "saywa-wx-lab", tr(es, en)))
     }
     mm <- function(v) paste(format(round(v), big.mark = " "), "mm")
+    an <- x$anios
+    tagList(
+    if(length(x$avisos)) div(class = "alert alert-warning py-2", tags$ul(class = "mb-0", lapply(x$avisos, tags$li))),
+    if(r$dias_estres > 0) div(class = "alert alert-warning py-2",
+      sprintf("Con los riegos que anotaste el cultivo pas\u00f3 %d d\u00eda(s) con falta de agua: us\u00f3 %.0f mm de los %.0f que necesitaba.",
+              r$dias_estres, r$etc_real, r$etc)),
     div(class = "saywa-wx saywa-wx-now saywa-wx-riego",
         caja(mm(r$etc), "ETc del periodo", "Period ETc", "sun-plant-wilt"),
         caja(mm(r$lluvia_efectiva), "Lluvia efectiva", "Effective rain", "cloud-rain"),
@@ -1908,7 +1989,12 @@ function(input, output, session) {
         caja(if(is.finite(r$volumen_m3)) paste(format(round(r$volumen_m3), big.mark = " "), "m\u00b3") else "\u2014",
              "Volumen (indica el \u00e1rea)", "Volume (give the area)", "water"),
         caja(if(!is.na(r$proximo)) format(r$proximo, "%d/%m/%Y") else "\u2014",
-             "Pr\u00f3ximo riego", "Next irrigation", "calendar-check"))
+             "Pr\u00f3ximo riego", "Next irrigation", "calendar-check")),
+    if(!is.null(an) && nrow(an) > 2) tags$p(class = "small",
+      sprintf("Seg\u00fan el clima de cada a\u00f1o (%d-%d), el riego bruto del ciclo ir\u00eda de %.0f a %.0f mm (mediana %.0f). El plan usa un a\u00f1o t\u00edpico; para dimensionar un reservorio mira el valor alto.",
+              min(an$anio), max(an$anio), min(an$riego_bruto), max(an$riego_bruto), stats::median(an$riego_bruto))),
+    if(!identical(isolate(input$riego_pasado), "hechos") && any(x$diario$riego == "Supuesto")) tags$p(class = "small text-muted",
+      "Los riegos anteriores a hoy son supuestos: el pr\u00f3ximo riego vale si de verdad regaste esos d\u00edas. Si no, anota los tuyos en \"Riegos anteriores\"."))
   })
 
   output$riego_plot <- renderImage({
@@ -1924,9 +2010,9 @@ function(input, output, session) {
     cal <- riego()$calendario
     validate(need(nrow(cal) > 0, "Sin riegos en el periodo: la lluvia cubri\u00f3 la demanda o el suelo no lleg\u00f3 a la AFA."))
     cal$fecha <- format(cal$fecha, "%d/%m/%Y")
-    names(cal) <- c("Fecha", "DDS", "Fuente del dato", "Neto (mm)", "Bruto (mm)", "Volumen (m\u00b3)", "Horas")
+    names(cal) <- c("Fecha", "DDS", "Riego", "Fuente del dato", "Neto (mm)", "Bruto (mm)", "Volumen (m\u00b3)", "Horas")
     DT::datatable(cal, rownames = FALSE, options = list(dom = "tp", pageLength = 10)) |>
-      DT::formatRound(4:7, 1)
+      DT::formatRound(5:8, 1)
   })
 
   output$dl_riego_png <- downloadHandler(
@@ -1950,8 +2036,8 @@ function(input, output, session) {
                   pr$cc, pr$pmp, pr$zr, pr$p, round(pr$adt, 1), round(pr$afa, 1), pr$eficiencia,
                   pr$area_ha, pr$caudal_m3h, "Open-Meteo (ERA5 y pron\u00f3stico)",
                   "Balance h\u00eddrico diario FAO-56 (Allen et al., 1998)"))
-      writexl::write_xlsx(list(calendario = x$calendario, balance_diario = x$diario,
-                               parametros = par), file)
+      writexl::write_xlsx(Filter(Negate(is.null), list(calendario = x$calendario, balance_diario = x$diario,
+                                                       segun_cada_anio = x$anios, parametros = par)), file)
     })
 
   # project (.saywa): everything filled in, the drawn field and the uploaded
@@ -1971,7 +2057,7 @@ function(input, output, session) {
     "riego_cultivo", "riego_siembra", "riego_ciclo", "riego_modo", "riego_etapa", "riego_kc",
     "riego_kc_ini", "riego_kc_med", "riego_kc_fin", "riego_l1", "riego_l2", "riego_l3",
     "riego_l4", "riego_textura", "riego_cc", "riego_pmp", "riego_zr", "riego_p",
-    "riego_sistema", "riego_ef", "riego_area", "riego_caudal",
+    "riego_sistema", "riego_ef", "riego_area", "riego_caudal", "riego_zr_ini", "riego_pasado", "riego_hechos",
     "source", "gsheet_url", "gsheet_tab", "col_rows", "col_cols", "col_label", "col_fill")
 
   output$proy_save <- downloadHandler(

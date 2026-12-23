@@ -2,13 +2,13 @@
 % Please edit documentation in R/saywa_suelo.R
 \name{saywa_analisis_lote}
 \alias{saywa_analisis_lote}
-\title{Análisis de varias muestras de suelo}
+\title{Analisis de varias muestras de suelo}
 \usage{
 saywa_analisis_lote(x, ...)
 }
 \arguments{
-\item{x}{\code{data.frame} (por ejemplo leído de Excel) con una fila por muestra.
-Columnas reconocidas (mayúsculas, tildes y espacios dan igual): \code{muestra},
+\item{x}{\code{data.frame} (por ejemplo leido de Excel) con una fila por muestra.
+Columnas reconocidas (mayusculas, tildes y espacios dan igual): \code{muestra},
 \code{arena}, \code{limo}, \code{arcilla}, \code{ph}, \code{ce}, \code{mo}, \code{c_org}, \code{n}, \code{p}, \code{k2o}, \code{k},
 \code{ca}, \code{mg}, \code{k_cam}, \code{na}, \code{al}, \code{h}, \code{al_h}, \code{cic}, \code{cice}, \code{da}. Ver
 \code{\link[=saywa_plantilla_suelo]{saywa_plantilla_suelo()}}.}
@@ -16,13 +16,19 @@ Columnas reconocidas (mayúsculas, tildes y espacios dan igual): \code{muestra},
 \item{...}{Opciones de \code{\link[=saywa_analisis]{saywa_analisis()}}: \code{tabla}, \code{ce_unidad}, \code{n_unidad}.}
 }
 \value{
-Lista con \code{valores} (una fila por muestra) y \code{clases} (la clase de
-cada parámetro interpretado).
+Lista con \code{valores} (una fila por muestra), \code{clases} (la clase de
+cada parametro interpretado) y \code{avisos} (texto; vacio si todo se leyo).
 }
 \description{
 Interpreta varias muestras a la vez (una por fila, como en los informes con
 varias zonas o parcelas) con \code{\link[=saywa_analisis]{saywa_analisis()}} y las junta en una tabla:
-una fila por muestra, con el valor y la clase de cada parámetro.
+una fila por muestra, con el valor y la clase de cada parametro.
+}
+\details{
+Los encabezados pueden llevar la unidad ("P (ppm)", "Ca (meq/100g)",
+"K cambiable (cmol/kg)"): con "K", la unidad decide si es disponible o
+cambiable. "<0.1" (bajo el limite de deteccion) entra como la mitad del
+limite. Lo que no se reconoce o no se lee como numero se avisa.
 }
 \examples{
 x <- data.frame(muestra = c("Z2", "Z3"), ph = c(4.07, 4.04), ce = c(0.12, 0.07),

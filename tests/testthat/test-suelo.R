@@ -80,3 +80,18 @@ test_that("saywa_suelo_pixel uses the nearest pixel with soil (cities have no da
   v <- saywa:::saywa_suelo_pixel(f2, 123456, -654321, 2000)
   expect_equal(v[1], 300); expect_true(v[2] > 0)
 })
+
+test_that("aluminium saturation goes over the effective CEC", {
+  a <- saywa_analisis(ph = 4.3, cic = 15, ca = 1.2, mg = 0.4, k_cam = 0.1, na = 0.05, al = 3, h = 0.5)
+  v <- function(p) a$valor[a$parametro == p]
+  expect_equal(v("CIC efectiva"), 5.25)
+  expect_equal(v("Saturaci\u00f3n de aluminio"), 100 * 3 / 5.25)
+  expect_equal(v("Saturaci\u00f3n de bases"), 100 * 1.75 / 15)
+})
+
+test_that("headings with units are read and the rest is told", {
+  r <- saywa_analisis_lote(data.frame(`P (ppm)` = "6,1", `Al+3 (meq/100g)` = "<0.1", Color = "rojo", check.names = FALSE))
+  expect_equal(r$valores[["F\u00f3sforo disponible"]], 6.1)
+  expect_equal(r$valores[["Al cambiable"]], 0.05)
+  expect_match(paste(r$avisos, collapse = " "), "Color")
+})

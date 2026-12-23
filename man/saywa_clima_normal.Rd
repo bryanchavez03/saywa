@@ -2,24 +2,36 @@
 % Please edit documentation in R/saywa_riego.R
 \name{saywa_clima_normal}
 \alias{saywa_clima_normal}
-\title{Clima esperado de los días que faltan del ciclo}
+\title{Clima esperado de los dias que faltan del ciclo}
 \usage{
-saywa_clima_normal(lat, lon, desde, hasta, anios = 10)
+saywa_clima_normal(
+  lat,
+  lon,
+  desde,
+  hasta,
+  anios = 10,
+  tipo = c("tipico", "promedio")
+)
 }
 \arguments{
 \item{lat, lon}{Coordenadas.}
 
 \item{desde, hasta}{Fechas que faltan del ciclo.}
 
-\item{anios}{Número de años completos anteriores a promediar (10).}
+\item{anios}{Numero de anos anteriores (10).}
+
+\item{tipo}{\code{"tipico"} o \code{"promedio"}.}
 }
 \value{
-\code{data.frame} con \code{fecha}, \code{et0}, \code{lluvia} y \code{fuente}; atributo
-\code{anios} con el periodo usado.
+\code{data.frame} con \code{fecha}, \code{et0}, \code{lluvia} y \code{fuente}; atributos
+\code{anios} (periodo usado) y \code{series} (una tabla por ano, para
+\code{\link[=saywa_riego_anios]{saywa_riego_anios()}}).
 }
 \description{
-Promedio de ETo y lluvia diarias de los últimos años (reanálisis ERA5 de
-Open-Meteo) para cada día del calendario, para completar el plan de riego
-hasta la cosecha cuando ya no hay pronóstico. Es lo esperado, no un
-pronóstico: el día de riego real se ajusta con el clima que ocurra.
+ETo y lluvia diarias (reanalisis ERA5 de Open-Meteo) de los mismos dias del
+calendario en los ultimos anos, para completar el plan de riego hasta la
+cosecha cuando ya no hay pronostico. Por defecto devuelve los dias reales del
+ano tipico: el que queda al centro cuando se ordenan por ETo menos lluvia.
+El promedio dia por dia (\code{tipo = "promedio"}) reparte la lluvia en muchas
+lluvias pequenas que nunca ocurren asi y hace ver que falta menos riego.
 }

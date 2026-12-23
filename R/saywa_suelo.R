@@ -395,13 +395,17 @@ saywa_analisis <- function(arena = NA, limo = NA, arcilla = NA, ph = NA, ce = NA
   acid <- if(ok(al) || ok(h)) c(al, h) else al_h
   suma <- if(any(is.finite(c(cat_vals, acid)))) sum(c(cat_vals, acid), na.rm = TRUE) else NA_real_
   sum_bases <- if(any(is.finite(cat_vals))) sum(cat_vals, na.rm = TRUE) else NA_real_
-  cice_calc <- !ok(cice) && !ok(cic) && is.finite(suma)
+  # base saturation goes over the CEC of the report (at pH 7) if it has one; the
+  # acidity and the aluminium always go over the EFFECTIVE CEC (the cations the
+  # soil holds at its own pH): over the CEC at pH 7 the saturation of aluminium
+  # of an acid soil comes out several times lower
+  sobre_cice <- ok(cice) || !ok(cic)
+  cice_calc <- !ok(cice) && is.finite(suma) && ok(ca) && ok(mg) && (!ok(cic) || any(is.finite(acid)))
   if(cice_calc) cice <- suma
-  base_cic <- if(ok(cice)) cice else if(ok(cic)) cic else NA_real_
-  pct <- function(x) if(ok(base_cic) && base_cic > 0 && is.finite(x)) 100 * x / base_cic else NA_real_
-  p_bases <- pct(sum_bases)
-  p_acidez <- if(any(is.finite(acid))) pct(sum(acid, na.rm = TRUE)) else NA_real_
-  sat_al <- if(ok(al)) pct(al) else NA_real_
+  pct <- function(x, b) if(ok(b) && b > 0 && is.finite(x)) 100 * x / b else NA_real_
+  p_bases <- pct(sum_bases, if(sobre_cice) cice else cic)
+  p_acidez <- if(any(is.finite(acid))) pct(sum(acid, na.rm = TRUE), cice) else NA_real_
+  sat_al <- if(ok(al)) pct(al, cice) else NA_real_
   ratio <- function(a, b) if(ok(a) && ok(b) && b > 0) a / b else NA_real_
   r_ca_mg <- ratio(ca, mg); r_mg_k <- ratio(mg, k_cam); r_ca_k <- ratio(ca, k_cam)
   r_camg_k <- ratio(sum(c(ca, mg)), k_cam)
@@ -437,16 +441,16 @@ saywa_analisis <- function(arena = NA, limo = NA, arcilla = NA, ph = NA, ce = NA
     row("Al cambiable", al, "meq/100 g"), row("H cambiable", h, "meq/100 g"),
     row("Al + H", if(ok(al) || ok(h) || ok(al_h)) al_h else NA, "meq/100 g", clase_lab(al_h, "alh"),
         if(ok(al_h) && !is.null(L)) lab_src else NA),
-    row("CIC efectiva", if(ok(cic) && !cice_calc && !ok(cice)) NA else cice, "meq/100 g",
+    row("CIC efectiva", cice, "meq/100 g",
         src = if(cice_calc) "C\u00e1lculo: Ca + Mg + K + Na + Al + H" else NA),
     row("Suma de bases", sum_bases, "meq/100 g", src = calc("Ca + Mg + K + Na", sum_bases)),
-    row(if(ok(cice)) "Bases cambiables" else "Saturaci\u00f3n de bases", p_bases, "%",
+    row(if(sobre_cice) "Bases cambiables" else "Saturaci\u00f3n de bases", p_bases, "%",
         clase_lab(p_bases, "sb"),
-        if(is.finite(p_bases)) paste0("C\u00e1lculo: suma de bases / ", if(ok(cice)) "CICe" else "CIC", " \u00d7 100",
+        if(is.finite(p_bases)) paste0("C\u00e1lculo: suma de bases / ", if(sobre_cice) "CICe" else "CIC", " \u00d7 100",
                                       if(!is.null(L)) paste0("; ", lab_src) else "") else NA),
-    row("Acidez cambiable", p_acidez, "%", src = calc("(Al + H) / CIC \u00d7 100", p_acidez)),
+    row("Acidez cambiable", p_acidez, "%", src = calc("(Al + H) / CICe \u00d7 100", p_acidez)),
     row("Saturaci\u00f3n de aluminio", sat_al, "%",
-        src = if(is.finite(sat_al)) "C\u00e1lculo: Al / CIC \u00d7 100. La tolerancia depende del cultivo" else NA),
+        src = if(is.finite(sat_al)) "C\u00e1lculo: Al / CICe \u00d7 100. La tolerancia depende del cultivo" else NA),
     row("Ca/Mg", r_ca_mg, "", src = calc("Ca / Mg", r_ca_mg)),
     row("Mg/K", r_mg_k, "", clase_lab(r_mg_k, "mg_k"),
         if(is.finite(r_mg_k)) paste0("C\u00e1lculo: Mg / K", if(!is.null(L)) paste0("; ", lab_src) else "") else NA),
@@ -481,8 +485,13 @@ saywa_analisis <- function(arena = NA, limo = NA, arcilla = NA, ph = NA, ce = NA
 #'   [saywa_plantilla_suelo()].
 #' @param ... Opciones de [saywa_analisis()]: `tabla`, `ce_unidad`, `n_unidad`.
 #'
-#' @return Lista con `valores` (una fila por muestra) y `clases` (la clase de
-#'   cada parametro interpretado).
+#' @details Los encabezados pueden llevar la unidad ("P (ppm)", "Ca (meq/100g)",
+#'   "K cambiable (cmol/kg)"): con "K", la unidad decide si es disponible o
+#'   cambiable. "<0.1" (bajo el limite de deteccion) entra como la mitad del
+#'   limite. Lo que no se reconoce o no se lee como numero se avisa.
+#'
+#' @return Lista con `valores` (una fila por muestra), `clases` (la clase de
+#'   cada parametro interpretado) y `avisos` (texto; vacio si todo se leyo).
 #' @export
 #' @examples
 #' x <- data.frame(muestra = c("Z2", "Z3"), ph = c(4.07, 4.04), ce = c(0.12, 0.07),
@@ -505,16 +514,59 @@ saywa_analisis_lote <- function(x, ...) {
              ca = "ca", calcio = "ca", mg = "mg", magnesio = "mg", k_cam = "k_cam",
              k_cambiable = "k_cam", na = "na", sodio = "na", al = "al", aluminio = "al",
              h = "h", hidrogeno = "h", al_h = "al_h", cic = "cic", cice = "cice", da = "da")
-  key <- unname(alias[nm]); key[is.na(key)] <- nm[is.na(key)]
+  alias <- c(alias, k_cambiable = "k_cam", k_intercambiable = "k_cam", ca_cambiable = "ca",
+             mg_cambiable = "mg", na_cambiable = "na", al_cambiable = "al", h_cambiable = "h",
+             fosforo_disponible = "p", potasio_disponible = "k", nitrogeno_total = "n", n_total = "n",
+             conductividad = "ce", conductividad_electrica = "ce", c_e = "ce", ph_agua = "ph", ph_h2o = "ph",
+             c_o = "c_org", co = "c_org", c_organico = "c_org", c_i_c = "cic", cic_total = "cic",
+             cic_efectiva = "cice", acidez = "al_h", acidez_cambiable = "al_h", acidez_intercambiable = "al_h",
+             densidad_aparente = "da", arcillas = "arcilla", nombre = "muestra", lote = "muestra", ca_2 = "ca",
+             mg_2 = "mg", al_3 = "al", al_3_h = "al_h", al_h_1 = "al_h")
+  alias <- alias[!duplicated(names(alias))]
+  # name without what goes in brackets nor the unit, and without the charge (Ca+2)
+  crudo <- tolower(iconv(names(x), to = "ASCII//TRANSLIT"))
+  sin_u <- gsub("\\([^)]*\\)|\\[[^]]*\\]", " ", crudo)
+  sin_u <- gsub("(%|ppm|mg/kg|mg/g|g/kg|cmol[^ ]*|meq[^ ]*( */? *100 *g)?|ds/m|ms/m|g/cm3)", " ", sin_u)
+  nm2 <- norm(sin_u)
+  nm3 <- sub("_(1|2|3)$", "", norm(gsub("[0-9]*[+][0-9]*(?= *$)", " ", sin_u, perl = TRUE)))
+  key <- unname(alias[nm])
+  key <- ifelse(is.na(key), unname(alias[nm2]), key); key <- ifelse(is.na(key), unname(alias[nm3]), key)
+  key[!is.na(key) & key == "k" & grepl("meq|cmol", crudo)] <- "k_cam"
+  avisos <- character(0)
+  # the unit written in the heading wins over the one chosen
+  op <- list(...)
+  uni <- function(k, pat) any(!is.na(key) & key == k & grepl(pat, crudo))
+  if(uni("ce", "ms/m")) op$ce_unidad <- "mS/m" else if(uni("ce", "ds/m")) op$ce_unidad <- "dS/m"
+  if(uni("n", "mg/g|g/kg")) op$n_unidad <- "mg/g" else if(uni("n", "%")) op$n_unidad <- "%"
+  ajena <- is.na(key)
+  if(any(ajena)) avisos <- c(avisos, paste0("Columnas que no se reconocieron: ", paste(names(x)[ajena], collapse = ", "), "."))
+  if(any(dup <- duplicated(key) & !ajena)) {
+    avisos <- c(avisos, paste0("Columnas repetidas (se us\u00f3 la primera): ", paste(names(x)[dup], collapse = ", "), "."))
+  }
+  key[ajena] <- paste0("x_", seq_along(key))[ajena]; key[dup] <- paste0("rep_", seq_along(key))[dup]
   names(x) <- key
   if(!"muestra" %in% names(x)) x$muestra <- paste("Muestra", seq_len(nrow(x)))
   args <- c("arena", "limo", "arcilla", "ph", "ce", "mo", "c_org", "n", "p", "k2o", "k", "ca",
             "mg", "k_cam", "na", "al", "h", "al_h", "cic", "cice", "da")
-  num <- function(v) suppressWarnings(as.numeric(gsub(",", ".", as.character(v))))
+  num <- function(v) {
+    s <- trimws(as.character(v)); bajo <- grepl("^<", s)
+    n <- saywa_num(sub("^<\\s*", "", s))
+    ifelse(bajo, n / 2, n)
+  }
+  usadas <- intersect(args, names(x))
+  if(!length(usadas)) stop("No se reconoci\u00f3 ninguna columna del an\u00e1lisis: usa los encabezados de la plantilla.", call. = FALSE)
+  bajo <- usadas[vapply(usadas, function(k) any(grepl("^\\s*<", x[[k]])), logical(1))]
+  if(length(bajo)) avisos <- c(avisos, paste0("Valores con \"<\" (bajo el l\u00edmite de detecci\u00f3n) en ",
+                                              paste(bajo, collapse = ", "), ": se us\u00f3 la mitad del l\u00edmite."))
+  mal <- unique(unlist(lapply(usadas, function(k) {
+    v <- as.character(x[[k]]); w <- v[!saywa_vacio(v) & is.na(num(v))]
+    if(length(w)) paste0(k, " = ", w)
+  })))
+  if(length(mal)) avisos <- c(avisos, paste0("No se leyeron como n\u00famero: ", paste(utils::head(mal, 6), collapse = "; "), "."))
   res <- lapply(seq_len(nrow(x)), function(i) {
     a <- lapply(args, function(k) if(k %in% names(x)) num(x[[k]][i]) else NA_real_)
     names(a) <- args
-    do.call(saywa_analisis, c(a, list(...)))
+    do.call(saywa_analisis, c(a, op))
   })
   pars <- unique(unlist(lapply(res, `[[`, "parametro")))
   pick <- function(col) {
@@ -529,7 +581,7 @@ saywa_analisis_lote <- function(x, ...) {
   if("Clase textural" %in% names(valores)) valores[["Clase textural"]] <- pick("clase")[["Clase textural"]]
   clases <- pick("clase")
   keep <- vapply(clases, function(v) any(!is.na(v)), logical(1)); keep[["muestra"]] <- TRUE
-  list(valores = valores, clases = clases[, keep, drop = FALSE])
+  list(valores = valores, clases = clases[, keep, drop = FALSE], avisos = avisos)
 }
 
 #' Plantilla de Excel para el analisis de suelo

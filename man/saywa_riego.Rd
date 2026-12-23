@@ -2,7 +2,7 @@
 % Please edit documentation in R/saywa_riego.R
 \name{saywa_riego}
 \alias{saywa_riego}
-\title{Planificación del riego con FAO-56}
+\title{Planificacion del riego con FAO-56}
 \usage{
 saywa_riego(
   clima,
@@ -16,55 +16,74 @@ saywa_riego(
   eficiencia = 0.9,
   area_ha = NA,
   caudal_m3h = NA,
-  agotamiento_inicial = 0
+  agotamiento_inicial = 0,
+  zr_ini = NULL,
+  riegos = NULL,
+  planificar_desde = NULL,
+  hoy = Sys.Date()
 )
 }
 \arguments{
 \item{clima}{\code{data.frame} diario con \code{fecha}, \code{et0} (mm) y \code{lluvia} (mm),
-y opcionalmente \code{fuente}. Por ejemplo, la campaña y el pronóstico de
+y opcionalmente \code{fuente}. Por ejemplo, la campana y el pronostico de
 \code{\link[=saywa_clima]{saywa_clima()}}.}
 
-\item{siembra}{Fecha de siembra (para los días después de la siembra).}
+\item{siembra}{Fecha de siembra (para los dias despues de la siembra).}
 
 \item{kc}{Un Kc (etapa actual) o tres valores \code{c(inicial, medio, final)}.}
 
-\item{etapas}{Con tres Kc: duración en días de las etapas inicial, de
+\item{etapas}{Con tres Kc: duracion en dias de las etapas inicial, de
 desarrollo, de mediados de temporada y final (FAO-56, Cuadro 11). Sin
-etapas se usa el primer Kc todos los días.}
+etapas se usa el primer Kc todos los dias.}
 
-\item{cc, pmp}{Humedad volumétrica a capacidad de campo y en el punto de
+\item{cc, pmp}{Humedad volumetrica a capacidad de campo y en el punto de
 marchitez (m3/m3). Ver \code{\link[=saywa_suelos_fao]{saywa_suelos_fao()}}.}
 
-\item{zr}{Profundidad de raíces (m).}
+\item{zr}{Profundidad de raices (m).}
 
-\item{p}{Fracción de agotamiento sin estrés (FAO-56, Cuadro 22; 0.5 es un
-valor común para muchos cultivos).}
+\item{p}{Fraccion de agotamiento sin estres (FAO-56, Cuadro 22; 0.5 es un
+valor comun para muchos cultivos).}
 
-\item{eficiencia}{Eficiencia de aplicación del sistema de riego (0 a 1).}
+\item{eficiencia}{Eficiencia de aplicacion del sistema de riego (0 a 1).}
 
-\item{area_ha}{Área regada (ha). Opcional: para el volumen en m3.}
+\item{area_ha}{Area regada (ha). Opcional: para el volumen en m3.}
 
-\item{caudal_m3h}{Caudal del sistema (m3/h). Opcional: para la duración.}
+\item{caudal_m3h}{Caudal del sistema (m3/h). Opcional: para la duracion.}
 
-\item{agotamiento_inicial}{Agotamiento al inicio, en fracción del ADT
+\item{agotamiento_inicial}{Agotamiento al inicio, en fraccion del ADT
 (0 = suelo a capacidad de campo).}
+
+\item{zr_ini}{Profundidad de raices al sembrar (m). Con \code{zr_ini} y \code{etapas},
+la raiz crece en linea recta desde la siembra hasta el inicio de mediados
+de temporada, donde llega a \code{zr}. El suelo que la raiz va alcanzando se
+toma con la humedad inicial. Sin \code{zr_ini}, la profundidad es siempre \code{zr}.}
+
+\item{riegos}{Riegos que ya hiciste: \code{data.frame} con \code{fecha} y \code{mm} (lamina
+bruta aplicada). Entran al balance por la \code{eficiencia}.}
+
+\item{planificar_desde}{Fecha desde la que el modelo programa riegos. Antes
+de ella solo cuentan los de \code{riegos}; si el suelo se agota, la ETc baja con
+el coeficiente de estres Ks (FAO-56, ecuacion 84). Sin fecha, programa
+todo el periodo como si siempre se hubiera regado a tiempo.}
+
+\item{hoy}{Fecha de hoy, para el proximo riego.}
 }
 \value{
-Objeto \code{saywa_riego}: lista con \code{diario} (balance día por día),
+Objeto \code{saywa_riego}: lista con \code{diario} (balance dia por dia),
 \code{calendario} (riegos), \code{resumen} y \code{parametros}.
 }
 \description{
-Calcula la evapotranspiración del cultivo (ETc = Kc x ETo) y un balance
-hídrico diario de la zona de raíces (FAO-56, ecuación 85) para saber cuándo
-y cuánto regar: el riego se aplica cuando el agotamiento supera el agua
-fácilmente aprovechable (AFA = p x ADT) y repone el suelo hasta capacidad de
-campo. La lluvia efectiva es la que queda en la zona de raíces (la que
-excede la capacidad de campo se pierde por percolación); no se considera
-escorrentía ni ascenso capilar.
+Calcula la evapotranspiracion del cultivo (ETc = Kc x ETo) y un balance
+hidrico diario de la zona de raices (FAO-56, ecuacion 85) para saber cuando
+y cuanto regar: el riego se aplica cuando el agotamiento supera el agua
+facilmente aprovechable (AFA = p x ADT) y repone el suelo hasta capacidad de
+campo. La lluvia efectiva es la que queda en la zona de raices (la que
+excede la capacidad de campo se pierde por percolacion); no se considera
+escorrentia ni ascenso capilar.
 }
 \details{
-No inventa datos: los días sin ETo se omiten con un aviso, y el volumen o la
-duración solo se calculan si das el área y el caudal del sistema.
+No inventa datos: los dias sin ETo se omiten con un aviso, y el volumen o la
+duracion solo se calculan si das el area y el caudal del sistema.
 }
 \examples{
 clima <- data.frame(fecha = as.Date("2026-09-01") + 0:29,
@@ -76,5 +95,5 @@ x$calendario
 x$resumen
 }
 \references{
-Allen et al. (1998), FAO-56, capítulo 8.
+Allen et al. (1998), FAO-56, capitulo 8.
 }
