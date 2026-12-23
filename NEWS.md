@@ -1,3 +1,7 @@
+# saywa 0.5.1 (en desarrollo)
+
+* La barra de arriba es blanca con letras oscuras con cualquier versión de bslib: con las nuevas, la mitad del nombre SAYWA no se veía.
+
 # saywa 0.5.0 (en desarrollo)
 
 * Terreno es ahora una mesa de trabajo: el mapa ocupa toda la pantalla, el terreno va a la izquierda, las capas a la derecha y los dos paneles se pliegan.

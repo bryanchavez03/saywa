@@ -182,9 +182,20 @@
 }
 @media (prefers-reduced-motion: reduce) { #taller .saywa-panel { transition: none; } }
 
-/* the first half of the name was black on dark */
-.navbar .navbar-brand a { color: #fff !important; }
-.navbar .navbar-brand a .saywa-red { color: #ff7a6b; }
+/* the bar is dark with bslib up to 0.8 and cream with the later ones: here it is
+   always white with dark letters, so that nothing depends on the version */
+html body .navbar.navbar.navbar.navbar { background: #fff !important; border-bottom: 1px solid #d8dee4;
+  --bs-navbar-color: #4a545c; --bs-navbar-hover-color: #262626; --bs-navbar-active-color: #262626; --bs-navbar-brand-color: #262626; --bs-navbar-toggler-border-color: #c3cbd2; }
+.navbar .navbar-brand a { color: #262626 !important; }
+.navbar .nav-link, .navbar .nav-item > a, .navbar .saywa-proy .nav-link { color: #4a545c !important; }
+.navbar .nav-link:hover, .navbar .nav-item > a:hover, .navbar .nav-link.active { color: #262626 !important; }
+.navbar .nav-link.active { border-bottom-color: #C0392B !important; }
+.navbar .nav-link::after { background: #C0392B !important; }
+.navbar .dropdown-menu .dropdown-item { color: #262626; }
+.navbar .dropdown-menu .dropdown-item.active { color: #fff; }
+.navbar .navbar-toggle { border-color: #c3cbd2; }
+.navbar .navbar-toggle .icon-bar { display: none !important; }
+.navbar .navbar-toggle { width: 56px; height: 40px; background: linear-gradient(#4a545c, #4a545c) center 11px / 24px 2px no-repeat, linear-gradient(#4a545c, #4a545c) center / 24px 2px no-repeat, linear-gradient(#4a545c, #4a545c) center 25px / 24px 2px no-repeat !important; }
 
 /* on white: the value of the slider reads on its blue, and boxes show their edge */
 #taller .saywa-card span.irs-single { color: #fff; }
