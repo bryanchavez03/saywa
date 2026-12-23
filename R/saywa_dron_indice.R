@@ -46,15 +46,34 @@ saywa_banda_nombre <- function(x) {
   s <- tolower(iconv(x, to = "ASCII//TRANSLIT", sub = ""))
   s <- sub("\\.tiff?$", "", s)
   # the wavelength decides when it is written
-  nm <- suppressWarnings(as.numeric(sub(".*?([4-9][0-9]{2})(\\.[0-9]+)? *nm.*", "\\1", s, perl = TRUE)))
+  nm <- suppressWarnings(as.numeric(sub(".*?([4-9][0-9]{2})(\\.[0-9]+)? *(nm|nanomet).*", "\\1", s, perl = TRUE)))
+  # "G_560", "R650", "RE_730", "NIR_860": the letter of the band and its wavelength,
+  # without "nm"; both have to agree
+  corto <- regmatches(s, regexec("(^|[^a-z0-9])(b|g|r|re|rededge|nir|n)[ _.-]?([4-9][0-9]{2})([^0-9]|$)", s))
+  onda <- vapply(corto, function(m) if(length(m)) as.numeric(m[4]) else NA_real_, numeric(1))
+  letra <- vapply(corto, function(m) if(length(m)) unname(c(b = "azul", g = "verde", r = "rojo", re = "borde_rojo", rededge = "borde_rojo",
+                                                            nir = "nir", n = "nir")[m[3]]) else NA_character_, "")
+  por_onda <- function(w) as.character(cut(w, c(420, 500, 600, 690, 760, 960), c("azul", "verde", "rojo", "borde_rojo", "nir")))
+  corta <- ifelse(!is.na(letra) & por_onda(onda) %in% letra & por_onda(onda) == letra, letra, NA_character_)
+  ifelse(!is.na(corta), corta,
   ifelse(grepl("alpha|alfa|mask|thermal|termic|lwir|swir|panchro", s), "otra",
-  ifelse(grepl("nir|infrar|infra_r|infra r", s), "nir",
-  ifelse(grepl("red[ _-]*edge|edge|borde|(^|[^a-z])re([^a-z]|$)", s), "borde_rojo",
-  ifelse(grepl("red|rojo", s), "rojo",
-  ifelse(grepl("green|verde", s), "verde",
+  ifelse(grepl("nir|infrar|infra_r|infra r|infraverm", s), "nir",
+  ifelse(grepl("red[ _-]*edge|edge|borde|borda|(^|[^a-z])reg([^a-z]|$)|(^|[^a-z])re([^a-z]|$)", s), "borde_rojo",
+  ifelse(grepl("red|rojo|vermelh", s), "rojo",
+  ifelse(grepl("green|verde|(^|[^a-z])gre([^a-z]|$)", s), "verde",
   ifelse(grepl("blue|azul", s), "azul",
-  ifelse(is.na(nm), NA_character_,
-         as.character(cut(nm, c(420, 500, 600, 690, 760, 960), c("azul", "verde", "rojo", "borde_rojo", "nir"))))))))))
+  ifelse(is.na(nm), NA_character_, por_onda(nm)))))))))
+}
+
+# bands called only with a letter ("MS_G", "MS_R", "B, G, R, N"): one alone can be
+# anything, so the whole set has to be letters of bands, without repeats, and make
+# a camera (red, green and blue, or red and infrared)
+saywa_banda_letras <- function(x) {
+  s <- tolower(sub("\\.tiff?$", "", trimws(x), ignore.case = TRUE))
+  fin <- sub("^.*[^a-z]", "", s)
+  b <- unname(c(b = "azul", g = "verde", r = "rojo", re = "borde_rojo", nir = "nir", n = "nir")[fin])
+  if(length(b) < 2 || anyNA(b) || anyDuplicated(b)) return(rep(NA_character_, length(x)))
+  if(all(c("rojo", "verde", "azul") %in% b) || all(c("rojo", "nir") %in% b)) b else rep(NA_character_, length(x))
 }
 
 #' Bandas de la foto del dron
@@ -101,8 +120,18 @@ saywa_dron_bandas <- function(archivos, nombres = basename(archivos), bandas = N
     }
     data.frame(archivo = archivos[i], capa = seq_len(n),
                nombre = if(n == 1) nombres[i] else paste0(nombres[i], " \u00b7 capa ", seq_len(n), ifelse(nzchar(propio), paste0(" (", propio, ")"), "")),
-               banda = b, stringsAsFactors = FALSE)
+               banda = b, propio = if(n == 1) ifelse(nzchar(propio), propio, nombres[i]) else propio, stringsAsFactors = FALSE)
   }))
+  if(anyNA(capas$banda)) {
+    # by the set of names: of the layers, or of the files (one band in each)
+    z <- capas$banda %in% "otra"
+    for(nom in list(capas$propio, if(length(archivos) > 1 && !anyDuplicated(capas$archivo)) nombres)) {
+      if(is.null(nom) || !anyNA(capas$banda)) next
+      l <- saywa_banda_letras(nom[!z])
+      if(!anyNA(l)) capas$banda[!z] <- l
+    }
+  }
+  capas$propio <- NULL
   if(!is.null(bandas)) {
     if(length(bandas) != nrow(capas)) stop("Indica una banda por capa: hay ", nrow(capas), ".", call. = FALSE)
     if(!all(bandas %in% c("azul", "verde", "rojo", "borde_rojo", "nir", "otra"))) stop("Banda desconocida.", call. = FALSE)
@@ -227,6 +256,10 @@ saywa_dron_indice <- function(area, archivos, indice = "vari", res = NULL, umbra
     avisos <- c(avisos, "La foto multiespectral est\u00e1 en 8 bits: no parece reflectancia calibrada. Sirve para comparar dentro del vuelo, no con otras fechas.")
   if(indice == "savi" && mx > 2)
     stop("El SAVI necesita reflectancia de 0 a 1 y esta foto llega a ", format(round(mx), big.mark = " "), ". Usa NDVI, que no depende de la escala.", call. = FALSE)
+  # SAVI adds a constant to the reflectance: leaves reflect 0.3 to 0.6 in infrared
+  if(indice == "savi" && isTRUE(stats::quantile(terra::spatSample(x[["nir"]], 20000, "regular", na.rm = TRUE)[, 1], 0.95, names = FALSE) < 0.05))
+    stop("La reflectancia de esta foto no est\u00e1 en la escala de 0 a 1 (el infrarrojo no llega a 0.05): el SAVI saldr\u00eda cerca de cero. ",
+         "Usa NDVI, que no depende de la escala, o calibra el vuelo con el panel.", call. = FALSE)
   calc <- function(k) {
     R <- if("rojo" %in% usa) x[["rojo"]]; G <- if("verde" %in% usa) x[["verde"]]; B <- if("azul" %in% usa) x[["azul"]]
     N <- if("nir" %in% usa) x[["nir"]]; E <- if("borde_rojo" %in% usa) x[["borde_rojo"]]

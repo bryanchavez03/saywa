@@ -3,6 +3,8 @@
 * El fondo NDVI del mapa busca, como la lámina, una fecha con el punto despejado, y dice si no la encontró.
 * Cartografía: los números de las parcelas van al centro de cada una cuando caben.
 * El mapa chico de ubicación muestra la parte del país donde está el terreno, sin los territorios lejanos (Alaska, islas).
+* Dron: reconoce los nombres de banda de DJI Terra, cámaras DJI, Pix4D, Metashape, MicaSense, Sequoia y ENVI, por color, letra o longitud de onda; si no los entiende, los pregunta, no los adivina. No calcula el SAVI si la reflectancia no está en la escala de 0 a 1 (salía cerca de cero sin avisar).
+* NDVI, NDRE y GNDVI de dron comprobados con un vuelo Mavic 3M de La Molina, Perú: en 13 copas, la mayor diferencia con los valores publicados es 0.002 (Huamaní Unoc, 2026, doi:10.5281/zenodo.25198270, CC BY 4.0).
 * Esquinas en una sola línea: lo dice, en vez de dibujar un terreno de área cero.
 
 # saywa 0.4.1 (en desarrollo)
