@@ -49,6 +49,27 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
 * Donde no hay Arial (la app web) se usa Arimo, que tiene las mismas medidas. El
   PDF lleva la letra elegida en cualquier computadora (paquete `showtext`).
 
+## Dron
+
+* Índices con la foto del dron, por parcela o en el terreno. Con una cámara
+  normal (RGB): VARI, GLI, ExG y NGRDI; con una multiespectral: NDVI, NDRE, GNDVI,
+  SAVI y NDWI. Se pueden subir las dos a la vez. SAYWA reconoce las bandas y, si
+  el archivo no las nombra, las pregunta en vez de adivinarlas.
+* Separa las plantas del suelo: da el índice de las plantas solas y el % de suelo
+  cubierto. La tabla del vuelo (índice y altura) pasa con un botón al ANOVA.
+* La foto o el índice se ven sobre el mapa 3D de Terreno, y el DSM del vuelo en
+  relieve con la foto encima.
+* La lámina del terreno puede llevar el índice del dron en vez del satélite.
+* Funciones `saywa_dron_indices()`, `saywa_dron_bandas()`, `saywa_dron_indice()`,
+  `saywa_dron_indice_parcelas()`, `saywa_dron_indice_plot()` y
+  `saywa_dron_superficie()`.
+
+## Imagen de satélite con el terreno sin nubes
+
+* Las láminas buscan la imagen más reciente de Sentinel-2 en la que *tu terreno*
+  está despejado, aunque el resto de la escena esté nublado, con el mapa de nubes
+  por píxel de la ESA. `saywa_s2_fechas()` da la lista de fechas.
+
 ## Suelo y riego
 
 * `saywa_encalado()`: dosis de cal según la saturación de aluminio que tolera el
@@ -64,6 +85,11 @@ Esta versión reúne lo que iba a ser la 0.3.0 (no se envió a CRAN) y lo nuevo.
   no el promedio diario, que pedía menos riego del necesario;
   `saywa_riego_anios()` da el rango de los últimos 10 años.
 * La fecha del clima y del riego es la del lugar, no la del servidor.
+
+* Para trabajo profesional: propietario, distrito/provincia/departamento, cómo se
+  midieron las esquinas y "Elaborado por / Revisado por" en el cajetín (o "Tesista
+  / Asesor" si es para tesis). Si el índice de satélite tiene menos de 100 píxeles
+  en el terreno, la lámina lo dice.
 
 ## Cartografía (nueva)
 

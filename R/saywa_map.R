@@ -1072,9 +1072,11 @@ saywa_qr_matrix <- function(text) {
 
 saywa_cajetin <- function(font_family, accent, aspect, institution, title,
                           project, author, advisor, place, scale, date, sheet,
-                          zone, qr = NULL) {
+                          zone, qr = NULL, roles = c("Tesista:", "Asesor:")) {
 
   value <- function(x) if(is.null(x) || !nzchar(x)) "\u2014" else x
+  # a longer role goes over the name, not beside it
+  arriba <- max(nchar(roles)) > 9
   red <- accent
   ink <- "grey15"
   hl <- function(y, x0 = 0, x1 = 1) {
@@ -1164,11 +1166,12 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     hl(0.17) +
 
     # people -------------------------------------------------------------------
-    ggplot2::annotate("text", x = c(0.02, 0.52), y = 0.085,
-                      label = c("Tesista:", "Asesor:"),
+    ggplot2::annotate("text", x = c(0.02, 0.52), y = if(arriba) 0.125 else 0.085,
+                      label = roles,
                       family = font_family, size = 2.3, hjust = 0,
                       color = "grey30") +
-    ggplot2::annotate("text", x = c(0.11, 0.605), y = 0.085,
+    ggplot2::annotate("text", x = if(arriba) c(0.02, 0.52) else c(0.11, 0.605),
+                      y = if(arriba) 0.055 else 0.085,
                       label = c(value(author), value(advisor)),
                       family = font_family, fontface = "bold", size = 2.6,
                       hjust = 0) +
@@ -1475,13 +1478,15 @@ saywa_s2_rgb <- function(extent, fondo) {
   saywa_raster_layer(r)
 }
 
-saywa_raster_layer <- function(raster) {
+saywa_raster_layer <- function(raster, vacio = "blanco") {
 
   values <- terra::as.array(raster)
+  sin <- is.na(values[, , 1])
   values[is.na(values)] <- 255
 
   image <- grDevices::rgb(values[, , 1], values[, , 2], values[, , 3],
                           maxColorValue = 255)
+  if(vacio == "transparente") image[sin] <- "#FFFFFF00"
   dim(image) <- dim(values)[1:2]
 
   e <- as.vector(terra::ext(raster))

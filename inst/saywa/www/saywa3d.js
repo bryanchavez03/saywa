@@ -82,6 +82,43 @@
     return url.replace('&mosaicRule=' + MOSAIC_ANY, '&mosaicRule=' +
       encodeURIComponent('{"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[' + id + ']}'));
   }
+  // photo (or index) of the drone, laid on the relief under the plots. As map tiles
+  // cut here from the picture (it comes in Web Mercator): as one single image,
+  // MapLibre cuts it at the border of a tile when there is relief
+  var lastDron = null, dronImg = null, dronProto = false;
+  function merc(c) {
+    return [(c[0] + 180) / 360,
+            (1 - Math.log(Math.tan(Math.PI / 4 + c[1] * Math.PI / 360)) / Math.PI) / 2];
+  }
+  function dronTile(params) {
+    var p = params.url.replace(/^sdron:\/\/[^/]*\//, '').split('/').map(Number), n = Math.pow(2, p[0]), T = 256;
+    return dronImg.then(function (im) {
+      var a = merc(lastDron.esquinas[0]), b = merc(lastDron.esquinas[2]);
+      var k = T * n, cv = document.createElement('canvas');
+      cv.width = cv.height = T;
+      cv.getContext('2d').drawImage(im, a[0] * k - p[1] * T, a[1] * k - p[2] * T, (b[0] - a[0]) * k, (b[1] - a[1]) * k);
+      return new Promise(function (ok, mal) {
+        cv.toBlob(function (bl) { if (bl) bl.arrayBuffer().then(function (d) { ok({ data: d }); }); else mal(new Error('dron')); });
+      });
+    });
+  }
+  function applyDron(m) {
+    if (!m || m !== map) return;
+    if (m.getLayer('dron')) m.removeLayer('dron');
+    if (m.getSource('dron')) m.removeSource('dron');
+    if (!lastDron) return;
+    if (!dronProto) { maplibregl.addProtocol('sdron', dronTile); dronProto = true; }
+    var e = lastDron.esquinas;
+    m.addSource('dron', { type: 'raster', tileSize: 256, minzoom: 12, maxzoom: 22,
+      tiles: ['sdron://' + Date.now() + '/{z}/{x}/{y}'], bounds: [e[0][0], e[2][1], e[2][0], e[0][1]],
+      attribution: 'Foto del dron' });
+    m.addLayer({ id: 'dron', type: 'raster', source: 'dron',
+      paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
+      m.getLayer('plots-flat') ? 'plots-flat' : undefined);
+  }
+  function dronWhenLoaded(m) {
+    if (ready && m === map) applyDron(m); else m.once('load', function () { applyDron(m); });
+  }
   function whenLoaded(m, sc) {
     if (ready && m === map) applyScene(m, sc); else m.once('load', function () { applyScene(m, sc); });
   }
@@ -315,6 +352,7 @@
 
       ready = true;
       apply(pending || d);
+      if (lastDron) applyDron(map);
       // Tilt to the 3D view only once the tiles are in. Tilting over a relief
       // whose DEM/imagery has not arrived (slow network, blocking VPN) shows a
       // "smeared" horizon; staying flat until 'idle' avoids it. If the tiles
@@ -660,6 +698,13 @@
     Shiny.addCustomMessageHandler('saywa3dscene', function (sc) {
       lastScene = (sc && sc.id !== undefined && sc.id !== null) ? sc : null;
       if (map) whenLoaded(map, lastScene);
+    });
+    Shiny.addCustomMessageHandler('saywa3ddron', function (d) {
+      lastDron = (d && d.url) ? d : null;
+      dronImg = lastDron ? new Promise(function (ok, mal) {
+        var im = new Image(); im.onload = function () { ok(im); }; im.onerror = mal; im.src = lastDron.url;
+      }) : null;
+      if (map) dronWhenLoaded(map);
     });
     Shiny.addCustomMessageHandler('saywa3dfly', function (d) {
       var c = [Number(d.lon), Number(d.lat)];

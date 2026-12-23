@@ -18,7 +18,7 @@ if (FALSE) {
   library(jsonlite); library(curl); library(googlesheets4); library(htmltools)
   library(geoperu); library(maptiles); library(terra); library(osmdata)
   library(xml2); library(elevatr); library(nasapower); library(qrcode)
-  library(systemfonts); library(showtext); library(sysfonts); library(png); library(jpeg); library(ragg)
+  library(systemfonts); library(showtext); library(sysfonts); library(png); library(rgl); library(jpeg); library(ragg)
   library(mirai); library(promises); library(svglite)
   library(inti); library(agricolae); library(ggplot2); library(ggrepel); library(lwgeom)
 }

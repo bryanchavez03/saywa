@@ -71,7 +71,7 @@ saywa_build_sheet <- function(args) {
     if(identical(args$tipo, "plano")) {
       do.call(saywa:::saywa_plano, c(args$plano, args$common))
     } else if(identical(args$tipo, "ndvi")) {
-      x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes,
+      x <- saywa::saywa_ndvi(args$georef, radio = args$radio, nubes = args$nubes, despejado = isTRUE(args$despejado),
                              indice = if(is.null(args$indice)) "ndvi" else args$indice)
       do.call(saywa::saywa_ndvi_map, c(list(x), args$common))
     } else {
@@ -1397,6 +1397,11 @@ function(input, output, session) {
       if(is.null(ter)) ter <- sf::st_convex_hull(sf::st_union(sf::st_geometry(georef())))
       titulo <- if(identical(input$title, "Mapa de ubicaci\u00f3n del \u00e1rea de estudio")) NULL else input$title
       return(list(tipo = "plano", common = common, plano = list(
+        propietario = input$plano_propietario, medicion = input$plano_medicion,
+        lugar = {
+          z <- trimws(c(input$distrito, input$provincia, input$departamento)); paste(z[nzchar(z)], collapse = ", ")
+        },
+        roles = if(identical(input$plano_uso, "tesis")) c("Tesista:", "Asesor:") else c("Elaborado por:", "Revisado por:"),
         terreno = ter, title = titulo, sheet = input$sheet, date = input$date,
         fondo = if(identical(input$fondo, "topografico")) "topografico" else
           if(is.null(input$plano_fondo)) "satelital" else input$plano_fondo,
@@ -1404,11 +1409,13 @@ function(input, output, session) {
           input$fondo else NULL,
         nubes = max(0.01, if(is.null(input$plano_nubes)) 0.2 else input$plano_nubes / 100),
         clases = if(is.null(input$plano_clases)) "fijas" else input$plano_clases,
-        ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else NULL)))
+        despejado = isTRUE(input$plano_despejado), indice_dron = dron_de(input$plano_dron_idx),
+        ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else
+          if(!is.null(input$dron_rgb)) input$dron_rgb$datapath else NULL)))
     }
     if(identical(input$sheet_type, "ndvi")) {
       return(list(tipo = "ndvi", georef = georef(), common = common,
-                  radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100,
+                  radio = max(200, input$ndvi_radio), nubes = input$ndvi_nubes / 100, despejado = isTRUE(input$ndvi_despejado),
                   indice = input$indice))
     }
     g <- georef()
@@ -2102,7 +2109,7 @@ function(input, output, session) {
     "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla",
     "paneles", "voltear", "lupas", "fondo", "indice_estilo", "insets_estilo", "detalle", "capas",
     "font", "accent", "site", "focus", "river", "road_n", "road_d", "road_v", "elementos",
-    "anotaciones", "sheet_type", "indice", "ndvi_radio", "ndvi_nubes", "paper",
+    "anotaciones", "sheet_type", "indice", "ndvi_radio", "ndvi_nubes", "ndvi_despejado", "plano_despejado", "plano_uso", "plano_propietario", "plano_medicion", "paper",
     "clima_siembra", "clima_cosecha", "clima_hasta_hoy", "clima_tbase",
     "lab_tabla", "lab_ph", "lab_ce", "lab_ce_u", "lab_mo", "lab_c", "lab_n", "lab_n_u", "lab_p",
     "lab_k2o", "lab_kppm", "lab_cic", "lab_ca", "lab_mg", "lab_kc", "lab_na", "lab_al", "lab_h",
@@ -2177,24 +2184,180 @@ function(input, output, session) {
   # Dron: altura del dosel por parcela desde DSM + DTM (CHM = DSM - DTM)
   # -------------------------------------------------------------------------
 
-  dron_res <- eventReactive(input$dron_go, {
+  # what the photos of the flight are: bands and camera. The one of the map sheet
+  # ("Foto del dron" in Mapa terreno) serves as well
+  dron_leer <- function(f, asigna) {
+    if(is.null(f)) return(NULL)
+    tryCatch({
+      b <- saywa::saywa_dron_bandas(f$datapath, f$name)
+      if(isTRUE(b$faltan) && !is.null(asigna)) {
+        v <- vapply(seq_len(nrow(b$capas)), function(i) { z <- input[[paste0(asigna, i)]]; if(is.null(z)) "" else z }, "")
+        if(all(nzchar(v))) {
+          b2 <- saywa::saywa_dron_bandas(f$datapath, f$name, bandas = v)
+          if(!b2$faltan) b2$asignada <- TRUE
+          b2$capas0 <- b$capas; b <- b2
+        } else b$capas0 <- b$capas
+      }
+      b
+    }, error = function(e) list(error = conditionMessage(e)))
+  }
+  dron_rgb <- reactive(dron_leer(if(!is.null(input$dron_rgb)) input$dron_rgb else input$ortomosaico, "dron_b_rgb_"))
+  dron_ms <- reactive(dron_leer(input$dron_ms, "dron_b_ms_"))
+
+  # bands to be told when the file does not say them. Built only from the files, so
+  # choosing one does not redraw the others
+  output$dron_camara <- renderUI({
+    uno <- function(f, asigna, tit) {
+      if(is.null(f)) return(NULL)
+      b <- tryCatch(saywa::saywa_dron_bandas(f$datapath, f$name), error = function(e) list(error = conditionMessage(e)))
+      if(!is.null(b$error)) return(div(class = "text-danger small", b$error))
+      nb <- c(azul = "azul", verde = "verde", rojo = "rojo", borde_rojo = "borde rojo", nir = "infrarrojo")
+      if(!b$faltan) {
+        hay <- intersect(names(nb), b$capas$banda)
+        return(div(class = "small text-muted mb-2", icon("check"), sprintf(" %s: c\u00e1mara %s (%s).", tit,
+                   if(b$camara == "rgb") "RGB" else "multiespectral", paste(nb[hay], collapse = ", "))))
+      }
+      div(class = "border rounded bg-light p-2 mb-2",
+          tags$small("El archivo no dice qu\u00e9 banda es cada capa. Ind\u00edcalo (mira el reporte del vuelo):"),
+          lapply(seq_len(nrow(b$capas)), function(i) selectInput(paste0(asigna, i), b$capas$nombre[i],
+            c("Elige..." = "", stats::setNames(names(nb), nb), "otra (no usar)" = "otra"),
+            selected = if(is.na(b$capas$banda[i]) || sum(b$capas$banda %in% b$capas$banda[i]) > 1) "" else b$capas$banda[i])))
+    }
+    tagList(uno(if(!is.null(input$dron_rgb)) input$dron_rgb else input$ortomosaico, "dron_b_rgb_", "Foto normal"),
+            uno(input$dron_ms, "dron_b_ms_", "Multiespectral"))
+  })
+
+  # the indices that these cameras can give; the multispectral ones first
+  observe({
+    x <- saywa::saywa_dron_indices()
+    op <- function(b, pre, ids) {
+      ids <- intersect(ids, b$indices)
+      if(!length(ids)) return(character(0))
+      k <- match(ids, x$id)
+      stats::setNames(paste0(pre, ids), sprintf("%s: %s", x$sigla[k], x$que[k]))
+    }
+    a <- op(dron_ms(), "ms:", x$id[x$camara == "multiespectral"])
+    b <- op(dron_rgb(), "rgb:", x$id[x$camara == "rgb"])
+    # only the multispectral file, but with blue, green and red in it
+    if(!length(b)) b <- op(dron_ms(), "ms:", x$id[x$camara == "rgb"])
+    ch <- Filter(length, list("C\u00e1mara multiespectral" = as.list(a), "C\u00e1mara normal (RGB)" = as.list(b)))
+    todo <- unlist(ch, use.names = FALSE)
+    s1 <- isolate(input$dron_indice); s2 <- isolate(input$plano_dron_idx)
+    updateSelectInput(session, "dron_indice", choices = if(length(ch)) ch else c("Sube una foto y presiona Analizar vuelo" = ""),
+                      selected = if(isTRUE(s1 %in% todo)) s1 else if(length(todo)) todo[1] else "")
+    updateSelectInput(session, "plano_dron_idx", choices = c(list("No: usar el sat\u00e9lite" = ""), ch),
+                      selected = if(isTRUE(s2 %in% todo)) s2 else "")
+  })
+  dron_de <- function(v) {
+    if(is.null(v) || !nzchar(v)) return(NULL)
+    b <- if(startsWith(v, "ms:")) dron_ms() else dron_rgb()
+    if(is.null(b) || !is.null(b$error) || isTRUE(b$faltan)) return(NULL)
+    list(archivos = b, indice = sub("^.*:", "", v))
+  }
+
+  # plots of the design, or the drawn field when there is no design
+  dron_area <- reactive({
+    if(sin_fb() && !is.null(dibujo())) return(sf::st_sf(plots = "Terreno", geometry = sf::st_geometry(dibujo())))
     g <- tryCatch(georef(), error = function(e) NULL)
-    if(is.null(g) || !nrow(g) || !"plots" %in% names(g)) {
-      showNotification(paste("Primero define el terreno con parcelas: ubica el campo en Terreno y",
-                             "crea o sube el dise\u00f1o en Dise\u00f1o experimental."),
-                       type = "warning", duration = 9)
-      return(NULL)
-    }
-    if(is.null(input$dron_dsm) || is.null(input$dron_dtm)) {
-      showNotification("Sube el DSM y el DTM en GeoTIFF (.tif).", type = "warning", duration = 8)
-      return(NULL)
-    }
+    if(is.null(g) || !nrow(g)) NULL else g
+  })
+
+  observeEvent(input$dron_go, {
+    if(is.null(dron_area())) showNotification("Primero ubica tu terreno en Terreno (dib\u00fajalo o crea el dise\u00f1o con parcelas).", type = "warning", duration = 9)
+    else if(is.null(dron_rgb()) && is.null(dron_ms()) && (is.null(input$dron_dsm) || is.null(input$dron_dtm)))
+      showNotification("Sube la foto del dron, o el DSM y el DTM.", type = "warning", duration = 8)
+  })
+
+  dron_umbral <- debounce(reactive(input$dron_umbral), 700)
+  dron_idx <- reactive({
+    req(input$dron_go > 0)
+    d <- dron_de(input$dron_indice); g <- dron_area(); req(d, g)
+    withProgress(message = "Calculando el \u00edndice con la foto...", value = 0.5, {
+      tryCatch(saywa::saywa_dron_indice(g, d$archivos, d$indice, umbral = if(isTRUE(is.finite(dron_umbral()))) dron_umbral() else NULL),
+               error = function(e) { showNotification(paste("No se pudo calcular el \u00edndice:", conditionMessage(e)), type = "error", duration = 12); NULL })
+    })
+  })
+  dron_idx_tab <- reactive({
+    x <- dron_idx(); req(x)
+    withCallingHandlers(saywa::saywa_dron_indice_parcelas(x, borde = if(nrow(x$area) == 1) 0 else 0.25), warning = function(w) {
+      showNotification(conditionMessage(w), type = "warning", duration = 10); invokeRestart("muffleWarning") })
+  })
+  output$dron_idx_resumen <- renderUI({
+    x <- dron_idx(); m <- dron_idx_tab(); req(x, m)
+    tagList(
+      tags$p(class = "mt-1 mb-1", sprintf("%s promedio %.2f; solo plantas %.2f. Suelo cubierto: %.0f %%.", x$info$sigla,
+                                     mean(m[[2]], na.rm = TRUE), mean(m[[3]], na.rm = TRUE), mean(m$cobertura_foto, na.rm = TRUE))),
+      tags$small(class = "text-muted", sprintf("Planta = %s mayor que %.2f (%s). Mira \"Solo las plantas\": si se pierden hojas, baja el l\u00edmite; si entra suelo, s\u00fabelo.",
+                                               x$umbral_de, x$umbral, if(x$automatico) "calculado de tu foto" else "puesto por ti")),
+      if(length(x$avisos)) div(class = "border rounded bg-light text-dark small py-2 px-2 my-2", lapply(x$avisos, tags$div)))
+  })
+  dron_idx_alto <- function(x) {
+    e <- terra::ext(x$indice); max(8, min(24, 15 * (e[4] - e[3]) / (e[2] - e[1]))) + 2.6
+  }
+  output$dron_idx_plot <- renderImage({
+    x <- dron_idx(); req(x)
+    f <- tempfile(fileext = ".png")
+    ggplot2::ggsave(f, saywa::saywa_dron_indice_plot(x, input$dron_vista, font = input$font), width = 17, height = dron_idx_alto(x),
+                    units = "cm", dpi = 130, bg = "white")
+    list(src = f, contentType = "image/png", alt = "indice", style = "width:100%;max-width:720px;height:auto;display:block;margin:0 auto;")
+  }, deleteFile = TRUE)
+  output$dl_dron_idx_png <- downloadHandler(
+    filename = function() paste0("dron_", sub("^.*:", "", input$dron_indice), ".png"),
+    content = function(file) {
+      x <- dron_idx(); req(x)
+      ggplot2::ggsave(file, saywa::saywa_dron_indice_plot(x, input$dron_vista, font = input$font), width = 17, height = dron_idx_alto(x),
+                      units = "cm", dpi = 600, bg = "white")
+    })
+
+  # the photo or the index on the 3D map of Terreno
+  dron_dir <- file.path(tempdir(), "saywa_dron"); dir.create(dron_dir, showWarnings = FALSE)
+  addResourcePath("saywa_dron", dron_dir)
+  observe({
+    capa <- input$dron_capa3d
+    if(is.null(capa) || capa == "nada") { session$sendCustomMessage("saywa3ddron", list(url = NULL)); return() }
+    im <- withProgress(message = "Preparando la foto para el 3D...", value = 0.5, tryCatch({
+      if(capa == "indice") { x <- dron_idx(); saywa:::saywa_dron_imagen(NULL, x = x) } else {
+        b <- dron_rgb()
+        if(is.null(b) || !is.null(b$error) || isTRUE(b$faltan)) b <- dron_ms()
+        if(is.null(b) || !is.null(b$error) || isTRUE(b$faltan)) stop("sube la foto del dron.")
+        saywa:::saywa_dron_imagen(b, dron_area())
+      }
+    }, shiny.silent.error = function(e) NULL,
+    error = function(e) { showNotification(paste("No se pudo poner en el 3D:", conditionMessage(e)), type = "warning", duration = 9); NULL }))
+    if(is.null(im)) { session$sendCustomMessage("saywa3ddron", list(url = NULL)); return() }
+    # a name that cannot be guessed: on the web, other people use the same server
+    n <- paste0(paste(sample(c(letters, 0:9), 24, TRUE), collapse = ""), ".png")
+    file.copy(im$archivo, file.path(dron_dir, n)); unlink(im$archivo)
+    session$onSessionEnded(function() unlink(file.path(dron_dir, n)))
+    session$sendCustomMessage("saywa3ddron", list(url = paste0("saywa_dron/", n), esquinas = im$esquinas))
+  })
+  observeEvent(input$dron_ver3d, {
+    if(identical(input$dron_capa3d, "nada")) updateRadioButtons(session, "dron_capa3d", selected = "foto")
+    updateNavbarPage(session, "tabs", selected = "Terreno")
+  })
+
+  # relief of the flight itself (DSM) with the photo on top
+  if(requireNamespace("rgl", quietly = TRUE)) output$dron_sup <- rgl::renderRglwidget({
+    req(input$dron_sup_go > 0)
+    isolate({
+      validate(need(!is.null(input$dron_dsm), "Sube el DSM del vuelo para ver su relieve."))
+      b <- dron_rgb(); if(is.null(b) || !is.null(b$error) || isTRUE(b$faltan)) b <- dron_ms()
+      if(!is.null(b) && !all(c("rojo", "verde", "azul") %in% b$capas$banda)) b <- NULL
+      withProgress(message = "Armando el relieve...", value = 0.5,
+        tryCatch(saywa::saywa_dron_superficie(input$dron_dsm$datapath, b, dron_area(), exageracion = max(0.1, input$dron_exag)),
+                 error = function(e) validate(need(FALSE, conditionMessage(e)))))
+    })
+  })
+
+  dron_res <- eventReactive(input$dron_go, {
+    if(is.null(input$dron_dsm) || is.null(input$dron_dtm)) return(NULL)
+    g <- dron_area(); req(g)
     res <- if(is.numeric(input$dron_res) && input$dron_res > 0) input$dron_res else 0.10
     withProgress(message = "Calculando la altura del dosel...", value = 0.5, {
       tryCatch(
         saywa::saywa_dron(g, dsm = input$dron_dsm$datapath, dtm = input$dron_dtm$datapath, res = res),
         error = function(e) {
-          showNotification(paste("No se pudo calcular:", conditionMessage(e)),
+          showNotification(paste("No se pudo calcular la altura:", conditionMessage(e)),
                            type = "error", duration = 12)
           NULL
         })
@@ -2203,19 +2366,41 @@ function(input, output, session) {
 
   # tabla: metricas por parcela, unidas al libro de campo cuando existe
   dron_tab <- reactive({
-    d <- dron_res(); req(d)
-    m <- saywa::saywa_dron_metrics(d)
-    fb <- tryCatch(as.data.frame(fieldbook()), error = function(e) NULL)
+    d <- dron_res()
+    a <- if(!is.null(d)) saywa::saywa_dron_metrics(d)
+    x <- if(!is.null(dron_de(input$dron_indice))) dron_idx_tab()
+    if(!is.null(a)) names(a)[names(a) == "cobertura"] <- "cobertura_altura"
+    m <- if(is.null(a)) x else if(is.null(x)) a else merge(a[names(a) != "n"], x, by = "plots", sort = FALSE)
+    req(m)
+    fb <- if(sin_fb()) NULL else tryCatch(as.data.frame(fieldbook()), error = function(e) NULL)
     if(!is.null(fb) && "plots" %in% names(fb)) {
       fb$plots <- as.character(fb$plots); m$plots <- as.character(m$plots)
+      # a flight analysed again replaces its columns
       extra <- setdiff(names(fb), names(m))
-      m <- merge(fb[, c("plots", extra), drop = FALSE], m, by = "plots", all.y = TRUE)
+      m <- merge(fb[, c("plots", extra), drop = FALSE], m, by = "plots", all.y = TRUE, sort = FALSE)
     }
     m
   })
+  # the table of the flight becomes the field book: ANOVA of the index or the height
+  observeEvent(input$dron_a_anova, {
+    m <- tryCatch(dron_tab(), error = function(e) NULL)
+    if(is.null(m) || sin_fb()) {
+      showNotification("Para el ANOVA hacen falta las parcelas con sus tratamientos (Dise\u00f1o experimental) y el vuelo analizado.", type = "warning", duration = 9)
+      return()
+    }
+    f <- tempfile("vuelo_", fileext = ".xlsx")
+    writexl::write_xlsx(list(fb = m), f)
+    session$sendInputMessage("source", list(value = "excel"))
+    session$sendInputMessage("gsheet_tab", list(value = "fb"))
+    fb_file(list(name = "libro_con_vuelo.xlsx", datapath = f))
+    updateNavbarPage(session, "tabs", selected = "Diseno")
+    showNotification("El \u00edndice y la altura ya son columnas de tu libro de campo: elige la variable y presiona Analizar.", type = "message", duration = 9)
+  })
 
   output$dron_resumen <- renderUI({
-    m <- dron_tab(); req(m)
+    d <- dron_res()
+    if(is.null(d)) return(tags$small(class = "text-muted", "Necesita el DSM y el DTM del vuelo."))
+    m <- saywa::saywa_dron_metrics(d)
     ok <- stats::na.omit(m$altura_media)
     tags$p(class = "mt-1",
            sprintf("%d parcelas \u00b7 altura media %.2f m \u00b7 m\u00e1xima %.2f m \u00b7 cobertura media %.0f %%",
@@ -2226,7 +2411,7 @@ function(input, output, session) {
   dron_alto <- function(d) {
     ce <- terra::ext(d$chm)
     asp <- (terra::ymax(ce) - terra::ymin(ce)) / (terra::xmax(ce) - terra::xmin(ce))
-    max(8, min(24, 17 * asp)) + 2.6
+    max(8, min(24, 13.5 * asp)) + 2.6
   }
 
   output$dron_plot <- renderImage({
@@ -2241,7 +2426,7 @@ function(input, output, session) {
   output$dron_tabla <- DT::renderDT({
     m <- dron_tab(); req(m)
     DT::datatable(m, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE)) |>
-      DT::formatRound(intersect(c("altura_media", "altura_p95", "altura_max", "cobertura"), names(m)), 2)
+      DT::formatRound(names(m)[grepl("^(altura|cobertura)|_(media|plantas|de)$", names(m)) & vapply(m, is.numeric, logical(1))], 2)
   })
 
   output$dl_dron_png <- downloadHandler(
@@ -2253,10 +2438,10 @@ function(input, output, session) {
     })
 
   output$dl_dron_xlsx <- downloadHandler(
-    filename = function() "altura_dosel_por_parcela.xlsx",
+    filename = function() "vuelo_por_parcela.xlsx",
     content = function(file) {
       m <- dron_tab(); req(m)
-      writexl::write_xlsx(list(altura = m), file)
+      writexl::write_xlsx(list(vuelo = m), file)
     })
 
   # -------------------------------------------------------------------------

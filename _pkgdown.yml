@@ -26,6 +26,7 @@ reference:
   - title: "Índices satelitales"
     contents:
       - saywa_indices
+      - saywa_s2_fechas
       - saywa_pendiente_clases
       - saywa_limites
       - saywa_suelo

@@ -7,6 +7,9 @@
 
 library(shiny)
 
+# the 3D of the drone goes in the page: rgl must not open windows of its own
+options(rgl.useNULL = TRUE)
+
 # drone DSM/DTM GeoTIFFs are large; lift Shiny's 5 MB upload cap (local use).
 # On shinyapps.io the platform still imposes its own limit.
 options(shiny.maxRequestSize = 1024 * 1024^2)

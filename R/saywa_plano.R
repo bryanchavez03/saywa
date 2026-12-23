@@ -13,6 +13,9 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         fondo = c("satelital", "sentinel", "topografico", "ninguno"),
                         ortomosaico = NULL, indice = NULL, nubes = 0.1,
                         clases = c("fijas", "terreno"), suave = TRUE,
+                        despejado = FALSE, indice_dron = NULL,
+                        propietario = NULL, lugar = NULL, medicion = NULL,
+                        roles = c("Elaborado por:", "Revisado por:"),
                         style = saywa_style()) {
 
   fondo <- match.arg(fondo)
@@ -40,9 +43,17 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
   # indice satelital recortado al terreno
   ind <- NULL
-  if (!is.null(indice)) {
+  # indice con la foto del dron: lista con archivos (o saywa_dron_bandas), indice y umbral
+  if (!is.null(indice_dron)) {
+    saywa_progress(0.3, "Calculando el \u00edndice con la foto del dron")
+    ind <- tryCatch(saywa_plano_indice_dron(pol, indice_dron, p$area_ha, clases),
+                    error = function(e) {
+                      warning("No se pudo calcular el \u00edndice del dron: ", conditionMessage(e), call. = FALSE)
+                      NULL
+                    })
+  } else if (!is.null(indice)) {
     saywa_progress(0.3, "Calculando el \u00edndice en el terreno")
-    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases),
+    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases, despejado),
                     error = function(e) {
                       warning("No se pudo calcular el \u00edndice: ", conditionMessage(e),
                               call. = FALSE)
@@ -58,7 +69,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     capa_fondo <- saywa_orto_layer(ortomosaico, ext)
     if (!is.null(capa_fondo)) fuentes <- "Fondo: ortomosaico del dron"
   }
-  if (is.null(capa_fondo) && fondo == "sentinel" && !is.null(ind)) {
+  if (is.null(capa_fondo) && fondo == "sentinel" && !is.null(ind$escena)) {
     capa_fondo <- saywa_s2_color(ext, ind$escena)
     if (!is.null(capa_fondo)) fuentes <- paste0("Fondo: Sentinel-2 color real del ",
                                                 format(ind$fecha, "%d/%m/%Y"),
@@ -69,7 +80,9 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     if (!is.null(capa_fondo)) fuentes <- paste("Fondo: Esri, Maxar, Earthstar Geographics",
                                                "(fecha de la foto no indicada por el proveedor)")
   }
-  if (!is.null(ind))
+  if (!is.null(ind$dron)) {
+    fuentes <- c(fuentes, paste0(ind$info$sigla, ": foto del dron (c\u00e1mara ", ind$dron$camara, "), ", ind$dron$fuente))
+  } else if (!is.null(ind))
     fuentes <- c(fuentes, paste0(ind$info$sigla, ": Sentinel-2 (ESA), escena del ",
                                  format(ind$fecha, "%d/%m/%Y")))
 
@@ -143,20 +156,34 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   saywa_progress(0.8, "Armando el cuadro de coordenadas")
   fmt <- function(x, d = 2) format(round(x, d), nsmall = d, big.mark = " ", trim = TRUE,
                                 scientific = FALSE)
+  hay <- function(x) is.character(x) && length(x) == 1 && !is.na(x) && nzchar(trimws(x))
   filas <- c(
+    if (hay(propietario)) c("Propietario" = trimws(propietario)),
+    if (hay(lugar)) c("Ubicaci\u00f3n" = trimws(lugar)),
     "Centroide" = sprintf("%s mE ; %s mN", fmt(cen[1], 0), fmt(cen[2], 0)),
     "Referencia espacial" = paste("WGS 84 UTM Zona", zona),
     "\u00c1rea total" = sprintf("%s ha  (%s m\u00b2)", fmt(p$area_ha, 4), fmt(p$area_m2)),
     "Per\u00edmetro" = sprintf("%s m", fmt(p$perimetro_m)),
-    "V\u00e9rtices" = as.character(nrow(v)))
-  if (!is.null(ind)) filas <- c(filas,
+    "V\u00e9rtices" = as.character(nrow(v)),
+    if (hay(medicion)) c("Medici\u00f3n" = trimws(medicion)))
+  if (!is.null(ind$dron)) filas <- c(filas,
+    "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 dron, c\u00e1mara ", ind$dron$camara),
+    "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else "fijas",
+    "Suelo cubierto por plantas" = sprintf("%.0f %%", ind$dron$cobertura),
+    "Promedio en el terreno" = sprintf("%.2f", ind$media))
+  else if (!is.null(ind)) filas <- c(filas,
     "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 Sentinel-2 (", ind$info$res, ")"),
-    "Escena" = sprintf("%s (hace %d d\u00edas) \u00b7 nubes %s %%",
+    "Escena" = sprintf("%s (hace %d d\u00edas) \u00b7 nubes %s %%%s",
                        format(ind$fecha, "%d/%m/%Y"),
-                       max(0L, as.integer(hoja - as.Date(ind$fecha))), round(100 * ind$nubes)),
+                       max(0L, as.integer(hoja - as.Date(ind$fecha))),
+                       round(100 * if (isTRUE(is.finite(ind$nubes_terreno))) ind$nubes_terreno else ind$nubes),
+                       if (isTRUE(is.finite(ind$nubes_terreno))) " en el terreno" else ""),
     "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
       "fijas (comparables entre fechas)",
-    "Promedio en el terreno" = sprintf("%.2f", ind$media))
+    "Promedio en el terreno" = sprintf("%.2f", ind$media),
+    # pocos pixeles: el promedio vale, el borde de las zonas no
+    if (ind$pixeles < 100) c("Detalle del \u00edndice" = sprintf("%s: zonas orientativas",
+      if (ind$pixeles < 1.5) "1 p\u00edxel" else paste(round(ind$pixeles), "p\u00edxeles"))))
   info_p <- saywa_panel_tabla("Informaci\u00f3n del terreno", names(filas), unname(filas),
                               font_family)
   ley_p <- saywa_plano_leyenda(ind, style$accent, font_family, p$area_ha)
@@ -172,7 +199,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     place = sprintf("%s ha \u00b7 %s m de per\u00edmetro", fmt(p$area_ha, 4),
                     fmt(p$perimetro_m)),
     scale = paste0("1:", saywa_format_scale(escala)), date = date, sheet = sheet,
-    zone = zona)
+    zone = zona, roles = roles)
 
   saywa_progress(0.9, "Armando la l\u00e1mina")
   pie <- paste(c(fuentes, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
@@ -196,9 +223,9 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase
 saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA,
-                               clases = "fijas") {
+                               clases = "fijas", despejado = FALSE) {
   x <- saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
-                  indice = indice)
+                  indice = indice, despejado = despejado)
   info <- saywa_index_info(indice)
   cl <- info$clases
   r <- x$ndvi
@@ -210,28 +237,10 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
   r <- terra::mask(r, terra::vect(sf::st_sf(geometry = pol)))
   df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
   if (!nrow(df)) stop("el terreno es m\u00e1s chico que un p\u00edxel de Sentinel-2")
-  if (identical(clases, "terreno")) {
-    # cinco grupos con la misma cantidad de terreno, del valor mas bajo al mas alto:
-    # muestra las zonas del terreno aunque todo caiga en una sola clase fija
-    q <- unique(stats::quantile(df$v, seq(0, 1, 0.2), names = FALSE))
-    if (length(q) < 3) q <- range(df$v) + c(-1e-6, 1e-6)
-    nq <- length(q) - 1
-    nom <- c("Muy bajo", "Bajo", "Medio", "Alto", "Muy alto")
-    nom <- if (nq == 5) nom else paste("Grupo", seq_len(nq))
-    cl <- data.frame(clase = paste(nom, "del terreno"), desde = q[-length(q)], hasta = q[-1],
-                     color = grDevices::colorRampPalette(
-                       c("#d7191c", "#fdae61", "#ffffbf", "#a6d96a", "#1a9641"))(nq))
-  }
-  k <- pmin(pmax(findInterval(df$v, cl$desde), 1L), nrow(cl))
-  df$clase <- factor(cl$clase[k], levels = cl$clase)
-  celda <- prod(terra::res(r))
-  n <- as.numeric(table(df$clase))
-  tabla <- data.frame(clase = cl$clase, color = cl$color, desde = cl$desde,
-                      hasta = cl$hasta, pct = 100 * n / sum(n))
-  # hectareas de cada clase sobre el area exacta del terreno (no por celdas)
-  tabla$ha <- if (is.finite(area_ha)) tabla$pct / 100 * area_ha else n * celda / 1e4
-  list(df = df, tabla = tabla, info = info, fecha = x$fecha, nubes = x$nubes,
-       escena = x$escena, media = mean(df$v), tipo = clases)
+  k <- saywa_plano_clases(df, cl, clases, prod(terra::res(r)), area_ha)
+  list(df = k$df, tabla = k$tabla, info = info, fecha = x$fecha, nubes = x$nubes, nubes_terreno = x$nubes_terreno,
+       escena = x$escena, media = mean(df$v), tipo = clases,
+       pixeles = as.numeric(sf::st_area(pol)) / as.numeric(sub(" m$", "", info$res))^2)
 }
 
 # caja con titulo y filas "etiqueta: valor", como "Informacion de la U.P."
@@ -384,20 +393,30 @@ saywa_orto_layer <- function(path, ext) {
   if (!requireNamespace("terra", quietly = TRUE)) return(NULL)
   tryCatch({
     r <- terra::rast(path)
-    if (terra::nlyr(r) >= 3) r <- r[[1:3]] else return(NULL)
+    if (terra::nlyr(r) < 3) return(NULL)
+    # el rojo, verde y azul por su nombre (una multiespectral los trae en otro orden)
+    b <- tryCatch(saywa_dron_bandas(path)$capas$banda, error = function(e) NULL)
+    k <- match(c("rojo", "verde", "azul"), b)
+    if (anyNA(k)) k <- 1:3
+    masc <- if (terra::nlyr(r) == 4 && identical(b[4], "otra")) 4
+    r <- r[[c(k, masc)]]
     # se recorta primero (en su sistema) para no proyectar todo el vuelo
     e_r <- sf::st_bbox(sf::st_transform(ext, terra::crs(r)))
     r <- terra::crop(r, terra::ext(e_r[["xmin"]], e_r[["xmax"]], e_r[["ymin"]], e_r[["ymax"]]))
     # a lo mas 3000 pixeles de ancho: suficiente para una A3 y liviano en memoria
     f <- ceiling(max(dim(r)[1:2]) / 3000)
-    if (f > 1) r <- terra::aggregate(r, f, fun = "mean")
+    # el borde sin foto del vuelo (mascara, o todo en cero) va transparente, no negro
+    nada <- terra::app(r[[1:3]], sum) == 0
+    if (!is.null(masc)) nada <- nada | r[[4]] == 0
+    r <- terra::mask(r[[1:3]], nada, maskvalues = 1)
+    if (f > 1) r <- terra::aggregate(r, f, fun = "mean", na.rm = TRUE)
     r <- terra::project(r, sf::st_crs(ext)$wkt, method = "bilinear")
     bb <- sf::st_bbox(ext)
     r <- terra::crop(r, terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]))
     # 16 bits u otros rangos: se llevan a 0-255
     mx <- max(terra::global(r, "max", na.rm = TRUE)[, 1], na.rm = TRUE)
-    if (is.finite(mx) && mx > 255) r <- r / mx * 255
-    saywa_raster_layer(r)
+    if (is.finite(mx) && (mx > 255 || mx <= 2)) r <- terra::clamp(r / mx * 255, 0, 255)
+    saywa_raster_layer(r, vacio = "transparente")
   }, error = function(e) NULL)
 }
 
@@ -439,3 +458,47 @@ saywa_s2_color <- function(ext, escena) {
   saywa_raster_layer(r)
 }
 
+# clase de cada celda, con las hectareas y el % de cada clase
+saywa_plano_clases <- function(df, cl, clases, celda, area_ha) {
+  if (identical(clases, "terreno")) {
+    # cinco grupos con la misma cantidad de terreno, del valor mas bajo al mas alto:
+    # muestra las zonas del terreno aunque todo caiga en una sola clase fija
+    q <- unique(stats::quantile(df$v, seq(0, 1, 0.2), names = FALSE))
+    if (length(q) < 3) q <- range(df$v) + c(-1e-6, 1e-6)
+    nq <- length(q) - 1
+    nom <- c("Muy bajo", "Bajo", "Medio", "Alto", "Muy alto")
+    nom <- if (nq == 5) nom else paste("Grupo", seq_len(nq))
+    cl <- data.frame(clase = paste(nom, "del terreno"), desde = q[-length(q)], hasta = q[-1],
+                     color = grDevices::colorRampPalette(
+                       c("#d7191c", "#fdae61", "#ffffbf", "#a6d96a", "#1a9641"))(nq))
+  }
+  k <- pmin(pmax(findInterval(df$v, cl$desde), 1L), nrow(cl))
+  df$clase <- factor(cl$clase[k], levels = cl$clase)
+  n <- as.numeric(table(df$clase))
+  tabla <- data.frame(clase = cl$clase, color = cl$color, desde = cl$desde,
+                      hasta = cl$hasta, pct = 100 * n / sum(n))
+  # hectareas de cada clase sobre el area exacta del terreno (no por celdas)
+  tabla$ha <- if (is.finite(area_ha)) tabla$pct / 100 * area_ha else n * celda / 1e4
+  list(df = df, tabla = tabla)
+}
+
+# indice de la foto del dron recortado al terreno
+saywa_plano_indice_dron <- function(pol, d, area_ha = NA, clases = "fijas") {
+  bb <- sf::st_bbox(pol)
+  # celda para que el terreno tenga a lo mas ~1200 celdas de lado: basta en una A3
+  res <- max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]]) / 1200
+  x <- saywa_dron_indice(sf::st_sf(geometry = pol), d$archivos, d$indice, res = res, umbral = d$umbral)
+  r <- c(x$indice, x$plantas)
+  if (!isTRUE(sf::st_crs(terra::crs(r)) == sf::st_crs(pol)))
+    r <- terra::project(r, sf::st_crs(pol)$wkt, method = "near")
+  r <- terra::mask(r, terra::vect(sf::st_sf(geometry = pol)))
+  df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
+  names(df) <- c("x", "y", "v", "pl")
+  if (!nrow(df)) stop("la foto no cubre el terreno")
+  # los indices de camara RGB no tienen clases fijas publicadas: van las del terreno
+  cl <- saywa_indices()[[x$info$id]]$clases
+  if (is.null(cl)) clases <- "terreno"
+  k <- saywa_plano_clases(df, cl, clases, prod(terra::res(r)), area_ha)
+  list(df = k$df, tabla = k$tabla, info = list(sigla = x$info$sigla, res = ""), media = mean(df$v), tipo = clases,
+       dron = list(camara = if (x$camara == "rgb") "RGB" else x$camara, cobertura = 100 * mean(df$pl == 1), fuente = x$info$fuente))
+}

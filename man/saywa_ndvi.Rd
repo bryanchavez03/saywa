@@ -4,7 +4,13 @@
 \alias{saywa_ndvi}
 \title{NDVI of the trial area from Sentinel-2}
 \usage{
-saywa_ndvi(georef, radio = 300, nubes = 0.1, indice = "ndvi")
+saywa_ndvi(
+  georef,
+  radio = 300,
+  nubes = 0.1,
+  indice = "ndvi",
+  despejado = FALSE
+)
 }
 \arguments{
 \item{georef}{\code{sf} object returned by \code{\link[=saywa_georef]{saywa_georef()}}.}
@@ -18,6 +24,10 @@ saywa_ndvi(georef, radio = 300, nubes = 0.1, indice = "ndvi")
 \item{indice}{Character. Sentinel-2 index: \code{"ndvi"} (default), \code{"ndre"}
 (chlorophyll), \code{"ndmi"} (vegetation moisture) or \code{"ndwi"} (water). See
 \code{\link[=saywa_indices]{saywa_indices()}}.}
+
+\item{despejado}{Logical. Look for the latest scene in which the field itself is
+free of clouds (see \code{\link[=saywa_s2_fechas]{saywa_s2_fechas()}}), whatever the clouds of the rest of
+the scene. If that map cannot be read, \code{nubes} decides, with a warning.}
 }
 \value{
 A list of class \code{saywa_ndvi} with \code{ndvi} (\code{SpatRaster}, UTM),

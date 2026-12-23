@@ -290,7 +290,7 @@ saywa_carto <- function(fuente,
     institution = institucion, title = titulo, project = subtitulo, author = autor,
     advisor = NULL, place = paste(.carto_num(area, if (area < 1000) 2 else 0), "ha"),
     scale = esc_txt, date = fecha, sheet = lamina,
-    zone = sub(".*zona ", "", zona))
+    zone = sub(".*zona ", "", zona), roles = c("Elaborado por:", "Revisado por:"))
 
   hoja <- cowplot::ggdraw() +
     cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),

@@ -19,13 +19,17 @@
 #'   (chlorophyll), `"ndmi"` (vegetation moisture) or `"ndwi"` (water). See
 #'   [saywa_indices()].
 #'
+#' @param despejado Logical. Look for the latest scene in which the field itself is
+#'   free of clouds (see [saywa_s2_fechas()]), whatever the clouds of the rest of
+#'   the scene. If that map cannot be read, `nubes` decides, with a warning.
+#'
 #' @return A list of class `saywa_ndvi` with `ndvi` (`SpatRaster`, UTM),
 #'   `fecha` (`Date`), `nubes` (cloud cover, 0 to 1), `escena` (id) and
 #'   `georef` (the plots in UTM).
 #'
 #' @export
 
-saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
+saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despejado = FALSE) {
 
   info <- saywa_index_info(indice)
   if(is.null(info$regla)) {
@@ -65,6 +69,18 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
   }
   enc <- function(x) utils::URLencode(x, reserved = TRUE)
 
+  # latest scene with the field itself clear
+  limpia <- NULL
+  if(isTRUE(despejado)) {
+    limpia <- tryCatch(saywa_s2_despejada(plots), error = function(e) e)
+    if(inherits(limpia, "error") || is.null(limpia)) {
+      warning(if(is.null(limpia)) "No hay una fecha reciente con tu terreno del todo despejado" else
+        "No se pudo leer el mapa de nubes de tu terreno",
+        "; se us\u00f3 la escena m\u00e1s reciente con menos de ", round(nubes * 100), " % de nubes. Revisa que no haya una nube encima.", call. = FALSE)
+      limpia <- NULL
+    }
+  }
+
   # most recent scene with few clouds over the area
   env <- jsonlite::toJSON(list(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4],
                                spatialReference = list(wkid = epsg)), auto_unbox = TRUE)
@@ -74,7 +90,9 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
               "&outFields=objectid,acquisitiondate,cloudcover",
               "&orderByFields=", enc("acquisitiondate DESC"),
               "&returnGeometry=false&resultRecordCount=1&f=json")
-  res <- tryCatch(jsonlite::fromJSON(get(q)), error = function(e) e)
+  res <- if(is.null(limpia)) tryCatch(jsonlite::fromJSON(get(q)), error = function(e) e) else
+    list(features = list(attributes = data.frame(objectid = limpia$ids, cloudcover = limpia$nubes,
+                                                 acquisitiondate = as.numeric(as.POSIXct(limpia$fecha, tz = "UTC")) * 1000)))
   if(inherits(res, "error")) {
     stop("No se pudo conectar con el servicio Sentinel-2 de Esri. Revisa tu conexi\u00f3n ",
          "a internet o intenta en unos minutos.", call. = FALSE)
@@ -83,7 +101,11 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
     stop("No hay escenas de Sentinel-2 con menos de ", round(nubes * 100),
          "% de nubes en el \u00e1rea. Prueba con 'nubes' m\u00e1s alto.", call. = FALSE)
   }
-  at <- res$features$attributes[1, ]
+  # the same date can come in two tiles, and one may cover the field only in part:
+  # the most complete one is used
+  mejor <- NULL
+  for(k in seq_len(nrow(res$features$attributes))) {
+  at <- res$features$attributes[k, ]
 
   mosaic <- jsonlite::toJSON(list(mosaicMethod = "esriMosaicLockRaster",
                                   lockRasterIds = list(at$objectid)), auto_unbox = TRUE)
@@ -94,6 +116,8 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
                 "&renderingRule=", enc(info$regla), "&f=image")
   file <- tempfile(fileext = ".tif")
   ok <- tryCatch({ get(url, file); TRUE }, error = function(e) FALSE)
+  if(!ok && k < nrow(res$features$attributes)) next
+  if(!ok && !is.null(mejor)) break
   if(!ok) stop("No se pudo descargar el ", info$sigla, " de Sentinel-2. Intenta de nuevo ",
                "o con un radio menor.", call. = FALSE)
 
@@ -103,6 +127,11 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
                    extent = terra::ext(bb[1], bb[3], bb[2], bb[4]),
                    crs = paste0("EPSG:", epsg))
   r[r < info$rango[1] | r > info$rango[2]] <- NA
+  lleno <- mean(!is.na(terra::values(r)))
+  if(is.null(mejor) || lleno > mejor$lleno) mejor <- list(r = r, at = at, lleno = lleno)
+  if(lleno > 0.98) break
+  }
+  r <- mejor$r; at <- mejor$at
   if(all(is.na(terra::values(r)))) {
     stop("La imagen de ", info$sigla, " lleg\u00f3 vac\u00eda. Prueba con m\u00e1s nubes o m\u00e1s tarde.",
          call. = FALSE)
@@ -112,7 +141,8 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi") {
   structure(list(ndvi = r, indice = info$id,
                  fecha = as.Date(as.POSIXct(at$acquisitiondate / 1000, origin = "1970-01-01",
                                             tz = "UTC")),
-                 nubes = at$cloudcover, escena = at$objectid, georef = plots),
+                 nubes = at$cloudcover, escena = at$objectid,
+                 nubes_terreno = if(is.null(limpia)) NA_real_ else limpia$nubes_terreno, georef = plots),
             class = "saywa_ndvi")
 }
 
