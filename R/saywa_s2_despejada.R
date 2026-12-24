@@ -365,3 +365,67 @@ saywa_gdal_web <- function() {
              GDAL_HTTP_LOW_SPEED_TIME = "15", GDAL_HTTP_LOW_SPEED_LIMIT = "1000", GDAL_HTTP_MAX_RETRY = "2", GDAL_HTTP_RETRY_DELAY = "1")
   function() for(k in names(viejo)) if(is.na(viejo[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(viejo[k]))
 }
+
+# Index of a whole district without clouds --------------------------------------------
+#
+# One scene of a district nearly always has some cloud, and a cloud has an NDVI near 0:
+# on the map it looked like land without plants. Here each cell takes the latest date in
+# which the ESA sees ground, water or leaves there (SCL 4, 5 and 6), away from the edge
+# of the clouds and without haze. Level-2A. NULL if it cannot be done
+saywa_s2_compuesta <- function(extent, area, indice, lado = 1100, dias = 365, max_fechas = 14, segundos = 75, it = NULL) {
+  fo <- saywa_s2_formula(indice); if(is.null(fo)) return(NULL)
+  t0 <- Sys.time(); bb <- sf::st_bbox(extent); epsg <- sf::st_crs(extent)$epsg
+  dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
+  res <- max(20, max(dx, dy) / lado)
+  g <- terra::rast(terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]), crs = paste0("EPSG:", epsg),
+                   ncols = max(20, round(dx / res)), nrows = max(20, round(dy / res)))
+  dentro <- terra::rasterize(terra::vect(sf::st_sf(geometry = sf::st_union(sf::st_geometry(area)))), g)
+  total <- terra::global(dentro, "notNA")[1, 1]; if(!isTRUE(total > 0)) return(NULL)
+  if(is.null(it)) {
+    hoy <- Sys.Date(); ll <- as.numeric(sf::st_bbox(sf::st_transform(sf::st_as_sfc(sf::st_bbox(area)), 4326)))
+    it <- saywa_stac_buscar(list(collections = I("sentinel-2-l2a"), bbox = ll, limit = 100, datetime = paste0(hoy - dias, "T00:00:00Z/", hoy + 1, "T23:59:59Z"),
+                                 query = list("eo:cloud_cover" = list(lt = 60)), sortby = list(list(field = "properties.datetime", direction = "desc"))))
+  }
+  # the blue band tells the haze
+  bandas <- unique(c(fo$b, "blue"))
+  it <- Filter(function(i) all(vapply(c("scl", bandas), function(k) length(i$assets[[k]]$href) == 1, logical(1))), it)
+  if(!length(it)) return(NULL)
+  gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
+  web <- function(h) if(grepl("^https?://", h)) paste0("/vsicurl/", h) else h
+  leer <- function(h, metodo, medio) tryCatch(suppressWarnings({
+    r <- if(medio) tryCatch(terra::rast(web(h), opts = "OVERVIEW_LEVEL=0"), error = function(e) terra::rast(web(h))) else terra::rast(web(h))
+    e <- terra::ext(terra::project(terra::as.polygons(terra::ext(g), crs = terra::crs(g)), terra::crs(r))) + 100
+    e <- terra::intersect(e, terra::ext(r)); if(is.null(e)) return(NULL)
+    terra::project(terra::subst(terra::crop(r[[1]], e), 0, NA), g, method = metodo)
+  }), error = function(e) NULL)
+  dia <- substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)
+  out <- NULL; usadas <- character(0); falta <- dentro
+  for(d in utils::head(unique(dia), max_fechas)) {
+    for(i in it[dia == d]) {
+      if(as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) break
+      s <- leer(i$assets$scl$href, "near", FALSE); if(is.null(s)) next
+      # 100 m around what the ESA calls cloud or shadow are left out too: its edge is thin cloud
+      tapa <- terra::classify(s, cbind(c(1, 3, 7, 8, 9, 10), 1), others = NA)
+      n <- 2 * ceiling(100 / res) + 1
+      if(isTRUE(terra::global(tapa, "notNA")[1, 1] > 0)) tapa <- terra::focal(tapa, n, "max", na.rm = TRUE)
+      ok <- terra::mask(terra::mask(terra::classify(s, cbind(4:6, 1), others = NA), tapa, inverse = TRUE), falta)
+      # it is not worth to download the bands for a few cells
+      if(!isTRUE(terra::global(ok, "notNA")[1, 1] > 0.02 * total)) next
+      resta <- saywa_s2_resta(i$properties)
+      x <- lapply(bandas, function(k) leer(i$assets[[k]]$href, "bilinear", k %in% c("red", "green", "blue", "nir")))
+      if(any(vapply(x, is.null, logical(1)))) next
+      x <- lapply(x, function(v) terra::clamp((v - resta) / 10000, lower = 1e-4)); names(x) <- bandas
+      v <- terra::mask(fo$f(x), ok)
+      # leaves are dark in blue: more than 0.10 there is haze
+      v <- terra::mask(v, terra::ifel(s == 4 & x$blue > 0.10, 1, NA), inverse = TRUE)
+      if(!isTRUE(terra::global(v, "notNA")[1, 1] > 0)) next
+      out <- if(is.null(out)) v else terra::cover(out, v)
+      falta <- terra::mask(falta, out, inverse = TRUE); usadas <- c(usadas, d)
+      saywa_progress(0.45, sprintf("Quitando nubes: %.0f %% del distrito listo", 100 * (1 - terra::global(falta, "notNA")[1, 1] / total)))
+    }
+    if(terra::global(falta, "notNA")[1, 1] < 0.02 * total) break
+    if(as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) break
+  }
+  if(is.null(out)) return(NULL)
+  list(r = out, lleno = 1 - terra::global(falta, "notNA")[1, 1] / total, fechas = range(as.Date(usadas)), res = res)
+}

@@ -1,3 +1,8 @@
+# saywa 0.8.3 (en desarrollo)
+
+* Lámina de ubicación con NDVI, NDRE, NDMI y demás índices: las nubes se pintaban como si fueran suelo sin plantas. Ahora cada punto del distrito usa su fecha más reciente sin nubes, sombras ni neblina, con la imagen corregida de la ESA (nivel 2A). La leyenda dice entre qué fechas. Si el catálogo no responde, usa la escena de antes y lo avisa.
+* Los valores del índice en el distrito salen más altos que antes: el nivel 1C los bajaba por la atmósfera.
+
 # saywa 0.8.2 (en desarrollo)
 
 * La app web se cerraba al armar la lámina de ubicación porque se acababa la memoria del servidor (1 GB). Las imágenes se guardan ahora como píxeles compactos y cada lámina suelta lo que ya no usa: con NDVI y mapas reales, la app baja de unos 1160 a 560 MB.

@@ -5,10 +5,13 @@ test_that("las imagenes compactas tienen los colores y la posicion de antes", {
   l <- saywa:::saywa_raster_layer(r); k <- saywa:::saywa_canales(l$geom_params$raster)
   expect_equal(k[[1]], rbind(c(255, 0, 0), c(10, 200, 255))); expect_equal(k[[3]], rbind(c(0, 0, 255), c(30, 50, 255)))
   expect_equal(saywa:::saywa_canales(saywa:::saywa_raster_layer(r, "transparente")$geom_params$raster)[[4]], rbind(rep(255, 3), c(255, 255, 0)))
-  # drawn, the first pixel is above at the left
-  f <- tempfile(fileext = ".png"); grDevices::png(f, 300, 200); on.exit(unlink(f))
-  print(ggplot2::ggplot() + l + ggplot2::xlim(0, 3) + ggplot2::ylim(0, 2) + ggplot2::coord_equal(expand = FALSE) + ggplot2::theme_void()); grDevices::dev.off()
-  p <- png::readPNG(f)[, , 1:3]; expect_equal(p[50, 50, ], c(1, 0, 0), tolerance = 0.03); expect_equal(p[50, 250, ], c(0, 0, 1), tolerance = 0.03); expect_equal(255 * p[150, 50, ], c(10, 20, 30), tolerance = 0.15)
+  # drawn, the first pixel is above at the left (each system smooths its own way: only the
+  # strongest colour of the middle of a cell is looked at)
+  skip_if_not_installed("ragg"); skip_if_not_installed("png")
+  f <- tempfile(fileext = ".png"); ragg::agg_png(f, 300, 200); on.exit(unlink(f))
+  print(ggplot2::ggplot() + l + ggplot2::coord_equal(xlim = c(0, 3), ylim = c(0, 2), expand = FALSE) + ggplot2::theme_void()); grDevices::dev.off()
+  p <- png::readPNG(f)[, , 1:3]
+  expect_equal(which.max(p[40, 40, ]), 1); expect_equal(which.max(p[40, 150, ]), 2); expect_equal(which.max(p[40, 260, ]), 3); expect_lt(sum(p[160, 40, ]), 0.6)
   z <- saywa:::saywa_canales(saywa:::saywa_paleta(c(1L, NA, 2L, 1L), c("#102030", "#FFFFFF"), 2, 2))
   expect_equal(z[[1]][1, 1], 16); expect_equal(z[[4]], rbind(c(255, 0), c(255, 255)))
 })

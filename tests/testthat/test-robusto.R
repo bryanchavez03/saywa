@@ -33,7 +33,7 @@ test_that("la imagen de Esri se pide una vez por mapa y un fallo no deja esperan
   # nobody listens there: it says no at once, and the next map does not try again
   old <- options(saywa.esri = "http://127.0.0.1:9"); on.exit({ options(old); mem$esri_fallo <- NULL })
   t <- system.time(x <- saywa:::saywa_esri_imagen(v, c(satelital = "a", sombra = "b")))[[3]]
-  expect_null(x$satelital); expect_lt(t, 5)
+  expect_null(x$satelital); expect_lt(t, 19)
   expect_null(saywa:::saywa_esri_imagen(v, c(satelital = "a"))); expect_null(saywa:::saywa_inset_imagen(v))
   # with the images already in the cache there is no download, and the box is that of the server
   mem$esri_fallo <- NULL

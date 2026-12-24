@@ -546,7 +546,7 @@ saywa_map <- function(georef,
       "infrarrojo color (B8, B4, B3)") else "Esri")
   if(!is.null(ndvi_layer)) {
     info <- saywa_index_info(fondo)
-    sources <- c(sources, paste(info$sigla, info$fuente))
+    sources <- c(sources, paste(info$sigla, if(!is.null(attr(ndvi_layer, "fuente"))) attr(ndvi_layer, "fuente") else info$fuente))
   }
 
   saywa_progress(0.65, "Descargando r\u00edos y v\u00edas (OpenStreetMap)")
@@ -1656,8 +1656,18 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   talla <- function(s) { w <<- max(50, round(s * dx / max(dx, dy))); h <<- max(50, round(s * dy / max(dx, dy))) }
   w <- h <- NULL; talla(side)
 
-  fecha <- NULL
-  r <- tryCatch({
+  fecha <- NULL; nota <- NULL
+  # without clouds and with the image corrected by the ESA; if it cannot be, the scene of Esri
+  limpio <- if(info$id != "vhi") tryCatch(saywa_s2_compuesta(extent, area, info$id, lado = if(saywa_ligero()) 900 else 1400), error = function(e) NULL)
+  if(!is.null(limpio) && limpio$lleno < 0.5) limpio <- NULL
+  r <- if(!is.null(limpio)) {
+    w <- terra::ncol(limpio$r); h <- terra::nrow(limpio$r)
+    fe <- format(limpio$fechas, "%d/%m/%Y")
+    nota <- list(texto = paste0("Sentinel-2 L2A, ", round(limpio$res), " m. Sin nubes, ", if(fe[1] == fe[2]) fe[1] else paste(fe, collapse = " a ")),
+                 fuente = "Sentinel-2 L2A (ESA Copernicus), cat\u00e1logo Earth Search")
+    if(limpio$lleno < 0.98) warning(sprintf("%s: en el %.0f %% del distrito no hubo ninguna fecha sin nubes; esa parte sale sin color.", info$sigla, 100 * (1 - limpio$lleno)), call. = FALSE)
+    limpio$r
+  } else tryCatch({
     if(info$id == "vhi") {
       x <- saywa_vhi_raster(extent)
       fecha <- attr(x, "fecha")
@@ -1687,6 +1697,8 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
     return(NULL)
   }
 
+  if(is.null(limpio) && info$id != "vhi")
+    warning(info$sigla, ": no se pudo quitar las nubes (no respondi\u00f3 el cat\u00e1logo de la ESA). Las manchas rojas redondeadas pueden ser nubes, no falta de vegetaci\u00f3n.", call. = FALSE)
   # grid exactly on the requested box, NDVI only inside the district
   r <- terra::clamp(r, info$rango[1], info$rango[2], values = FALSE)
   r <- terra::mask(r, terra::vect(sf::st_union(sf::st_geometry(area))))
@@ -1698,7 +1710,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   # smooth; the legend gives the real high and low values. VHI keeps its
   # classes: its 4 km cells are what NOAA gives.
   if(identical(estilo, "continuo") && info$id != "vhi" && any(!is.na(v))) {
-    return(saywa_index_stretch(v, info, bb, area, extent, font_family, fecha, clave_dentro))
+    return(structure(saywa_index_stretch(v, info, bb, area, extent, font_family, fecha, clave_dentro, nota), fuente = nota$fuente))
   }
 
   # five classes with sharp edges, as in ArcGIS NDVI maps
@@ -1715,7 +1727,8 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   if(!clave_dentro) return(structure(list(
     saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = FALSE)),
-    clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0(if(info$id == "vhi") "NOAA" else "Sentinel-2", ", ", info$res,
+    fuente = nota$fuente,
+    clave = list(titulo = info$sigla, detalle = c(info$nombre, if(!is.null(nota)) nota$texto else paste0(if(info$id == "vhi") "NOAA" else "Sentinel-2", ", ", info$res,
                                                                       if(!is.null(fecha)) paste0(", ", format(fecha, "%d/%m/%Y")))),
                  colores = cl$color, textos = paste0(cl$desde, " a ", cl$hasta, "  ", cl$clase, " (", pct, " %)"))))
 
@@ -1767,7 +1780,7 @@ saywa_titulo <- function(nivel, nombre) {
 }
 
 saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL,
-                                clave_dentro = TRUE) {
+                                clave_dentro = TRUE, nota = NULL) {
   dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
   # a sample of a million cells gives the same limits
   q <- stats::quantile(if(length(v) > 2e6) v[seq(1, length(v), length.out = 1e6)] else v, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
@@ -1781,7 +1794,7 @@ saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans",
   if(!clave_dentro) return(structure(list(
     saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE)),
-    clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0("Sentinel-2 L1C, ", info$res, ". Sin correcci\u00f3n atmosf\u00e9rica")),
+    clave = list(titulo = info$sigla, detalle = c(info$nombre, if(!is.null(nota)) nota$texto else paste0("Sentinel-2 L1C, ", info$res, ". Sin correcci\u00f3n atmosf\u00e9rica")),
                  rampa = grDevices::rgb(ramp(seq(0, 1, length.out = 100)), maxColorValue = 255), limites = q)))
 
   # legend: gradient from high (top) to low, real values of the district
