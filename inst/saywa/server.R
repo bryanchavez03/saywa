@@ -1176,15 +1176,21 @@ function(input, output, session) {
 
   # NDVI de las ultimas fechas despejadas, recortado al terreno (tira de fechas) ----
   fechas_avisa <- tempfile("ndvi_", fileext = ".txt")
-  fechas_task <- ExtendedTask$new(function(terreno, dev, avisa) {
-    hace <- function(terreno, dev, hilos, avisa) {
+  fechas_task <- ExtendedTask$new(function(terreno, dev, avisa, previo = NULL) {
+    hace <- function(terreno, dev, hilos, avisa, previo) {
       options(saywa.hilos = hilos, saywa.avisa = avisa)
       if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
         suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
+      # only the dates that could not be downloaded; if they fail again, what there was
+      if(!is.null(previo)) return(tryCatch({
+        a <- attributes(previo)
+        x <- utils::getFromNamespace("saywa_fechas_indice", "saywa")(a$pol, a$fechas, a$items, "ndvi", a$bandas)
+        attr(x, "desde") <- a$desde; x
+      }, error = function(e) previo))
       tryCatch(utils::getFromNamespace("saywa_ndvi_fechas", "saywa")(terreno), error = function(e) list(error = conditionMessage(e)))
     }
-    if(use_mirai) mirai::mirai(hace(terreno, dev, hilos, avisa), hace = hace, terreno = terreno, dev = dev, hilos = saywa_hilos_app, avisa = avisa, .timeout = 180000, .compute = saywa_pozo) else
-      promises::promise_resolve(hace(terreno, NULL, 1L, NULL))
+    if(use_mirai) mirai::mirai(hace(terreno, dev, hilos, avisa, previo), hace = hace, terreno = terreno, dev = dev, hilos = saywa_hilos_app, avisa = avisa, previo = previo, .timeout = 330000, .compute = saywa_pozo) else
+      promises::promise_resolve(hace(terreno, NULL, 1L, NULL, previo))
   })
   fechas_clave <- function(g) paste(round(sf::st_coordinates(g)[, 1:2], 6), collapse = " ")
   fechas_de <- reactiveVal(""); fechas_geo <- reactive({
@@ -1203,28 +1209,29 @@ function(input, output, session) {
   })
   fechas_ligera <- function(x) lapply(x, function(k) k[c("fecha", "media", "cambio", "val")])
   fechas_manda <- function(x) session$sendCustomMessage("saywafechas",
-    if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = fechas_ligera(x), ha = attr(x, "ha"), desde = format(attr(x, "desde"), "%d/%m/%Y")))
+    if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = fechas_ligera(x), faltan = length(attr(x, "faltan")), ha = attr(x, "ha"), desde = format(attr(x, "desde"), "%d/%m/%Y")))
   # another index on the same dates, only when it is asked for
   indice_de <- reactiveVal("")
-  indice_task <- ExtendedTask$new(function(pol, fechas, items, indice, dev) {
-    hace <- function(pol, fechas, items, indice, dev, hilos) {
+  indice_task <- ExtendedTask$new(function(pol, fechas, items, indice, dev, bandas = NULL) {
+    hace <- function(pol, fechas, items, indice, dev, hilos, bandas) {
       options(saywa.hilos = hilos)
       if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
         suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
-      tryCatch(utils::getFromNamespace("saywa_fechas_indice", "saywa")(pol, fechas, items, indice), error = function(e) list(error = conditionMessage(e)))
+      tryCatch(utils::getFromNamespace("saywa_fechas_indice", "saywa")(pol, fechas, items, indice, bandas), error = function(e) list(error = conditionMessage(e)))
     }
-    if(use_mirai) mirai::mirai(hace(pol, fechas, items, indice, dev, hilos), hace = hace, pol = pol, fechas = fechas, items = items, indice = indice,
-                               dev = dev, hilos = saywa_hilos_app, .timeout = 120000, .compute = saywa_pozo) else
-      promises::promise_resolve(hace(pol, fechas, items, indice, NULL, 1L))
+    if(use_mirai) mirai::mirai(hace(pol, fechas, items, indice, dev, hilos, bandas), hace = hace, bandas = bandas, pol = pol, fechas = fechas, items = items, indice = indice,
+                               dev = dev, hilos = saywa_hilos_app, .timeout = 240000, .compute = saywa_pozo) else
+      promises::promise_resolve(hace(pol, fechas, items, indice, NULL, 1L, bandas))
   })
   fechas_hechas <- function() if(identical(fechas_task$status(), "success")) { x <- tryCatch(fechas_task$result(), error = function(e) NULL); if(length(x) && is.null(x$error)) x }
   indice_manda <- function(x) session$sendCustomMessage("saywafechas",
-    if(!is.null(x$error)) list(indice = "ndre", error = as.character(x$error)) else list(indice = "ndre", mas = fechas_ligera(x)))
+    if(!is.null(x$error)) list(indice = "ndre", error = as.character(x$error)) else list(indice = "ndre", mas = fechas_ligera(x), faltan = length(attr(x, "faltan"))))
   observeEvent(input$fechas_indice, {
     x <- fechas_hechas(); if(is.null(x) || identical(indice_task$status(), "running")) return()
-    if(identical(indice_de(), fechas_de()) && identical(indice_task$status(), "success")) { indice_manda(indice_task$result()); return() }
+    y <- if(identical(indice_de(), fechas_de()) && identical(indice_task$status(), "success")) tryCatch(indice_task$result(), error = function(e) NULL)
+    if(length(y) && is.null(y$error) && !length(attr(y, "faltan"))) { indice_manda(y); return() }
     indice_de(fechas_de())
-    indice_task$invoke(attr(x, "pol"), attr(x, "fechas"), attr(x, "items"), "ndre", saywa_dev_path)
+    indice_task$invoke(attr(x, "pol"), attr(x, "fechas"), attr(x, "items"), "ndre", saywa_dev_path, attr(y, "bandas"))
   })
   observe({
     if(!indice_task$status() %in% c("success", "error")) return()
@@ -1250,6 +1257,11 @@ function(input, output, session) {
     fechas_de(fechas_clave(g))
     session$sendCustomMessage("saywafechas", list(espera = TRUE))
     unlink(fechas_avisa); fechas_task$invoke(g, saywa_dev_path, fechas_avisa)
+  })
+  observeEvent(input$fechas_reintenta, {
+    x <- fechas_hechas(); if(is.null(x) || !length(attr(x, "faltan"))) return()
+    session$sendCustomMessage("saywafechas", list(espera = TRUE))
+    unlink(fechas_avisa); fechas_task$invoke(fechas_geo(), saywa_dev_path, fechas_avisa, x)
   })
   # how far it goes, while it works
   observe({
@@ -1778,10 +1790,11 @@ function(input, output, session) {
     res
   })
 
-  observeEvent(sheet(), {
-    for(w in unique(sheet()$warnings)) {
-      showNotification(w, type = "warning", duration = 8)
-    }
+  # what failed in the sheet stays beside it: a notice of 8 seconds was not seen
+  output$lam_avisos <- renderUI({
+    req(input$make > 0)
+    w <- unique(sheet()$warnings)
+    if(length(w)) div(class = "saywa-avisos", lapply(w, function(z) div(class = "saywa-aviso ojo", icon("triangle-exclamation"), div(tags$span(z)))))
   })
 
   output$lam_hay <- reactive(isTRUE(input$make > 0))

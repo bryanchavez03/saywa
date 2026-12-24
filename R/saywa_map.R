@@ -1589,9 +1589,10 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   dx <- bb[["xmax"]] - bb[["xmin"]]
   dy <- bb[["ymax"]] - bb[["ymin"]]
   # 10 m pixels when the district is small, at most 2400 px on the long side
-  side <- min(2400, max(dx, dy) / 10)
-  w <- max(50, round(side * dx / max(dx, dy)))
-  h <- max(50, round(side * dy / max(dx, dy)))
+  # (20 m for the indices of that size: more pixels would say nothing more)
+  side <- min(2400, max(dx, dy) / if(identical(info$res, "20 m")) 20 else 10)
+  talla <- function(s) { w <<- max(50, round(s * dx / max(dx, dy))); h <<- max(50, round(s * dy / max(dx, dy))) }
+  w <- h <- NULL; talla(side)
 
   fecha <- NULL
   r <- tryCatch({
@@ -1609,12 +1610,17 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
       # the last 14 months, so they are always recent images.
       mosaic <- paste0('{"mosaicMethod":"esriMosaicAttribute","sortField":"cloudcover",',
                        '"ascending":true,"where":"cloudcover < 0.3"}')
-      saywa_s2_download(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), epsg, w, h,
-                        info, mosaic)
+      baja <- function() saywa_s2_download(c(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), epsg, w, h, info, mosaic)
+      # it did not arrive in time: a lighter image is better than a sheet without index
+      tryCatch(baja(), error = function(e) {
+        if(side <= 700) return(baja())
+        talla(700); x <- baja()
+        warning("Tu internet est\u00e1 lento: el ", info$sigla, " se baj\u00f3 con menos detalle.", call. = FALSE); x
+      })
     }
   }, error = function(e) NULL)
   if(is.null(r)) {
-    warning("No se pudo descargar el ", info$sigla, " (", info$fuente, "); el mapa se hizo sin fondo.",
+    warning("No se pudo descargar el ", info$sigla, " (", info$fuente, "): tu internet est\u00e1 lento o se cort\u00f3. El mapa sali\u00f3 sin \u00edndice; genera la l\u00e1mina otra vez.",
             call. = FALSE)
     return(NULL)
   }

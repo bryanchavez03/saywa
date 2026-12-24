@@ -238,7 +238,12 @@
     });
     c.appendChild(r);
     // few dates: it is the clouds, not a failure
-    if (l.length < 3) c.appendChild(el('div', 'saywa-fechas-pocas', tx('Solo ' + l.length + (l.length === 1 ? ' fecha' : ' fechas') + ' sin nubes sobre tu terreno, revisando desde el ' + F.desde + '.', 'Only ' + l.length + ' clear dates over your field, looking back to ' + F.desde + '.')));
+    var faltan = (fInd === 'ndre' ? F.otros.faltan : F.faltan) || 0;
+    if (faltan) {
+      var fa = el('div', 'saywa-fechas-pocas', tx((faltan === 1 ? 'Falta 1 fecha' : 'Faltan ' + faltan + ' fechas') + ' sin nubes: su imagen no se pudo descargar (internet lento o cortado). ', faltan + (faltan === 1 ? ' clear date is' : ' clear dates are') + ' missing: the image could not be downloaded (slow connection). ')), re = el('button', 'btn btn-sm btn-outline-primary', tx('Reintentar', 'Try again')); re.type = 'button';
+      re.addEventListener('click', function () { if (fInd === 'ndre') { F.otros = null; Shiny.setInputValue('fechas_indice', Date.now(), { priority: 'event' }); } else { F = { espera: true }; Shiny.setInputValue('fechas_reintenta', Date.now(), { priority: 'event' }); } fechas(); });
+      fa.appendChild(re); c.appendChild(fa);
+    } else if (l.length < 3) c.appendChild(el('div', 'saywa-fechas-pocas', tx('Solo ' + l.length + (l.length === 1 ? ' fecha' : ' fechas') + ' sin nubes sobre tu terreno, revisando desde el ' + F.desde + '.', 'Only ' + l.length + ' clear dates over your field, looking back to ' + F.desde + '.')));
     var k = el('div', 'saywa-fechas-clave ' + fModo), turno = ++fTurno; c.appendChild(k);
     var barra = function (a, b) { k.appendChild(el('span', null, a)); k.appendChild(el('i')); k.appendChild(el('span', null, b)); };
     Promise.all([valores(s), hayDif ? valores(l[fSel - 1]) : null].concat(fModo === 'zonas' ? l.map(valores) : [])).then(function (z) {
@@ -282,7 +287,7 @@
           : tx('Fechas sin nubes: ' + d.avance + ' de 6. Revisando ' + d.por + ' hacia atr\u00e1s...', 'Clear dates: ' + d.avance + ' of 6. Looking back from ' + d.por + '...');
         var z = document.querySelector('.saywa-fechas-msj.espera'); if (z) z.textContent = F.texto; return;
       }
-      if (d.indice) { if (!F || !F.fechas) return; F.otros = { fechas: d.mas, error: d.error }; fechas(); return; }
+      if (d.indice) { if (!F || !F.fechas) return; F.otros = { fechas: d.mas, error: d.error, faltan: d.faltan }; fechas(); return; }
       if (d.borra) F = null; else F = d;
       if (F && F.fechas) { fSel = F.fechas.length - 1; fModo = 'lote'; fInd = 'ndvi'; }
       fechas();

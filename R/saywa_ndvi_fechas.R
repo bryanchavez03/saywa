@@ -24,8 +24,10 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
   out
 }
 
-# an index of the field on dates already found
-saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi") {
+# an index of the field on dates already found. The dates whose image could not be
+# downloaded are in the attribute "faltan"; with `bandas`, that attribute of an earlier
+# answer, only those are downloaded
+saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi", bandas = NULL) {
   pol <- sf::st_union(sf::st_geometry(pol)); epsg <- sf::st_crs(pol)$epsg
   ha <- as.numeric(sf::st_area(pol)) / 1e4
   bb <- as.numeric(sf::st_bbox(pol)); bb <- c(floor(bb[1:2] / 10) - 3, ceiling(bb[3:4] / 10) + 3) * 10
@@ -34,11 +36,17 @@ saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi") {
   v <- terra::vect(sf::st_sf(geometry = sf::st_sfc(pol)))
   out <- list(); antes <- NULL
   dd <- sort(fechas); saywa_avisa(paste0(length(dd), "|leer"))
-  bandas <- saywa_en_paralelo(lapply(dd, function(d) list(d = d, it = Filter(function(i) substr(i$properties$datetime, 1, 10) == d, items))),
-                              saywa_ndvi_dia, bb = bb, epsg = epsg, indice = indice)
+  hay <- function() vapply(dd, function(d) inherits(bandas[[d]], "PackedSpatRaster"), logical(1))
+  pide <- function(d) list(d = d, it = Filter(function(i) substr(i$properties$datetime, 1, 10) == d, items))
+  f <- dd[!hay()]
+  if(length(f)) bandas[f] <- saywa_en_paralelo(lapply(f, pide), saywa_ndvi_dia, bb = bb, epsg = epsg, indice = indice, segundos = 100)
+  # on a slow connection several at once cut each other: what is left, one by one
+  t0 <- Sys.time()
+  for(d in dd[!hay()]) if(difftime(Sys.time(), t0, units = "secs") < 60) { z <- saywa_ndvi_dia(pide(d), bb = bb, epsg = epsg, indice = indice); if(!is.null(z)) bandas[[d]] <- z }
+  faltan <- dd[!hay()]
   for(j in seq_along(dd)) {
-    d <- dd[j]; if(!inherits(bandas[[j]], "PackedSpatRaster")) next
-    r <- terra::unwrap(bandas[[j]])
+    d <- dd[j]; if(d %in% faltan) next
+    r <- terra::unwrap(bandas[[d]])
     r <- saywa_afina(r, k)
     r <- terra::mask(r, v)
     m <- terra::global(r, "mean", na.rm = TRUE)[1, 1]
@@ -48,8 +56,9 @@ saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi") {
       val = saywa_valor_png(r), pack = terra::wrap(r))
     antes <- m
   }
-  if(!length(out)) stop("No se pudieron leer las im\u00e1genes de Sentinel-2. Prueba otra vez en unos minutos.", call. = FALSE)
+  if(!length(out)) stop("Hay fechas sin nubes, pero sus im\u00e1genes no se pudieron descargar: tu internet est\u00e1 lento o se cort\u00f3. Prueba otra vez.", call. = FALSE)
   attr(out, "ha") <- ha; attr(out, "items") <- items; attr(out, "fechas") <- dd; attr(out, "pol") <- pol
+  attr(out, "faltan") <- faltan; attr(out, "bandas") <- bandas[hay()]
   out
 }
 

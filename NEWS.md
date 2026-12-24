@@ -1,3 +1,9 @@
+# saywa 0.6.9 (en desarrollo)
+
+* Internet lento: si alguna fecha de NDVI o NDRE no se pudo descargar, lo dice y la baja con "Reintentar", sin repetir las que ya están. Antes decía "Solo 1 fecha sin nubes", y no era cierto.
+* Lámina de ubicación con índice: si la imagen no llega a tiempo, baja una más liviana. NDRE y los otros índices de 20 m pesan cuatro veces menos.
+* Los avisos de la lámina quedan escritos junto a ella; antes desaparecían a los 8 segundos.
+
 # saywa 0.6.8 (en desarrollo)
 
 * NDVI y NDRE por fechas: en Brave salían puntos sueltos de otro color, porque ese navegador altera un poco lo que una página lee de una imagen. Ya no afecta a los valores.

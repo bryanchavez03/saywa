@@ -48,3 +48,19 @@ test_that("zones are against the median of the field, and an even field has one"
   k <- sf::st_read(f, quiet = TRUE); expect_equal(nrow(k), 6)
   expect_equal(nrow(saywa_zonas(terra::ifel(v > 0, 0.9, 0.9))$zonas), 1)
 })
+
+test_that("una fecha que no se pudo descargar se cuenta y luego se baja sola", {
+  skip_if_not_installed("terra"); skip_if_not_installed("png")
+  p <- sf::st_sfc(sf::st_polygon(list(rbind(c(393000, 8966000), c(393100, 8966000), c(393100, 8966100), c(393000, 8966100), c(393000, 8966000)))), crs = 32718)
+  g <- terra::rast(xmin = 392970, xmax = 393130, ymin = 8965970, ymax = 8966130, resolution = 10, crs = "EPSG:32718")
+  pide <- character(0); corta <- TRUE
+  local_mocked_bindings(saywa_ndvi_dia = function(x, ...) {
+    pide <<- c(pide, x$d); if(corta && x$d == "2026-09-15") NULL else terra::wrap(terra::init(g, 0.5))
+  }, .package = "saywa")
+  f <- c("2026-09-15", "2026-10-10")
+  a <- saywa_fechas_indice(p, f, list())
+  expect_length(a, 1); expect_equal(attr(a, "faltan"), "2026-09-15")
+  corta <- FALSE; pide <- character(0)
+  b <- saywa_fechas_indice(p, f, list(), bandas = attr(a, "bandas"))
+  expect_length(b, 2); expect_length(attr(b, "faltan"), 0); expect_equal(pide, "2026-09-15")
+})
