@@ -14,12 +14,26 @@ sheet_timeout <- getOption("saywa.sheet_timeout", 360)   # seconds
 if(use_mirai) {
   # one worker is enough on shinyapps.io; if the app was stopped badly in this
   # R session the old daemons are still set and are reset first
-  ok <- tryCatch({ mirai::daemons(1); TRUE }, error = function(e) {
+  # on a computer, two (the sheet and the soil do not wait for each other) and one
+  # more only for Sentinel-2, that has its own helpers
+  en_web <- identical(Sys.getenv("R_CONFIG_ACTIVE"), "shinyapps")
+  obreros <- if(en_web) 1 else 2
+  ok <- tryCatch({ mirai::daemons(obreros); TRUE }, error = function(e) {
     try(mirai::daemons(0), silent = TRUE)
-    tryCatch({ mirai::daemons(1); TRUE }, error = function(e) FALSE)
+    tryCatch({ mirai::daemons(obreros); TRUE }, error = function(e) FALSE)
   })
   if(isTRUE(ok)) shiny::onStop(function() mirai::daemons(0)) else use_mirai <- FALSE
+  if(use_mirai && !en_web) {
+    ok <- tryCatch({ try(mirai::daemons(0, .compute = "saywa_ndvi"), silent = TRUE); mirai::daemons(1, .compute = "saywa_ndvi"); TRUE }, error = function(e) FALSE)
+    if(isTRUE(ok)) shiny::onStop(function() mirai::daemons(0, .compute = "saywa_ndvi")) else en_web <- TRUE
+  }
 }
+
+# scenes of Sentinel-2 read at the same time by the worker that looks for them
+saywa_hilos_app <- if(use_mirai && !en_web) getOption("saywa.hilos", {
+  k <- suppressWarnings(parallel::detectCores()); if(is.na(k)) k <- 2L
+  as.integer(max(2, min(4, k - 1))) }) else 1L
+saywa_pozo <- if(saywa_hilos_app > 1) "saywa_ndvi" else "default"
 
 # saywa opened with devtools::load_all(): the worker must load the same code,
 # not the installed package (it would build the sheet with the old version)
@@ -522,7 +536,7 @@ function(input, output, session) {
     skip <- c("plots", "rows", "cols", "block", "sort", "ntreat", "row", "col")
     num <- names(fb)[vapply(fb, is.numeric, logical(1)) & !tolower(names(fb)) %in% skip]
     updateSelectInput(session, "h3d",
-                      choices = c(stats::setNames("plano", "Planas / Flat"),
+                      choices = c(stats::setNames("plano", "Planas"),
                                   stats::setNames(num, num)),
                       selected = "plano")
   })
@@ -1131,7 +1145,8 @@ function(input, output, session) {
   # point clear, as in the sheet; if it is not found in time, the one with fewer
   # clouds in the scene, and the key says it
   escena_task <- ExtendedTask$new(function(lon, lat, key, dev) {
-    hace <- function(lon, lat, key, dev) {
+    hace <- function(lon, lat, key, dev, hilos) {
+      options(saywa.hilos = hilos)
       if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
         suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
       de <- function(f) utils::getFromNamespace(f, "saywa")
@@ -1143,8 +1158,8 @@ function(input, output, session) {
       if(is.null(sc)) sc <- tryCatch(de("saywa_s2_escena")(lon, lat), error = function(e) NULL)
       list(key = key, sc = sc)
     }
-    if(use_mirai) mirai::mirai(hace(lon, lat, key, dev), hace = hace, lon = lon, lat = lat, key = key, dev = dev, .timeout = 60000) else
-      promises::promise_resolve(hace(lon, lat, key, NULL))
+    if(use_mirai) mirai::mirai(hace(lon, lat, key, dev, hilos), hace = hace, lon = lon, lat = lat, key = key, dev = dev, hilos = saywa_hilos_app, .timeout = 90000, .compute = saywa_pozo) else
+      promises::promise_resolve(hace(lon, lat, key, NULL, 1L))
   })
   observe({
     if(!escena_task$status() %in% c("success", "error")) return()
@@ -1154,14 +1169,16 @@ function(input, output, session) {
   })
 
   # NDVI de las ultimas fechas despejadas, recortado al terreno (tira de fechas) ----
-  fechas_task <- ExtendedTask$new(function(terreno, dev) {
-    hace <- function(terreno, dev) {
+  fechas_avisa <- tempfile("ndvi_", fileext = ".txt")
+  fechas_task <- ExtendedTask$new(function(terreno, dev, avisa) {
+    hace <- function(terreno, dev, hilos, avisa) {
+      options(saywa.hilos = hilos, saywa.avisa = avisa)
       if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
         suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
       tryCatch(utils::getFromNamespace("saywa_ndvi_fechas", "saywa")(terreno), error = function(e) list(error = conditionMessage(e)))
     }
-    if(use_mirai) mirai::mirai(hace(terreno, dev), hace = hace, terreno = terreno, dev = dev, .timeout = 180000) else
-      promises::promise_resolve(hace(terreno, NULL))
+    if(use_mirai) mirai::mirai(hace(terreno, dev, hilos, avisa), hace = hace, terreno = terreno, dev = dev, hilos = saywa_hilos_app, avisa = avisa, .timeout = 180000, .compute = saywa_pozo) else
+      promises::promise_resolve(hace(terreno, NULL, 1L, NULL))
   })
   fechas_clave <- function(g) paste(round(sf::st_coordinates(g)[, 1:2], 6), collapse = " ")
   fechas_de <- reactiveVal(""); fechas_geo <- reactive({
@@ -1171,13 +1188,32 @@ function(input, output, session) {
     if(is.null(g) && !sin_fb()) { x <- tryCatch(georef(), error = function(e) NULL); if(!is.null(x)) g <- sf::st_convex_hull(sf::st_union(sf::st_geometry(x))) }
     if(is.null(g)) NULL else sf::st_transform(g, 4326)
   })
+  # starting the helpers takes seconds: they get ready as soon as there is a field
+  listos <- reactiveVal(FALSE)
+  observeEvent(fechas_geo(), {
+    if(listos() || saywa_hilos_app < 2 || !is.null(saywa_dev_path)) return()
+    listos(TRUE)
+    mirai::mirai({ options(saywa.hilos = hilos); utils::getFromNamespace("saywa_calienta", "saywa")() }, hilos = saywa_hilos_app, .timeout = 60000, .compute = saywa_pozo)
+  })
+  fechas_manda <- function(x) session$sendCustomMessage("saywafechas",
+    if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x, desde = format(attr(x, "desde"), "%d/%m/%Y")))
   observeEvent(input$fechas_go, {
     g <- fechas_geo()
     if(is.null(g)) { session$sendCustomMessage("saywafechas", list(falta = TRUE)); return() }
     if(identical(fechas_task$status(), "running")) return()
+    # the same field, closed and opened again: the answer is already here
+    x <- if(identical(fechas_de(), fechas_clave(g)) && identical(fechas_task$status(), "success")) tryCatch(fechas_task$result(), error = function(e) NULL)
+    if(!is.null(x) && is.null(x$error)) { fechas_manda(x); return() }
     fechas_de(fechas_clave(g))
     session$sendCustomMessage("saywafechas", list(espera = TRUE))
-    fechas_task$invoke(g, saywa_dev_path)
+    unlink(fechas_avisa); fechas_task$invoke(g, saywa_dev_path, fechas_avisa)
+  })
+  # how far it goes, while it works
+  observe({
+    if(!identical(fechas_task$status(), "running")) return()
+    invalidateLater(1000)
+    a <- tryCatch(strsplit(readLines(fechas_avisa, n = 1, warn = FALSE), "|", fixed = TRUE)[[1]], error = function(e) NULL, warning = function(w) NULL)
+    if(length(a) == 2) session$sendCustomMessage("saywafechas", list(avance = a[1], por = a[2]))
   })
   observe({
     if(!fechas_task$status() %in% c("success", "error")) return()
@@ -1185,7 +1221,7 @@ function(input, output, session) {
     g <- isolate(fechas_geo())
     # another field while it was working: that answer is not of this one
     if(is.null(g) || !identical(isolate(fechas_de()), fechas_clave(g))) { session$sendCustomMessage("saywafechas", list(borra = TRUE)); return() }
-    session$sendCustomMessage("saywafechas", if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x, desde = format(attr(x, "desde"), "%d/%m/%Y")))
+    fechas_manda(x)
   })
   observeEvent(fechas_geo(), {
     if(nzchar(fechas_de()) && !identical(fechas_de(), if(is.null(fechas_geo())) "" else fechas_clave(fechas_geo())))
@@ -1982,7 +2018,8 @@ function(input, output, session) {
                     `PMP % vol` = sg$wv1500, check.names = FALSE)
     d$Textura <- mapply(saywa::saywa_textura, sg$sand, sg$silt, sg$clay)
     DT::datatable(d, rownames = FALSE, options = list(dom = "t", ordering = FALSE),
-                  caption = "SoilGrids 2.0 (ISRIC, 250 m, CC BY 4.0), por profundidad") |>
+                  caption = paste0("SoilGrids 2.0 (ISRIC, 250 m, CC BY 4.0), por profundidad.",
+                                   if(anyNA(d[2:10])) " Los vac\u00edos son datos que el servidor no devolvi\u00f3: vuelve a consultar en un rato.")) |>
       DT::formatRound(2:10, 1)
   })
 
@@ -2481,7 +2518,7 @@ function(input, output, session) {
   observeEvent(input$dron_go, {
     if(is.null(dron_area())) showNotification("Primero ubica tu terreno en Terreno (dib\u00fajalo o crea el dise\u00f1o con parcelas).", type = "warning", duration = 9)
     else if(is.null(dron_rgb()) && is.null(dron_ms()) && (is.null(input$dron_dsm) || is.null(input$dron_dtm)))
-      showNotification("Sube la foto del dron, o el DSM y el DTM.", type = "warning", duration = 8)
+      showNotification("No hay ning\u00fan archivo cargado. Pulsa Buscar, elige tu GeoTIFF y espera a que la barra diga Upload complete.", type = "error", duration = 20)
   })
 
   dron_umbral <- debounce(reactive(input$dron_umbral), 700)
@@ -2774,7 +2811,7 @@ function(input, output, session) {
     f <- carto_campos(input$carto_div)
     updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", "(sin nombres)"),
                                                               f),
-                      selected = adivina(f, "^NOM|NAME|NOMB"))
+                      selected = adivina(f, "^NOM|NAME|NOMB|^DISTRITO$"))
   }, ignoreNULL = TRUE)
   observeEvent(input$carto_uso, {
     f <- carto_campos(input$carto_uso)

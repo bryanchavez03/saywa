@@ -35,11 +35,14 @@ saywa_scl_nubes <- function(href, pol, borde = 20) {
 saywa_s2_azul <- function(scl, azul, pol, resta = 0) {
   if(is.null(azul) || !nzchar(azul)) return(NA_real_)
   web <- function(h) terra::rast(if(grepl("^https?://", h)) paste0("/vsicurl/", h) else h)
+  # the band at 20 m, the size of the map of clouds: a quarter of the download
+  medio <- function(h) tryCatch(suppressWarnings(terra::rast(if(grepl("^https?://", h)) paste0("/vsicurl/", h) else h, opts = "OVERVIEW_LEVEL=0")),
+                                error = function(e) web(h))
   r <- web(scl); p <- terra::vect(sf::st_transform(pol, terra::crs(r)))
   k <- terra::extract(terra::crop(r, terra::ext(p) + 60), p, xy = TRUE, touches = TRUE, ID = FALSE)
   veg <- k[k[[1]] %in% 4, c("x", "y"), drop = FALSE]
   if(nrow(veg) < 0.3 * nrow(k)) return(NA_real_)
-  b <- terra::extract(terra::crop(web(azul), terra::ext(p) + 60), as.matrix(veg))[, 1]
+  b <- terra::extract(terra::crop(medio(azul), terra::ext(p) + 60), as.matrix(veg))[, 1]
   b <- b[is.finite(b) & b > 0]
   if(!length(b)) return(NA_real_)
   stats::median((b - resta) / 10000)
@@ -99,7 +102,62 @@ saywa_s2_lista <- function(pol, n = 80) {
 #' }
 saywa_s2_fechas <- function(terreno, dias = 180, max_nubes = 0.02, todas = FALSE, max_revisar = 40, segundos = 75,
                             max_azul = 0.08) {
-  saywa_s2_revisar(terreno, dias, max_nubes, todas, max_revisar, segundos, max_azul)
+  x <- saywa_s2_revisar(terreno, dias, max_nubes, todas, max_revisar, segundos, max_azul)
+  attr(x, "items") <- NULL
+  x
+}
+
+# share of the field under cloud in one scene, and blue of its vegetation; -1 if the file
+# could not be read
+saywa_s2_mira <- function(x, pol) {
+  gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
+  tryCatch(suppressWarnings(saywa_scl_nubes(x$href, pol)), error = function(e) -1)
+}
+saywa_s2_mira_azul <- function(x, pol) {
+  gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
+  tryCatch(suppressWarnings(saywa_s2_azul(x$href, x$blue, pol, x$resta)), error = function(e) NA_real_)
+}
+# how the search goes, for whoever waits for it (the app reads that file)
+saywa_avisa <- function(texto) {
+  f <- getOption("saywa.avisa")
+  if(is.character(f) && length(f) == 1) try(writeLines(enc2utf8(texto), f, useBytes = TRUE), silent = TRUE)
+  invisible()
+}
+
+# Reading a scene is nearly all waiting for the network, so several are read at the
+# same time, each in its own R process. options(saywa.hilos = n) sets how many (the
+# app does); without it, or without 'mirai', one after the other in this process
+saywa_hilos <- function() {
+  n <- suppressWarnings(as.integer(getOption("saywa.hilos", 1L)))
+  if(length(n) != 1 || is.na(n) || n < 2 || !requireNamespace("mirai", quietly = TRUE)) return(1L)
+  # a package opened with load_all() is not the installed one the processes would load
+  if(exists(".__DEVTOOLS__", envir = topenv(), inherits = FALSE)) return(1L)
+  min(n, 8L)
+}
+# the processes, started and with their packages loaded, before they are needed
+saywa_calienta <- function() {
+  n <- saywa_hilos()
+  if(n > 1) saywa_en_paralelo(as.list(seq_len(n)), function(i) { loadNamespace("sf"); loadNamespace("terra"); Sys.sleep(0.5); TRUE })
+  invisible(n)
+}
+saywa_en_paralelo <- function(xs, fun, ..., segundos = 60) {
+  n <- saywa_hilos()
+  uno <- function() lapply(xs, fun, ...)
+  mas <- list(...)
+  if(n < 2 || length(xs) < 2) return(uno())
+  hechos <- tryCatch({
+    if(!isTRUE(getOption("saywa.hilos_listos"))) {
+      # they load the packages from the same folders as this process
+      viejo <- Sys.getenv("R_LIBS", unset = NA); Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
+      on.exit(if(is.na(viejo)) Sys.unsetenv("R_LIBS") else Sys.setenv(R_LIBS = viejo), add = TRUE)
+      mirai::daemons(n, .compute = "saywa_s2"); options(saywa.hilos_listos = TRUE)
+    }
+    m <- lapply(xs, function(x) mirai::mirai(do.call(fun, c(list(x), mas)), fun = fun, x = x, mas = mas, .timeout = segundos * 1000, .compute = "saywa_s2"))
+    lapply(m, function(k) mirai::call_mirai(k)$data)
+  }, error = function(e) NULL)
+  # the processes could not work at all: this one does it
+  if(is.null(hechos) || all(vapply(hechos, inherits, logical(1), "errorValue"))) return(uno())
+  hechos
 }
 
 # the search itself, from the latest date back. `hasta`: stops with that many clear
@@ -115,7 +173,7 @@ saywa_s2_revisar <- function(terreno, dias, max_nubes, todas, max_revisar, segun
   out <- data.frame(fecha = as.Date(character(0)), nubes_terreno = numeric(0), nubes_escena = numeric(0),
                     azul = numeric(0), despejada = logical(0))
   gdal <- saywa_gdal_web(); on.exit(gdal(), add = TRUE)
-  t0 <- Sys.time(); leidas <- 0; fallas <- 0; desde <- hoy + 1; sigue <- TRUE
+  t0 <- Sys.time(); leidas <- 0; fallas <- 0; desde <- hoy + 1; sigue <- TRUE; items <- list()
   # the catalogue gives 100 scenes at a time: a long search goes in pieces
   tramos <- if(dias <= 200) list(c(0, dias)) else lapply(seq(0, dias - 1, by = 100), function(a) c(a, min(dias, a + 100)))
   for(tr in tramos) {
@@ -124,7 +182,7 @@ saywa_s2_revisar <- function(terreno, dias, max_nubes, todas, max_revisar, segun
               datetime = paste0(hoy - tr[2], "T00:00:00Z/", hoy + 1 - tr[1], "T23:59:59Z"),
               sortby = list(list(field = "properties.datetime", direction = "desc")))
     if(max_escena < 1) q$query <- list("eo:cloud_cover" = list(lte = 100 * max_escena))
-    it <- saywa_stac_buscar(q)
+    it <- saywa_stac_buscar(q); items <- c(items, it)
     if(!length(it)) { desde <- hoy - tr[2]; next }
     x <- data.frame(fecha = as.Date(substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)),
                     nubes = vapply(it, function(i) { v <- i$properties[["eo:cloud_cover"]]; if(is.null(v)) NA_real_ else v / 100 }, numeric(1)),
@@ -133,24 +191,48 @@ saywa_s2_revisar <- function(terreno, dias, max_nubes, todas, max_revisar, segun
                     resta = vapply(it, function(i) saywa_s2_resta(i$properties), numeric(1)))
     x <- x[nzchar(x$href) & (is.na(x$nubes) | x$nubes <= max_escena), ]
     x <- x[order(-as.numeric(x$fecha), x$nubes), ]
-    for(i in seq_len(nrow(x))) {
+    pend <- seq_len(nrow(x)); k <- saywa_hilos()
+    # the same day comes in more than one tile: one that covers the field is enough
+    sobra <- function(d) d %in% out$fecha | vapply(d, function(z) any(abs(as.numeric(out$fecha[out$despejada] - z)) < separa), logical(1))
+    fila <- function(i) as.list(x[i, c("href", "blue", "resta")])
+    while(sigue) {
+      pend <- pend[!sobra(x$fecha[pend])]
+      if(!length(pend)) break
       if(leidas >= max_revisar || as.numeric(difftime(Sys.time(), t0, units = "secs")) > segundos) { sigue <- FALSE; break }
-      # the same day comes in more than one tile: one that covers the field is enough
-      if(x$fecha[i] %in% out$fecha) next
-      if(any(abs(as.numeric(out$fecha[out$despejada] - x$fecha[i])) < separa)) next
-      leidas <- leidas + 1; desde <- min(desde, x$fecha[i])
-      n <- tryCatch(suppressWarnings(saywa_scl_nubes(x$href[i], pol)), error = function(e) { fallas <<- fallas + 1; NA_real_ })
-      if(fallas >= 4 && !nrow(out)) stop("No se pudo leer el mapa de nubes de Sentinel-2.", call. = FALSE)
-      if(is.na(n)) next
-      az <- if(n <= max_nubes) tryCatch(suppressWarnings(saywa_s2_azul(x$href[i], x$blue[i], pol, x$resta[i])), error = function(e) NA_real_) else NA_real_
-      limpia <- n <= max_nubes && !isTRUE(az > max_azul)
-      out <- rbind(out, data.frame(fecha = x$fecha[i], nubes_terreno = round(n, 3), nubes_escena = x$nubes[i],
-                                   azul = round(az, 3), despejada = limpia))
-      if((!todas && limpia) || sum(out$despejada) >= hasta) { sigue <- FALSE; break }
+      saywa_avisa(sprintf("%d|%s", sum(out$despejada), format(x$fecha[pend[1]], "%d/%m/%Y")))
+      # the map of clouds of the next dates, several at a time
+      van <- utils::head(pend[!duplicated(x$fecha[pend])], if(k > 1) 2 * k else 1); pend <- setdiff(pend, van)
+      leidas <- leidas + length(van)
+      n <- vapply(saywa_en_paralelo(lapply(van, fila), saywa_s2_mira, pol = pol), function(z) if(is.numeric(z) && length(z) == 1) as.numeric(z) else -1, numeric(1))
+      fallas <- fallas + sum(n %in% -1)
+      if(fallas >= 4 && !nrow(out) && !any(n >= 0, na.rm = TRUE)) stop("No se pudo leer el mapa de nubes de Sentinel-2.", call. = FALSE)
+      ok <- !is.na(n) & n >= 0; mira <- van[ok]; n <- n[ok]
+      nuevo <- function(i, n, az, limpia) data.frame(fecha = x$fecha[i], nubes_terreno = round(n, 3), nubes_escena = x$nubes[i], azul = round(az, 3), despejada = limpia)
+      if(any(n > max_nubes)) out <- rbind(out, nuevo(mira[n > max_nubes], n[n > max_nubes], NA_real_, FALSE))
+      # haze is looked for only in the dates that will be used: that band is a large download
+      cand <- mira[n <= max_nubes]; nc <- n[n <= max_nubes]
+      repeat {
+        s <- !sobra(x$fecha[cand]); cand <- cand[s]; nc <- nc[s]
+        if(!length(cand) || (!todas && any(out$despejada)) || sum(out$despejada) >= hasta) break
+        lid <- 1
+        if(todas) for(q in seq_along(cand)[-1]) if(as.numeric(x$fecha[cand[lid[length(lid)]]] - x$fecha[cand[q]]) >= separa) lid <- c(lid, q)
+        lid <- utils::head(lid, max(1, min(hasta - sum(out$despejada), length(lid))))
+        az <- vapply(saywa_en_paralelo(lapply(cand[lid], fila), saywa_s2_mira_azul, pol = pol), function(z) if(is.numeric(z) && length(z) == 1) as.numeric(z) else NA_real_, numeric(1))
+        out <- rbind(out, nuevo(cand[lid], nc[lid], az, !(az > max_azul) %in% TRUE))
+        cand <- cand[-lid]; nc <- nc[-lid]
+      }
+      out <- out[order(-as.numeric(out$fecha)), ]; rownames(out) <- NULL
+      desde <- min(desde, x$fecha[van])
+      if((!todas && any(out$despejada)) || sum(out$despejada) >= hasta) {
+        # what is older than the last one needed was read ahead: it is not part of the answer
+        out <- out[seq_len(which(out$despejada)[if(todas) hasta else 1]), ]; desde <- min(out$fecha); sigue <- FALSE
+      }
     }
     if(sigue) desde <- hoy - tr[2]
   }
   attr(out, "desde") <- desde
+  # the scenes of the clear dates: who wants their bands need not ask the catalogue again
+  attr(out, "items") <- Filter(function(i) substr(i$properties$datetime, 1, 10) %in% as.character(out$fecha[out$despejada]), items)
   out
 }
 
@@ -216,7 +298,7 @@ saywa_s2_leer <- function(href, g, metodo = "near") {
   tryCatch(leer(), error = function(e) { Sys.sleep(1); leer() })
 }
 
-saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420, max_fechas = 4) {
+saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420, max_fechas = 4, it = NULL) {
   fo <- saywa_s2_formula(indice)
   if(is.null(fo)) stop("sin f\u00f3rmula")
   g <- terra::rast(xmin = bb[1], xmax = bb[3], ymin = bb[2], ymax = bb[4], resolution = 10, crs = paste0("EPSG:", epsg))
@@ -228,7 +310,7 @@ saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420
               paste0(fecha, "T00:00:00Z/", fecha, "T23:59:59Z"),
             sortby = list(list(field = "properties.datetime", direction = "desc")))
   if(is.null(fecha)) q$query <- list("eo:cloud_cover" = list(lt = 100 * nubes))
-  it <- saywa_stac_buscar(q)
+  if(is.null(it)) it <- saywa_stac_buscar(q)
   it <- Filter(function(i) all(vapply(fo$b, function(k) length(i$assets[[k]]$href) == 1, logical(1))), it)
   if(!length(it)) return(NULL)
   dia <- substr(vapply(it, function(i) i$properties$datetime, ""), 1, 10)
@@ -265,7 +347,8 @@ saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420
 
 # waiting times of GDAL for files on the web; returns the function that undoes it
 saywa_gdal_web <- function() {
-  viejo <- Sys.getenv(c("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT"), unset = NA)
-  Sys.setenv(GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "20", GDAL_HTTP_CONNECTTIMEOUT = "8")
+  viejo <- Sys.getenv(c("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT", "GDAL_INGESTED_BYTES_AT_OPEN"), unset = NA)
+  # the whole header of the file in one request
+  Sys.setenv(GDAL_INGESTED_BYTES_AT_OPEN = "32768", GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "20", GDAL_HTTP_CONNECTTIMEOUT = "8")
   function() for(k in names(viejo)) if(is.na(viejo[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(viejo[k]))
 }

@@ -1,3 +1,11 @@
+# saywa 0.6.2 (en desarrollo)
+
+* NDVI por fechas, mucho más rápido en la computadora: lee varias imágenes de Sentinel-2 a la vez, descarga menos de cada una y ya no hace cola detrás de la lámina o del suelo.
+* NDVI por fechas: el cambio es la resta de los valores que se ven (0.90 a 0.89 decía -0.02).
+* Cartografía con los distritos de tu provincia: escribe el nombre de cada distrito.
+* Suelo: vuelve a pedir los datos que SoilGrids deja sin responder, y si alguno falta lo dice.
+* Dron: al pulsar Analizar sin haber cargado un archivo, lo dice con claridad.
+
 # saywa 0.6.1 (en desarrollo)
 
 * El mapa aparece de una vez, algo borroso, y se afina encima: antes se dibujaba cuadro por cuadro. El topográfico pide cuatro veces menos imágenes, se lee mejor y ya no se vuelve a pedir al ir y venir del satélite.

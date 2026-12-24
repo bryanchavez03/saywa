@@ -172,7 +172,7 @@
       q.appendChild(bs); c.appendChild(q); c.appendChild(cierra); return;
     }
     if (F.espera || F.error) {
-      c.appendChild(el('div', 'saywa-fechas-msj' + (F.espera ? ' espera' : ''), F.error || tx('Buscando fechas sin nubes sobre tu terreno. Puede tardar hasta dos minutos.', 'Looking for clear dates over your field. It can take up to two minutes.')));
+      c.appendChild(el('div', 'saywa-fechas-msj' + (F.espera ? ' espera' : ''), F.error || F.texto || tx('Buscando fechas sin nubes sobre tu terreno. Si hay muchas nubes puede tardar un minuto o dos.', 'Looking for clear dates over your field. With many clouds it can take a minute or two.')));
       c.appendChild(cierra); return;
     }
     var l = F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel];
@@ -213,6 +213,12 @@
   $(document).on('click', '.saywa-ver-fechas', pideFechas);
   $(document).on('shiny:connected', function () {
     Shiny.addCustomMessageHandler('saywafechas', function (d) {
+      if (d.avance !== undefined) {
+        if (!F || !F.espera) return;
+        F.texto = d.por === 'leer' ? tx('Leyendo el NDVI de ' + d.avance + ' fechas...', 'Reading the NDVI of ' + d.avance + ' dates...')
+          : tx('Fechas sin nubes: ' + d.avance + ' de 6. Revisando ' + d.por + ' hacia atr\u00e1s...', 'Clear dates: ' + d.avance + ' of 6. Looking back from ' + d.por + '...');
+        var z = document.querySelector('.saywa-fechas-msj.espera'); if (z) z.textContent = F.texto; return;
+      }
       if (d.borra) F = null; else F = d;
       if (F && F.fechas) { fSel = F.fechas.length - 1; fModo = 'ndvi'; }
       fechas();

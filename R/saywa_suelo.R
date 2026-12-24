@@ -56,8 +56,10 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
   # all the requests at once (36 small GeoTIFFs)
   vals <- rep(NA_real_, nrow(grid)); dist <- rep(NA_real_, nrow(grid))
   failed <- 0L; got_tiff <- 0L; server_msg <- character(0)
-  pool <- curl::new_pool(host_con = 6)
-  for(i in seq_len(nrow(grid))) local({
+  hecho <- rep(FALSE, nrow(grid))
+  pide <- function(cuales, juntas, espera) {
+  pool <- curl::new_pool(host_con = juntas)
+  for(i in cuales) local({
     k <- i
     h <- curl::new_handle(timeout = timeout, connecttimeout = 10, useragent = "saywa R package")
     curl::curl_fetch_multi(url[k], handle = h, pool = pool,
@@ -74,7 +76,7 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
           server_msg <<- c(server_msg, trimws(txt))
           return(invisible())
         }
-        got_tiff <<- got_tiff + 1L
+        got_tiff <<- got_tiff + 1L; hecho[k] <<- TRUE
         f <- tempfile(fileext = ".tif"); writeBin(res$content, f)
         # ISRIC answers in its Homolosine (code 152160, not in every PROJ
         # catalogue): without georeference the point is the centre of the box.
@@ -87,7 +89,11 @@ saywa_suelo <- function(lat, lon, profundidades = c("0-5cm", "5-15cm", "15-30cm"
       fail = function(msg) failed <<- failed + 1L)
   })
   # never more than ~40 s in total, whatever the server does
-  curl::multi_run(pool = pool, timeout = timeout + 15)
+  curl::multi_run(pool = pool, timeout = espera)
+  }
+  pide(seq_len(nrow(grid)), 6, timeout + 15)
+  # ISRIC leaves some unanswered when many come at once: those again, slower
+  for(v in 1:2) if(any(hecho) && !all(hecho)) { Sys.sleep(1); pide(which(!hecho), 2, timeout) }
 
   # second route of ISRIC: the global maps (VRT) read with GDAL, only the
   # pixel of the point (as in the ISRIC guide "WebDAV: R - Get XY info")

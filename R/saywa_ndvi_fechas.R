@@ -15,23 +15,25 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
       stop("No se pudo entrar al cat\u00e1logo de Sentinel-2. Revisa tu internet y prueba otra vez.", call. = FALSE)
     stop(e)
   })
-  desde <- attr(f, "desde"); f <- utils::head(f$fecha[f$despejada], n)
+  desde <- attr(f, "desde"); items <- attr(f, "items"); f <- utils::head(f$fecha[f$despejada], n)
   if(!length(f)) stop("No hay fechas sin nubes sobre este terreno desde el ", format(desde, "%d/%m/%Y"), ". En la selva pasa en \u00e9poca de lluvias.", call. = FALSE)
   bb <- as.numeric(sf::st_bbox(pol)); bb <- c(floor(bb[1:2] / 10) - 3, ceiling(bb[3:4] / 10) + 3) * 10
   # cells of 1 m for the edge, larger when the field is
   k <- c(10, 5, 2, 1)[findInterval(ha, c(0, 100, 400, 1600))]
   v <- terra::vect(sf::st_sf(geometry = sf::st_sfc(pol)))
   out <- list(); antes <- NULL
-  for(d in sort(as.character(f))) {
-    x <- tryCatch(saywa_s2_l2a(bb, epsg, "ndvi", fecha = d), error = function(e) NULL)
-    if(is.null(x)) next
-    r <- x$r
+  dd <- sort(as.character(f)); saywa_avisa(paste0(length(dd), "|leer"))
+  bandas <- saywa_en_paralelo(lapply(dd, function(d) list(d = d, it = Filter(function(i) substr(i$properties$datetime, 1, 10) == d, items))),
+                              saywa_ndvi_dia, bb = bb, epsg = epsg)
+  for(j in seq_along(dd)) {
+    d <- dd[j]; if(!inherits(bandas[[j]], "PackedSpatRaster")) next
+    r <- terra::unwrap(bandas[[j]])
     if(k > 1) r <- terra::disagg(r, k, method = "bilinear")
     r <- terra::mask(r, v)
     m <- terra::global(r, "mean", na.rm = TRUE)[1, 1]
     if(!is.finite(m)) next
     out[[length(out) + 1]] <- list(
-      fecha = d, media = round(m, 3), cambio = if(is.null(antes)) NA_real_ else round(m - antes$m, 3),
+      fecha = d, media = round(m, 3), cambio = if(is.null(antes)) NA_real_ else round(round(m, 2) - round(antes$m, 2), 2),
       ndvi = saywa_color_png(r, c("#8c5a3c", "#b8860b", "#e6c800", "#f2e600", "#a8d000", "#4ca600", "#1e6e00"), c(0, 1)),
       dif = if(is.null(antes)) NULL else saywa_color_png(r - antes$r, c("#b2182b", "#f4a582", "#f7f7f7", "#92c5de", "#2166ac"), c(-0.3, 0.3)))
     antes <- list(r = r, m = m)
@@ -39,6 +41,12 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
   if(!length(out)) stop("No se pudieron leer las im\u00e1genes de Sentinel-2. Prueba otra vez en unos minutos.", call. = FALSE)
   attr(out, "desde") <- desde
   out
+}
+
+# NDVI of one date, packed to come back from another process
+saywa_ndvi_dia <- function(x, bb, epsg) {
+  z <- tryCatch(saywa_s2_l2a(bb, epsg, "ndvi", fecha = x$d, it = x$it), error = function(e) NULL)
+  if(is.null(z)) NULL else terra::wrap(z$r)
 }
 
 # picture of a raster with fixed colours, ready for the map: data URI and corners
