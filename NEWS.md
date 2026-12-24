@@ -1,3 +1,11 @@
+# saywa 0.6.3 (en desarrollo)
+
+* Dron pregunta qué archivo tienes (foto normal, multiespectral o altura) y muestra solo ese botón, con pistas para reconocerlo. Antes de analizar ya dice qué herramientas aparecerán.
+* Dron: "Probar con un vuelo de ejemplo", un vuelo real con Mavic 3M (Huamaní Unoc, 2026, CC BY 4.0).
+* Lámina: las flechas entre mapas buscan su camino y ya no pasan sobre otro mapa, un título u otra flecha. Se elige el tipo (curva, recta, en ángulo, fina o sin flechas) y el color. En R: `saywa_style(arrow_type = )`.
+* Lámina de ejemplo nueva, sin croquis.
+* ANOVA: los gráficos salían angostos y con el texto cortado, y a veces decían "figure margins too large". Corregido, también en Clima.
+
 # saywa 0.6.2 (en desarrollo)
 
 * NDVI por fechas, mucho más rápido en la computadora: lee varias imágenes de Sentinel-2 a la vez, descarga menos de cada una y ya no hace cola detrás de la lámina o del suelo.

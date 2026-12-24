@@ -600,7 +600,7 @@ html[data-lang="en"] .lang-es { display: none !important; }
 .saywa-proy .nav-link { cursor: pointer; margin: 0; white-space: nowrap; }
 
 /* charts of Clima and Riego: not wider than they read well */
-.saywa-chart { max-width: 760px; margin: 0 auto; }
+.saywa-chart { width: 100%; max-width: 760px; margin: 0 auto; }
 
 /* ---- Inicio ---------------------------------------------------------- */
 .saywa-home { max-width: 1180px; margin: 0 auto; padding: 8px 12px 40px; }

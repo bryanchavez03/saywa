@@ -11,6 +11,7 @@ saywa_style(
   site = "#FE6673",
   focus = "#F3BB00",
   arrow = "#325d88",
+  arrow_type = c("curva", "recta", "angulo", "fina", "ninguna"),
   river = "#3B8BD0",
   roads = c(nacional = "#E4572E", departamental = "#F2C14E", vecinal = "grey35")
 )
@@ -31,6 +32,10 @@ experimental layout (default = TARPUY palette).}
 secondary maps.}
 
 \item{arrow}{Character scalar. Color of the arrows between maps.}
+
+\item{arrow_type}{Character scalar. Arrows between maps: \code{"curva"} (curved,
+default), \code{"recta"} (straight), \code{"angulo"} (right angles), \code{"fina"} (thin)
+or \code{"ninguna"} (none). Each one looks for a way free of maps and titles.}
 
 \item{river}{Character scalar. Color of rivers and streams.}
 

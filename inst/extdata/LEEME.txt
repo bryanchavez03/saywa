@@ -1,0 +1,6 @@
+vuelo_ejemplo.tif
+  Reflectancia de un vuelo con DJI Mavic 3 Multispectral (verde 560, rojo 650,
+  borde rojo 730 e infrarrojo 860 nm), La Molina, Lima. Recortado y promediado
+  a celdas de 0.47 m para SAYWA.
+  Fuente: Huamani Unoc (2026), doi:10.5281/zenodo.25198270, licencia CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/).

@@ -698,29 +698,10 @@ saywa_map <- function(georef,
 
   # sheet -------------------------------------------------------------------------
 
-  # left edge of the province map when it is centred in the wide frame (no
-  # croquis), so the arrow to the main map starts on it
-  prov_left <- if(is.null(frames$province)) NA else local({
-    bb <- sf::st_bbox(province)
-    asp <- (bb[["xmax"]] - bb[["xmin"]]) / (bb[["ymax"]] - bb[["ymin"]]) *
-      cos(mean(c(bb[["ymin"]], bb[["ymax"]])) * pi / 180)
-    f <- frames$province
-    w_img <- min(f[["w"]], f[["h"]] * height * 0.85 * asp / width + 0.02)
-    f[["x"]] + (f[["w"]] - w_img) / 2
-  })
-
   draw <- function(plot, frame) {
     cowplot::draw_plot(plot, x = frame[["x"]], y = frame[["y"]],
                        width = frame[["w"]], height = frame[["h"]])
   }
-
-  # curved arrow that gets thicker towards its head, as in printed location
-  # maps; `bend` > 0 curves it to the left of its direction
-  arrow <- function(x, y, bend = 0.25) {
-    saywa_curved_arrow(x, y, bend = bend, colour = col_arrow, width = width, height = height)
-  }
-  prov_right <- if(!is.null(frames$province)) frames$province[["x"]] + frames$province[["w"]] -
-    (prov_left - frames$province[["x"]]) else NA
 
   # boxes of the maps on the sheet, for the arrows and the zoom lines
   utm_bb <- function(x) sf::st_bbox(sf::st_transform(x, epsg_utm))
@@ -729,24 +710,22 @@ saywa_map <- function(georef,
     saywa_img_box(frame, utm_bb(data), width, height,
                   margins = if(!is.null(plot)) saywa_panel_margins(plot))
   }
-  link <- function(a, b, bend = 0.25) {
-    if(is.null(a) || is.null(b)) return(NULL)
-    pt <- saywa_link_points(a, b)
-    arrow(pt$x, pt$y, bend = bend)
-  }
-  # the fixed arrows of the classic sheet fit only its normal layout
-  links <- if(plantilla == "clasica" && voltear == "no" && show_panel("nivel2")) {
-    list(if(show_panel("pais") && show_panel("nivel1")) arrow(c(0.770, 0.832), c(0.735, 0.770), bend = 0.30),
-         if(show_panel("nivel1") && show_panel("nivel2")) arrow(c(0.900, prov_right + 0.006), c(0.562, 0.440), bend = 0.35),
-         if(show_panel("nivel2")) arrow(c(prov_left - 0.006, 0.604), c(0.400, 0.455), bend = -0.25))
-  } else if(plantilla != "solo_mapa") {
-    b_country <- if(show_panel("pais")) box_of(frames$country, country_view, p_country)
-    b_dep <- if(show_panel("nivel1")) box_of(frames$dep, department, p_department)
-    b_prov <- if(show_panel("nivel2")) box_of(frames$province, province, p_province)
-    b_main <- box_of(frames$main, extent, p_main)
-    last <- Filter(Negate(is.null), list(b_country, b_dep, b_prov))
-    list(link(b_country, b_dep, 0.3), link(b_dep, b_prov, -0.3),
-         if(length(last)) link(last[[length(last)]], b_main, 0.25))
+  # each arrow finds a way free of the other maps, their titles and the blocks
+  links <- if(plantilla != "solo_mapa" && !identical(style$arrow_type, "ninguna")) {
+    ocupa <- function(panel, frame, data, plot) {
+      if(!show_panel(panel) || is.null(frame)) return(NULL)
+      saywa_ocupa(box_of(frame, data, plot), saywa_panel_margins(plot), plot$labels$title, plot$labels$subtitle, width, height)
+    }
+    marco <- function(f) if(is.null(f)) NULL else matrix(c(f[["x"]] * width, (f[["x"]] + f[["w"]]) * width, f[["y"]] * height, (f[["y"]] + f[["h"]]) * height), 1,
+                                                         dimnames = list(NULL, c("x0", "x1", "y0", "y1")))
+    cadena <- Filter(Negate(is.null), list(pais = ocupa("pais", frames$country, country_view, p_country),
+                                           nivel1 = ocupa("nivel1", frames$dep, department, p_department),
+                                           nivel2 = ocupa("nivel2", frames$province, province, p_province),
+                                           principal = saywa_ocupa(box_of(frames$main, extent, p_main), saywa_panel_margins(p_main), p_main$labels$title,
+                                                                   p_main$labels$subtitle, width, height)))
+    fijos <- rbind(if(show_panel("leyenda")) marco(frames$legend), if(show_panel("cajetin")) marco(frames$cajetin), if(croquis) marco(frames$layout),
+                   if(length(p_lupas) >= 1) marco(frames$lupa1), if(length(p_lupas) >= 2) marco(frames$lupa2), if(!is.null(p_foto)) marco(frames$foto))
+    saywa_flechas(cadena, fijos, if(is.null(style$arrow_type)) "curva" else style$arrow_type, col_arrow, width, height)
   }
 
   # zoom lines: from the circle on the main map to its circular inset
@@ -1529,6 +1508,9 @@ saywa_raster_layer <- function(raster, vacio = "blanco") {
 #' @param focus Character scalar. Color of the highlighted unit in the
 #'   secondary maps.
 #' @param arrow Character scalar. Color of the arrows between maps.
+#' @param arrow_type Character scalar. Arrows between maps: `"curva"` (curved,
+#'   default), `"recta"` (straight), `"angulo"` (right angles), `"fina"` (thin)
+#'   or `"ninguna"` (none). Each one looks for a way free of maps and titles.
 #' @param river Character scalar. Color of rivers and streams.
 #' @param roads Named character vector with the colors of the `nacional`,
 #'   `departamental` and `vecinal` road network.
@@ -1549,11 +1531,13 @@ saywa_style <- function(font = "Arial",
                         site = "#FE6673",
                         focus = "#F3BB00",
                         arrow = "#325d88",
+                        arrow_type = c("curva", "recta", "angulo", "fina", "ninguna"),
                         river = "#3B8BD0",
                         roads = c(nacional = "#E4572E",
                                   departamental = "#F2C14E",
                                   vecinal = "grey35")) {
 
+  arrow_type <- match.arg(arrow_type)
   colors <- c(accent, palette, site, focus, arrow, river, roads)
   valid <- vapply(colors, function(x) {
     !inherits(tryCatch(grDevices::col2rgb(x), error = function(e) e), "error")
@@ -1570,7 +1554,7 @@ saywa_style <- function(font = "Arial",
   }
 
   list(font = font, accent = accent, palette = palette, site = site,
-       focus = focus, arrow = arrow, river = river, roads = roads)
+       focus = focus, arrow = arrow, arrow_type = arrow_type, river = river, roads = roads)
 }
 
 # a cache file cut off by an interrupted download would break every map:
@@ -1793,36 +1777,6 @@ saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans",
                       label = info$nombre, hjust = 0, size = 1.9, colour = "grey30",
                       family = font_family)
   )
-}
-
-# curved, tapered arrow (quadratic Bezier) drawn as one polygon in the 0-1
-# coordinates of the sheet; the sheet is not square, so the shape is computed
-# in centimetres and converted back
-saywa_curved_arrow <- function(x, y, bend = 0.25, colour = "#2F5D8A",
-                               width = 42, height = 29.7, body = 0.13, head = 0.42) {
-  p0 <- c(x[1] * width, y[1] * height); p2 <- c(x[2] * width, y[2] * height)
-  d <- p2 - p0; len <- sqrt(sum(d^2))
-  if(len <= 0) return(NULL)
-  nrm <- c(-d[2], d[1]) / len
-  p1 <- (p0 + p2) / 2 + nrm * bend * len
-  hl <- min(head * 1.6, len * 0.35)                 # head length (cm)
-  t <- seq(0, 1, length.out = 60)
-  bez <- function(t) cbind((1 - t)^2 * p0[1] + 2 * (1 - t) * t * p1[1] + t^2 * p2[1],
-                           (1 - t)^2 * p0[2] + 2 * (1 - t) * t * p1[2] + t^2 * p2[2])
-  # stop the body where the head starts
-  pts <- bez(t); seg <- c(0, cumsum(sqrt(rowSums(diff(pts)^2))))
-  keep <- seg <= max(seg) - hl
-  pts <- pts[keep, , drop = FALSE]
-  tan <- diff(pts); tan <- rbind(tan, tan[nrow(tan), ])
-  tan <- tan / sqrt(rowSums(tan^2))
-  nn <- cbind(-tan[, 2], tan[, 1])
-  w <- seq(0.015, body, length.out = nrow(pts))      # thin tail, thicker body
-  left <- pts + nn * w; right <- pts - nn * w
-  base <- pts[nrow(pts), ]; dir <- tan[nrow(tan), ]; nb <- nn[nrow(nn), ]
-  tip <- base + dir * hl
-  poly <- rbind(left, base + nb * head, tip, base - nb * head, right[rev(seq_len(nrow(right))), ])
-  ggplot2::annotate("polygon", x = poly[, 1] / width, y = poly[, 2] / height,
-                    fill = colour, colour = NA)
 }
 
 # TRUE when Esri has every tile of the area at zoom z (it answers 404 to

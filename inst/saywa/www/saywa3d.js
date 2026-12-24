@@ -185,6 +185,15 @@
       m.getLayer('plots-flat') ? 'plots-flat' : undefined);
     capasAplica();
   }
+  // "Ver en Terreno" goes to the flight, wherever the field of the map is
+  $(document).on('click', '#dron_ver3d', function () {
+    var n = 0, r = setInterval(function () {
+      if (++n > 60) clearInterval(r);
+      if (!lastDron || !map || !ready || !visible() || !map.getLayer('dron')) return;
+      clearInterval(r); var e = lastDron.esquinas;
+      setTimeout(function () { map.resize(); map.fitBounds([[e[0][0], e[2][1]], [e[2][0], e[0][1]]], { padding: 60, maxZoom: 19, duration: 900 }); }, 900);
+    }, 400);
+  });
   // NDVI (or its change) of the field on one date
   var lastFecha = null, fechaImg = null, fechaProto = false;
   function applyFecha(m) {

@@ -17,9 +17,21 @@ test_that("default panels depend on the template", {
   expect_length(saywa:::saywa_paneles_default("solo_mapa"), 0)
 })
 
-test_that("curved arrow is one polygon inside the sheet", {
-  a <- saywa:::saywa_curved_arrow(c(0.2, 0.6), c(0.3, 0.5))
-  expect_s3_class(a, "LayerInstance")
+test_that("the arrows touch no map, no title and no other arrow", {
+  caja <- function(x0, x1, y0, y1) matrix(c(x0, x1, y0, y1), 1, dimnames = list(NULL, c("x0", "x1", "y0", "y1")))
+  a <- caja(26, 32, 18, 28); b <- caja(35, 41, 18, 28); medio <- caja(33, 34, 20, 29.6)
+  for(k in c("curva", "recta", "angulo")) {
+    r <- saywa:::saywa_ruta_flecha(a, b, NULL, k)
+    expect_equal(r$choca, 0, info = k)
+    expect_true(r$p[1, 1] > 32 && r$p[nrow(r$p), 1] < 35, info = k)
+  }
+  # something in between: it goes around, through the free side
+  r <- saywa:::saywa_ruta_flecha(a, b, medio, "curva")
+  expect_equal(r$choca, 0)
+  expect_false(any(r$p[, 1] > 33 & r$p[, 1] < 34 & r$p[, 2] > 20))
+  expect_length(saywa:::saywa_flechas(list(a, b, caja(26, 32, 8, 14))), 2)
+  expect_null(saywa:::saywa_flechas(list(a, b), tipo = "ninguna"))
+  expect_equal(saywa_style()$arrow_type, "curva"); expect_error(saywa_style(arrow_type = "otra"))
 })
 
 test_that("the new Sentinel-2 indices are complete and well formed", {

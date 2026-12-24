@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Juntar las imagenes
-        run: cp inst/saywa/www/galeria/lamina_clasica_satelital.jpg inst/saywa/www/galeria/lamina_circulos_ndvi.jpg inst/saywa/www/saywa_hex.png web/
+        run: cp inst/saywa/www/galeria/lamina_clasica_humedad.jpg inst/saywa/www/galeria/lamina_circulos_ndvi.jpg inst/saywa/www/saywa_hex.png web/
       - uses: JamesIves/github-pages-deploy-action@v4.5.0
         with:
           branch: gh-pages

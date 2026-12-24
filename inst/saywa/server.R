@@ -376,7 +376,7 @@ function(input, output, session) {
                      axis.text.x = if(nrow(res) > 6 || max(nchar(res$tratamiento)) > 14) ggplot2::element_text(angle = 40, hjust = 1),
                      axis.title = ggplot2::element_text(face = "bold"))
   })
-  output$an_plot <- renderPlot(an_fig())
+  output$an_plot <- renderPlot(an_fig(), res = 90)
   output$an_png <- downloadHandler(
     filename = function() paste0("anova_", input$an_var, ".png"),
     content = function(file) ggplot2::ggsave(file, an_fig(), width = 18, height = 12, units = "cm", dpi = 600, bg = "white"))
@@ -567,6 +567,9 @@ function(input, output, session) {
     if(!length(fs)) return(NULL)
     cap <- gsub("_", " ", sub("^lamina_(.*)\\.[^.]+$", "\\1", fs))
     cap <- paste0(toupper(substring(cap, 1, 1)), substring(cap, 2))
+    # names with their accents, that a file cannot have
+    bien <- c("Circulos ndvi" = "C\u00edrculos de zoom, con NDVI", "Clasica humedad" = "Cl\u00e1sica, con humedad de la vegetaci\u00f3n (NDMI)", "Solo mapa relieve" = "Solo mapa, con relieve")
+    cap <- ifelse(cap %in% names(bien), bien[cap], cap)
     tagList(
       h3(class = "saywa-home-h", tr("Ejemplos de l\u00e1minas", "Map sheet examples")),
       div(class = "saywa-gal",
@@ -1467,6 +1470,8 @@ function(input, output, session) {
     saywa_style(
       font = input$font, accent = input$accent, palette = palette(),
       site = input$site, focus = input$focus, river = input$river,
+      arrow = if(is.null(input$flecha_color)) "#325d88" else input$flecha_color,
+      arrow_type = if(is.null(input$flecha_tipo)) "curva" else input$flecha_tipo,
       roads = c(nacional = input$road_n, departamental = input$road_d,
                 vecinal = input$road_v)
     )
@@ -2359,7 +2364,7 @@ function(input, output, session) {
   proyecto_ids <- c(
     "lat", "lon", "base_map", "esquinas", "ancho", "largo", "calle", "angulo", "show_labels",
     "h3d", "exag3d", "title", "project", "institution", "author", "advisor", "distrito",
-    "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla",
+    "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla", "flecha_tipo", "flecha_color",
     "paneles", "voltear", "lupas", "fondo", "indice_estilo", "insets_estilo", "detalle", "capas",
     "font", "accent", "site", "focus", "river", "road_n", "road_d", "road_v", "elementos",
     "anotaciones", "sheet_type", "indice", "ndvi_radio", "ndvi_nubes", "ndvi_despejado", "plano_despejado", "plano_uso", "plano_propietario", "plano_medicion", "paper",
@@ -2455,7 +2460,18 @@ function(input, output, session) {
     }, error = function(e) list(error = conditionMessage(e)))
   }
   dron_rgb <- reactive(dron_leer(if(!is.null(input$dron_rgb)) input$dron_rgb else input$ortomosaico, "dron_b_rgb_"))
-  dron_ms <- reactive(dron_leer(input$dron_ms, "dron_b_ms_"))
+  # the example: a real flight, with its own field. It does not touch the one of the user
+  dron_ej <- reactiveVal(FALSE)
+  ej_tif <- system.file("extdata", "vuelo_ejemplo.tif", package = "saywa")
+  ej_area <- sf::st_sf(plots = "Terreno", geometry = sf::st_sfc(sf::st_polygon(list(cbind(
+    c(-76.9478630, -76.9478989, -76.9479557, -76.9479781, -76.9479435, -76.9475363, -76.9474609, -76.9474108, -76.9473446, -76.9474058, -76.9476005, -76.9478630),
+    c(-12.0792732, -12.0792668, -12.0791299, -12.0789228, -12.0788940, -12.0787544, -12.0787592, -12.0788320, -12.0790610, -12.0791227, -12.0792040, -12.0792732)))), crs = 4326))
+  observeEvent(input$dron_ejemplo, { removeNotification("dron_falta"); updateRadioButtons(session, "dron_tipo", selected = "ms"); dron_ej(TRUE) })
+  observeEvent(list(input$dron_ms, input$dron_rgb, input$dron_dsm, input$dron_dtm), dron_ej(FALSE), ignoreInit = TRUE)
+  dron_ms <- reactive(if(dron_ej()) dron_leer(list(datapath = ej_tif, name = "vuelo_ejemplo.tif"), NULL) else dron_leer(input$dron_ms, "dron_b_ms_"))
+  dron_cargado <- reactive(dron_ej() || !is.null(input$dron_ms) || !is.null(input$dron_rgb) || !is.null(input$ortomosaico) || (!is.null(input$dron_dsm) && !is.null(input$dron_dtm)))
+  output$dron_listo <- reactive(dron_ej() || (isTRUE(input$dron_go > 0) && dron_cargado()))
+  outputOptions(output, "dron_listo", suspendWhenHidden = FALSE)
 
   # bands to be told when the file does not say them. Built only from the files, so
   # choosing one does not redraw the others
@@ -2477,7 +2493,10 @@ function(input, output, session) {
             selected = if(is.na(b$capas$banda[i]) || sum(b$capas$banda %in% b$capas$banda[i]) > 1) "" else b$capas$banda[i])))
     }
     tagList(uno(if(!is.null(input$dron_rgb)) input$dron_rgb else input$ortomosaico, "dron_b_rgb_", "Foto normal"),
-            uno(input$dron_ms, "dron_b_ms_", "Multiespectral"))
+            if(!dron_ej()) uno(input$dron_ms, "dron_b_ms_", "Multiespectral"),
+            if(dron_ej()) div(class = "small text-muted mb-2", icon("check"), " Ejemplo: vuelo real con Mavic 3M en La Molina, Lima. Datos: Huaman\u00ed Unoc (2026), CC BY 4.0."),
+            if(!is.null(input$dron_dsm)) div(class = "small text-muted mb-2", icon("check"), " DSM cargado."),
+            if(!is.null(input$dron_dtm)) div(class = "small text-muted mb-2", icon("check"), " DTM cargado."))
   })
 
   # the indices that these cameras can give; the multispectral ones first
@@ -2510,6 +2529,7 @@ function(input, output, session) {
 
   # plots of the design, or the drawn field when there is no design
   dron_area <- reactive({
+    if(dron_ej()) return(ej_area)
     if(sin_fb() && !is.null(dibujo())) return(sf::st_sf(plots = "Terreno", geometry = sf::st_geometry(dibujo())))
     g <- tryCatch(georef(), error = function(e) NULL)
     if(is.null(g) || !nrow(g)) NULL else g
@@ -2518,12 +2538,12 @@ function(input, output, session) {
   observeEvent(input$dron_go, {
     if(is.null(dron_area())) showNotification("Primero ubica tu terreno en Terreno (dib\u00fajalo o crea el dise\u00f1o con parcelas).", type = "warning", duration = 9)
     else if(is.null(dron_rgb()) && is.null(dron_ms()) && (is.null(input$dron_dsm) || is.null(input$dron_dtm)))
-      showNotification("No hay ning\u00fan archivo cargado. Pulsa Buscar, elige tu GeoTIFF y espera a que la barra diga Upload complete.", type = "error", duration = 20)
+      showNotification("No hay ning\u00fan archivo cargado. Marca qu\u00e9 archivo tienes, pulsa el bot\u00f3n Elegir y espera a que la barra azul se llene.", type = "error", duration = 20, id = "dron_falta")
   })
 
   dron_umbral <- debounce(reactive(input$dron_umbral), 700)
   dron_idx <- reactive({
-    req(input$dron_go > 0)
+    req(dron_ej() || input$dron_go > 0)
     d <- dron_de(input$dron_indice); g <- dron_area(); req(d, g)
     withProgress(message = "Calculando el \u00edndice con la foto...", value = 0.5, {
       tryCatch(saywa::saywa_dron_indice(g, d$archivos, d$indice, umbral = if(isTRUE(is.finite(dron_umbral()))) dron_umbral() else NULL),
@@ -2602,7 +2622,8 @@ function(input, output, session) {
     })
   })
 
-  dron_res <- eventReactive(input$dron_go, {
+  dron_res <- eventReactive(list(input$dron_go, dron_ej()), {
+    if(dron_ej()) return(NULL)
     if(is.null(input$dron_dsm) || is.null(input$dron_dtm)) return(NULL)
     g <- dron_area(); req(g)
     res <- if(is.numeric(input$dron_res) && input$dron_res > 0) input$dron_res else 0.10
@@ -2625,7 +2646,7 @@ function(input, output, session) {
     if(!is.null(a)) names(a)[names(a) == "cobertura"] <- "cobertura_altura"
     m <- if(is.null(a)) x else if(is.null(x)) a else merge(a[names(a) != "n"], x, by = "plots", sort = FALSE)
     req(m)
-    fb <- if(sin_fb()) NULL else tryCatch(as.data.frame(fieldbook()), error = function(e) NULL)
+    fb <- if(sin_fb() || dron_ej()) NULL else tryCatch(as.data.frame(fieldbook()), error = function(e) NULL)
     if(!is.null(fb) && "plots" %in% names(fb)) {
       fb$plots <- as.character(fb$plots); m$plots <- as.character(m$plots)
       # a flight analysed again replaces its columns
@@ -2678,7 +2699,8 @@ function(input, output, session) {
 
   output$dron_tabla <- DT::renderDT({
     m <- dron_tab(); req(m)
-    DT::datatable(m, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE)) |>
+    DT::datatable(m, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = if(nrow(m) > 10) "tp" else "t",
+                                                              language = list(paginate = list(previous = "Anterior", `next` = "Siguiente")))) |>
       DT::formatRound(names(m)[grepl("^(altura|cobertura)|_(media|plantas|de)$", names(m)) & vapply(m, is.numeric, logical(1))], 2)
   })
 

@@ -119,22 +119,6 @@ saywa_img_box <- function(frame, bb, width = 42, height = 29.7, title = 1.1, axe
     y0 = (cy - ph / 2) / height, y1 = (cy + ph / 2) / height)
 }
 
-# arrow between two maps: from the side of `a` that faces `b` to the side of
-# `b` that faces `a`, a little away from both
-saywa_link_points <- function(a, b, gap = 0.006) {
-  ca <- c((a[["x0"]] + a[["x1"]]) / 2, (a[["y0"]] + a[["y1"]]) / 2)
-  cb <- c((b[["x0"]] + b[["x1"]]) / 2, (b[["y0"]] + b[["y1"]]) / 2)
-  d <- cb - ca
-  if(abs(d[1]) * 42 >= abs(d[2]) * 29.7) {
-    # side by side
-    if(d[1] > 0) list(x = c(a[["x1"]] + gap, b[["x0"]] - gap), y = c(ca[2], cb[2]))
-    else list(x = c(a[["x0"]] - gap, b[["x1"]] + gap), y = c(ca[2], cb[2]))
-  } else {
-    if(d[2] > 0) list(x = c(ca[1], cb[1]), y = c(a[["y1"]] + gap, b[["y0"]] - gap))
-    else list(x = c(ca[1], cb[1]), y = c(a[["y0"]] - gap, b[["y1"]] + gap))
-  }
-}
-
 # circular zoom inset: the same layers as the main map around one point, a
 # finer satellite image when the background is an image, clipped to a circle
 saywa_lupa_panel <- function(center, radio, epsg, layers, fondo_tiles = NULL,
