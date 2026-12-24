@@ -13,7 +13,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         fondo = c("satelital", "sentinel", "topografico", "ninguno"),
                         ortomosaico = NULL, indice = NULL, nubes = 0.1,
                         clases = c("continuo", "fijas", "terreno"), suave = TRUE,
-                        despejado = FALSE, fecha_indice = NULL, indice_dron = NULL,
+                        despejado = FALSE, fecha_indice = NULL, indice_hecho = NULL, indice_dron = NULL,
                         propietario = NULL, lugar = NULL, medicion = NULL,
                         roles = c("Elaborado por:", "Revisado por:"),
                         style = saywa_style()) {
@@ -53,7 +53,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                     })
   } else if (!is.null(indice)) {
     saywa_progress(0.3, "Calculando el \u00edndice en el terreno")
-    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases, despejado, fecha_indice),
+    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases, despejado, fecha_indice, indice_hecho),
                     error = function(e) {
                       warning("No se pudo calcular el \u00edndice: ", conditionMessage(e),
                               call. = FALSE)
@@ -61,6 +61,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                     })
   }
 
+  if (is.null(ortomosaico) && fondo == "topografico" && w < 1500)
+    warning("El mapa topogr\u00e1fico de Esri casi no tiene detalle en un terreno tan chico y puede salir en blanco. Usa Sat\u00e9lite.", call. = FALSE)
   # fondo: dron; o Sentinel-2 del mismo dia que el indice; o imagen de Esri
   saywa_progress(0.5, "Descargando el fondo del mapa")
   capa_fondo <- NULL
@@ -235,12 +237,15 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase
 saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA,
-                               clases = "fijas", despejado = FALSE, fecha = NULL) {
-  x <- saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
+                               clases = "fijas", despejado = FALSE, fecha = NULL, hecho = NULL) {
+  # ya calculado en la app para este mismo terreno: ni otra descarga ni otro valor
+  x <- if (!is.null(hecho)) hecho else saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
                   indice = indice, despejado = despejado, fecha = fecha)
   info <- saywa_index_info(indice)
   cl <- info$clases
-  r <- x$ndvi
+  r <- if (inherits(x$ndvi, "PackedSpatRaster")) terra::unwrap(x$ndvi) else x$ndvi
+  if (!isTRUE(sf::st_crs(terra::crs(r)) == sf::st_crs(pol)))
+    r <- terra::project(r, sf::st_crs(pol)$wkt, method = "near")
   names(r) <- "v"
   # bilineal primero y clases despues: bordes de clase suaves, como en ArcGIS;
   # celdas de ~1 m para que el recorte siga el borde del terreno

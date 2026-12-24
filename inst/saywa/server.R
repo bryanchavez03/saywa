@@ -92,7 +92,7 @@ saywa_build_sheet <- function(args) {
       do.call(saywa::saywa_map, c(args$map, args$common))
     },
     warning = function(w) {
-      if(!font_warning(w)) warnings <<- c(warnings, conditionMessage(w))
+      if(!font_warning(w) && !grepl("GDAL|vsicurl|TIFFRead|TIFFFill", conditionMessage(w))) warnings <<- c(warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
     })
   avance(0.92, "Dibujando la vista previa")
@@ -1624,6 +1624,12 @@ function(input, output, session) {
       updateTextInput(session, "date", value = input$hoy_local)
   }, once = TRUE)
 
+  fecha_vista <- function() {
+    x <- fechas_hechas(); g <- fechas_geo(); f <- input$fechas_sel$fecha
+    if(!is.null(x) && !is.null(g) && length(f) == 1 && identical(fechas_de(), fechas_clave(g)) &&
+       f %in% vapply(x, function(z) as.character(z$fecha), "")) f
+  }
+
   sheet_args <- function() {
     common <- list(project = input$project, author = input$author,
                    advisor = input$advisor, institution = input$institution,
@@ -1652,11 +1658,15 @@ function(input, output, session) {
           input$fondo else NULL,
         nubes = max(0.01, if(is.null(input$plano_nubes)) 0.2 else input$plano_nubes / 100),
         clases = if(is.null(input$plano_clases)) "continuo" else input$plano_clases,
-        # the date on screen in the field map, when it is of this same field
-        fecha_indice = {
-          x <- fechas_hechas(); g <- fechas_geo(); s <- input$fechas_sel$fecha
-          if(!is.null(x) && !is.null(g) && length(s) == 1 && identical(fechas_de(), fechas_clave(g)) &&
-             s %in% vapply(x, function(z) as.character(z$fecha), "")) s
+        # the date on screen in the field map, when it is of this same field; its NDVI or
+        # NDRE is already here and is not downloaded again
+        fecha_indice = fecha_vista(), indice_hecho = {
+          f <- fecha_vista(); x <- if(!is.null(f)) fechas_hechas()
+          if(!is.null(x) && identical(input$fondo, "ndvi")) saywa:::saywa_fecha_hecha(x, f, attr(x, "items")) else
+            if(!is.null(x) && identical(input$fondo, "ndre") && identical(indice_de(), fechas_de()) && identical(indice_task$status(), "success")) {
+              y <- tryCatch(indice_task$result(), error = function(e) NULL)
+              if(length(y) && is.null(y$error)) saywa:::saywa_fecha_hecha(y, f, attr(x, "items"))
+            }
         },
         despejado = isTRUE(input$plano_despejado), indice_dron = dron_de(input$plano_dron_idx),
         ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else

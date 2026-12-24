@@ -1,6 +1,9 @@
-# saywa 0.6.7 (en desarrollo)
+# saywa 0.6.8 (en desarrollo)
 
 * NDVI y NDRE por fechas: en Brave salían puntos sueltos de otro color, porque ese navegador altera un poco lo que una página lee de una imagen. Ya no afecta a los valores.
+* Plano con NDVI o NDRE: usa el que ya calculaste en Mapa terreno, sin descargarlo otra vez. Antes, si la conexión se cortaba, el plano salía sin índice.
+* Con internet lento las imágenes de Sentinel-2 esperan más y se reintentan, sin mensajes técnicos.
+* Plano con fondo topográfico: avisa que en un terreno chico puede salir en blanco.
 
 # saywa 0.6.6 (en desarrollo)
 

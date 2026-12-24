@@ -297,8 +297,10 @@ saywa_s2_leer <- function(href, g, metodo = "near") {
     if(metodo == "near" && terra::res(r)[1] > 1.5 * terra::res(g)[1]) return(terra::project(terra::subst(r[[1]], 0, NA), g, method = "bilinear"))
     terra::project(r, g, method = metodo)
   }
-  # a cut in the connection is common: once more before giving up
-  tryCatch(leer(), error = function(e) { Sys.sleep(1); leer() })
+  # a cut in the connection is common: twice more before giving up. What GDAL says of the
+  # cut is not for the user when the next try reads it
+  callado <- function() withCallingHandlers(leer(), warning = function(w) if(grepl("GDAL|vsicurl|TIFF", conditionMessage(w))) invokeRestart("muffleWarning"))
+  tryCatch(callado(), error = function(e) { Sys.sleep(1); tryCatch(callado(), error = function(e) { Sys.sleep(3); callado() }) })
 }
 
 saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420, max_fechas = 4, it = NULL) {
@@ -350,8 +352,11 @@ saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420
 
 # waiting times of GDAL for files on the web; returns the function that undoes it
 saywa_gdal_web <- function() {
-  viejo <- Sys.getenv(c("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT", "GDAL_INGESTED_BYTES_AT_OPEN"), unset = NA)
+  viejo <- Sys.getenv(c("GDAL_HTTP_LOW_SPEED_TIME", "GDAL_HTTP_LOW_SPEED_LIMIT", "GDAL_HTTP_MAX_RETRY", "GDAL_HTTP_RETRY_DELAY",
+                        "GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_TIMEOUT", "GDAL_HTTP_CONNECTTIMEOUT", "GDAL_INGESTED_BYTES_AT_OPEN"), unset = NA)
   # the whole header of the file in one request
-  Sys.setenv(GDAL_INGESTED_BYTES_AT_OPEN = "32768", GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "20", GDAL_HTTP_CONNECTTIMEOUT = "8")
+  Sys.setenv(GDAL_INGESTED_BYTES_AT_OPEN = "32768", GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR", GDAL_HTTP_TIMEOUT = "60", GDAL_HTTP_CONNECTTIMEOUT = "8",
+             # a slow connection is waited for; one that stops (under 1 KB/s for 15 s) is not
+             GDAL_HTTP_LOW_SPEED_TIME = "15", GDAL_HTTP_LOW_SPEED_LIMIT = "1000", GDAL_HTTP_MAX_RETRY = "2", GDAL_HTTP_RETRY_DELAY = "1")
   function() for(k in names(viejo)) if(is.na(viejo[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(viejo[k]))
 }

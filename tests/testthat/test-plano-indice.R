@@ -32,3 +32,19 @@ test_that("la app y el plano pintan con la misma rampa", {
   expect_equal(regmatches(l, gregexpr("#[0-9a-f]{6}", l))[[1]], saywa:::saywa_rampa_lote("ndvi"))
   expect_equal(saywa:::saywa_rampa_lote("ndre"), saywa:::saywa_rampa_lote("ndvi"))
 })
+
+test_that("el plano usa el NDVI ya calculado, sin descargar", {
+  skip_if_not_installed("terra")
+  p <- sf::st_sfc(sf::st_polygon(list(rbind(c(393000, 8966000), c(393100, 8966000), c(393100, 8966100), c(393000, 8966000)))), crs = 32718)
+  r <- terra::rast(xmin = 392990, xmax = 393110, ymin = 8965990, ymax = 8966110, resolution = 1, crs = "EPSG:32718")
+  r <- terra::init(r, "x"); r <- (r - 392990) / 200 + 0.2
+  x <- list(list(fecha = "2026-09-15", pack = terra::wrap(r)))
+  it <- list(list(id = "S2A", properties = list(datetime = "2026-09-15T15:00:00Z", "eo:cloud_cover" = 7), assets = list(visual = list(href = "u"))))
+  h <- saywa:::saywa_fecha_hecha(x, "2026-09-15", it)
+  expect_equal(h$nubes, 0.07); expect_equal(h$color, "u")
+  expect_null(saywa:::saywa_fecha_hecha(x, "2026-09-16", it))
+  k <- saywa:::saywa_plano_indice(p, "ndvi", 0.1, 30, area_ha = 0.5, clases = "continuo", hecho = h)
+  v <- terra::values(terra::mask(r, terra::vect(sf::st_sf(geometry = p))), na.rm = TRUE)
+  expect_equal(k$media, mean(v), tolerance = 1e-6)
+  expect_equal(sum(k$zonas$ha), 0.5)
+})

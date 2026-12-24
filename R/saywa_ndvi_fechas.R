@@ -96,6 +96,17 @@ saywa_rampa_lote <- function(id, clases = NULL) {
   c("#a50026", "#d73027", "#f46d43", "#fdae61", "#fee08b", "#d9ef8b", "#a6d96a", "#66bd63", "#1a9850", "#006837")
 }
 
+# one date of saywa_ndvi_fechas() or saywa_fechas_indice() as saywa_ndvi() would give it,
+# for the sheet: `x` the result with that date, `items` the images of all of them
+saywa_fecha_hecha <- function(x, fecha, items) {
+  k <- Filter(function(z) identical(as.character(z$fecha), as.character(fecha)), x)
+  if(length(k) != 1) return(NULL)
+  it <- Filter(function(i) substr(i$properties$datetime, 1, 10) == as.character(fecha), items)
+  nb <- unlist(lapply(it, function(i) i$properties[["eo:cloud_cover"]]))
+  list(ndvi = k[[1]]$pack, fecha = as.Date(fecha), nubes = if(length(nb)) max(nb) / 100 else NA_real_, nubes_terreno = NA_real_,
+       escena = vapply(it, function(i) if(is.null(i$id)) "" else i$id, ""), color = unlist(lapply(it, function(i) i$assets$visual$href)), nivel = "L2A")
+}
+
 # zones of the field on one date: low and high are the cells more than `paso` below or
 # above the median of the field itself. An even field gives one zone, and that is the
 # answer. sf in degrees with zona, ha and a point inside the largest piece of each
