@@ -14,6 +14,7 @@
     "files": ["main.js", "espera.html", "saywa.png"],
     "extraResources": [{ "from": "R", "to": "R" }],
     "compression": "normal",
+    "electronLanguages": ["es", "es-419", "en-US"],
     "publish": null,
     "win": { "target": "nsis", "icon": "saywa.ico" },
     "nsis": {

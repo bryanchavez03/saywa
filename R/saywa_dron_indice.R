@@ -315,6 +315,10 @@ saywa_dron_indice_parcelas <- function(x, borde = 0.25) {
                     de = round(f(e$v[hoja], k[hoja], stats::sd), 4),
                     cobertura_foto = round(100 * f(as.numeric(e$pl %in% 1)[ok], k[ok], mean), 1))
   names(out)[2:4] <- paste0(x$info$id, c("_media", "_plantas", "_de"))
+  # a plot half out of the flight has a mean, but not of the plot
+  visto <- f(ok * prod(terra::res(x$indice)), k, sum) / as.numeric(sf::st_area(sf::st_transform(d, sf::st_crs(terra::crs(x$indice)))))
+  if(any(h <- !is.na(out[[2]]) & visto %in% visto[which(visto < 0.9)]))
+    warning(sum(h), " parcela(s) salen solo en parte en la foto y su promedio es de esa parte: ", paste(utils::head(id[h], 8), collapse = ", "), ".", call. = FALSE)
   if(any(n <- is.na(out[[2]]))) warning(sum(n), " parcela(s) quedan fuera de la foto.", call. = FALSE)
   out
 }
@@ -339,7 +343,7 @@ saywa_dron_indice_plot <- function(x, vista = c("mapa", "plantas", "parcelas"), 
     g <- g + ggplot2::geom_sf(data = p, ggplot2::aes(fill = .data$valor), colour = "white", linewidth = 0.4)
   } else {
     r <- c(x$indice, x$plantas)
-    f <- ceiling(sqrt(terra::ncell(r) / 8e5))
+    f <- ceiling(sqrt(terra::ncell(r) / 4e6))
     if(f > 1) r <- c(terra::aggregate(r[[1]], f, "mean", na.rm = TRUE), terra::aggregate(r[[2]], f, "modal", na.rm = TRUE))
     d <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE); names(d) <- c("x", "y", "v", "pl")
     lim <- stats::quantile(d$v, c(0.02, 0.98), names = FALSE)
@@ -348,7 +352,15 @@ saywa_dron_indice_plot <- function(x, vista = c("mapa", "plantas", "parcelas"), 
       d$v[d$pl == 0] <- NA
     }
     d$v <- pmin(pmax(d$v, lim[1]), lim[2])
-    g <- g + ggplot2::geom_raster(data = d, ggplot2::aes(.data$x, .data$y, fill = .data$v)) +
+    # as a picture: every cell of the flight is drawn and it takes a few seconds
+    k <- r[[1]]; if(vista == "plantas") k <- terra::mask(k, r[[2]], maskvalues = 0)
+    z <- terra::as.matrix(k, wide = TRUE); hay <- !is.na(terra::as.matrix(r[[1]], wide = TRUE)); im <- matrix("#FFFFFF00", nrow(z), ncol(z))
+    im[hay] <- "#D1D1D1"; ok <- is.finite(z); L <- if(diff(lim) == 0) lim + c(-0.01, 0.01) else lim
+    im[ok] <- grDevices::colorRampPalette(pal)(512)[1 + round(511 * pmin(pmax((z[ok] - L[1]) / diff(L), 0), 1))]
+    e <- as.vector(terra::ext(k))
+    g <- g + ggplot2::geom_point(data = data.frame(x = mean(e[1:2]), y = mean(e[3:4]), v = L), ggplot2::aes(.data$x, .data$y, fill = .data$v), shape = 21, alpha = 0, stroke = 0) +
+      ggplot2::annotation_raster(im, xmin = e[[1]], xmax = e[[2]], ymin = e[[3]], ymax = e[[4]], interpolate = FALSE) +
+      ggplot2::expand_limits(x = e[1:2], y = e[3:4]) +
       ggplot2::geom_sf(data = p, fill = NA, colour = "white", linewidth = 0.4)
   }
   if(diff(lim) == 0) lim <- lim + c(-0.01, 0.01)

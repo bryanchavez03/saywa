@@ -36,7 +36,7 @@ saywa_clima <- function(lat, lon, siembra = NULL, cosecha = NULL,
       stop("Instala '", p, "' para consultar el clima.", call. = FALSE)
     }
   }
-  stopifnot(is.numeric(lat), is.numeric(lon), abs(lat) <= 90, abs(lon) <= 180)
+  saywa_lugar_valido(lon, lat)
   dias <- max(1, min(16, round(dias)))
 
   hoy <- saywa_hoy(lon)

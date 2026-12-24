@@ -114,6 +114,26 @@ sesiones <- 0
 
 function(input, output, session) {
 
+  # an unexpected error in an observer closes the whole session in Shiny, with all the
+  # work of the user: here it is said and the app goes on. req() keeps its own way
+  a_salvo <- function(expr) tryCatch(expr, error = function(e) {
+    if(inherits(e, "shiny.silent.error")) stop(e)
+    message("SAYWA, error evitado: ", conditionMessage(e))
+    showNotification(paste0(if(identical(isolate(input$lang), "en")) "That could not be done and nothing was lost. Check the last value you changed. Detail: " else
+      "No se pudo hacer eso, pero no perdiste nada. Revisa el \u00faltimo dato que cambiaste. Detalle: ",
+      substr(conditionMessage(e), 1, 160)), id = "a_salvo", type = "error", duration = 10)
+    invisible(NULL)
+  })
+  observe <- function(x, ...) {
+    x <- substitute(x); donde <- parent.frame()
+    shiny::observe(bquote(.(a_salvo)(.(x))), env = donde, quoted = TRUE, ...)
+  }
+  observeEvent <- function(eventExpr, handlerExpr, ...) {
+    ev <- substitute(eventExpr); h <- substitute(handlerExpr); donde <- parent.frame()
+    shiny::observeEvent(bquote(.(a_salvo)(.(ev))), bquote(.(a_salvo)(.(h))), event.env = donde, handler.env = donde,
+                        event.quoted = TRUE, handler.quoted = TRUE, ...)
+  }
+
   if(isTRUE(getOption("saywa.escritorio"))) {
     sesiones <<- sesiones + 1
     session$onSessionEnded(function() {
@@ -732,8 +752,8 @@ function(input, output, session) {
 
   plots <- reactive({
     req(input$ancho > 0, input$largo > 0, input$calle >= 0)
-    saywa_plots(fb_ready(), ancho = input$ancho, largo = input$largo,
-                calle = input$calle)
+    tryCatch(saywa_plots(fb_ready(), ancho = input$ancho, largo = input$largo, calle = input$calle),
+             error = function(e) validate(conditionMessage(e)))
   })
 
   # typing a coordinate or moving the angle redrew the 2D and 3D maps on every
@@ -1207,7 +1227,7 @@ function(input, output, session) {
     listos(TRUE)
     mirai::mirai({ options(saywa.hilos = hilos); utils::getFromNamespace("saywa_calienta", "saywa")() }, hilos = saywa_hilos_app, .timeout = 60000, .compute = saywa_pozo)
   })
-  fechas_ligera <- function(x) lapply(x, function(k) k[c("fecha", "media", "cambio", "val")])
+  fechas_ligera <- function(x) lapply(x, function(k) k[c("fecha", "media", "cambio", "cubre", "val")])
   fechas_manda <- function(x) session$sendCustomMessage("saywafechas",
     if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = fechas_ligera(x), faltan = length(attr(x, "faltan")), ha = attr(x, "ha"), desde = format(attr(x, "desde"), "%d/%m/%Y")))
   # another index on the same dates, only when it is asked for
@@ -1524,6 +1544,8 @@ function(input, output, session) {
       site = input$site, focus = input$focus, river = input$river,
       arrow = if(is.null(input$flecha_color)) "#325d88" else input$flecha_color,
       arrow_type = if(is.null(input$flecha_tipo)) "curva" else input$flecha_tipo,
+      norte = if(is.null(input$norte_tipo)) "flecha" else input$norte_tipo,
+      marco = if(is.null(input$marco_tipo)) "simple" else input$marco_tipo,
       roads = c(nacional = input$road_n, departamental = input$road_d,
                 vecinal = input$road_v)
     )
@@ -1534,6 +1556,15 @@ function(input, output, session) {
   # users keep working, and a server that never answers is cut at 3 minutes.
   # Without 'mirai' installed it falls back to the same code in this process.
   # own layers imported in Mapa terreno, each with its colour
+  # a photo that is not a photo is said when it is chosen, not after making the sheet
+  observeEvent(input$foto, {
+    if(is.null(tryCatch(utils::getFromNamespace("saywa_read_image", "saywa")(input$foto$datapath), error = function(e) NULL)))
+      showNotification(paste0("\"", input$foto$name, "\" no es una foto JPG o PNG que se pueda leer: la l\u00e1mina saldr\u00e1 sin ella."), type = "warning", duration = 10)
+  })
+  observeEvent(input$ortomosaico, {
+    if(is.null(tryCatch(suppressWarnings(terra::rast(input$ortomosaico$datapath)), error = function(e) NULL)))
+      showNotification(paste0("\"", input$ortomosaico$name, "\" no es un GeoTIFF que se pueda leer. Exp\u00f3rtalo de nuevo desde el programa del dron."), type = "warning", duration = 10)
+  })
   capas <- reactive({
     f <- input$capas_files
     if(is.null(f) || nrow(f) == 0) return(list())
@@ -1636,6 +1667,7 @@ function(input, output, session) {
       updateTextInput(session, "date", value = input$hoy_local)
   }, once = TRUE)
 
+  observeEvent(input$fechas_acabado, updateSelectInput(session, "plano_acabado", selected = input$fechas_acabado))
   fecha_vista <- function() {
     x <- fechas_hechas(); g <- fechas_geo(); f <- input$fechas_sel$fecha
     if(!is.null(x) && !is.null(g) && length(f) == 1 && identical(fechas_de(), fechas_clave(g)) &&
@@ -1670,6 +1702,7 @@ function(input, output, session) {
           input$fondo else NULL,
         nubes = max(0.01, if(is.null(input$plano_nubes)) 0.2 else input$plano_nubes / 100),
         clases = if(is.null(input$plano_clases)) "continuo" else input$plano_clases,
+        acabado = if(is.null(input$plano_acabado)) "nitido" else input$plano_acabado,
         # the date on screen in the field map, when it is of this same field; its NDVI or
         # NDRE is already here and is not downloaded again
         fecha_indice = fecha_vista(), indice_hecho = {
@@ -2440,7 +2473,7 @@ function(input, output, session) {
   proyecto_ids <- c(
     "lat", "lon", "base_map", "esquinas", "ancho", "largo", "calle", "angulo", "show_labels",
     "h3d", "exag3d", "title", "project", "institution", "author", "advisor", "distrito",
-    "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla", "flecha_tipo", "flecha_color",
+    "provincia", "departamento", "foto_pos", "sheet", "date", "qr_mode", "qr_url", "plantilla", "flecha_tipo", "flecha_color", "norte_tipo", "marco_tipo",
     "paneles", "voltear", "lupas", "fondo", "indice_estilo", "insets_estilo", "detalle", "capas",
     "font", "accent", "site", "focus", "river", "road_n", "road_d", "road_v", "elementos",
     "anotaciones", "sheet_type", "indice", "ndvi_radio", "ndvi_nubes", "ndvi_despejado", "plano_despejado", "plano_uso", "plano_propietario", "plano_medicion", "paper",
@@ -2860,6 +2893,9 @@ function(input, output, session) {
     pts  <- cap$capa[grepl("Point|POINT", cap$geometria)]
     sel <- function(x) c(stats::setNames("", "(ninguna)"),
                          stats::setNames(x, x))
+    # the boundary is never water, a river or a land use: chosen there it painted all the map
+    mia <- isTRUE(carto_mia())
+    otras <- if(mia) character(0) else pols[!grepl("^limit|ambit", pols, ignore.case = TRUE)]
     tagList(
       tags$hr(),
       tags$small(class = "text-muted fw-bold", tr("Asigna cada capa:", "Assign each layer:")),
@@ -2873,15 +2909,16 @@ function(input, output, session) {
       conditionalPanel("input.carto_div !== ''",
         selectInput("carto_div_campo", tr("Nombre de cada divisi\u00f3n", "Name of each division"),
                     choices = NULL)),
-      selectInput("carto_uso", tr("Uso de suelo / parcelas", "Land use / plots"), choices = sel(pols)),
+      selectInput("carto_uso", tr("Uso de suelo / parcelas", "Land use / plots"), choices = sel(if(mia) "distritos" else otras), selected = if(mia) "distritos" else ""),
       conditionalPanel("input.carto_uso !== ''",
         selectInput("carto_uso_campo", tr("Clase de uso (campo)", "Land-use class (field)"),
                     choices = NULL),
         checkboxInput("carto_uso_etq", tr("Escribir clase y ha en el mapa (hasta 40 pol\u00edgonos)",
-                                          "Write class and ha on the map (up to 40 polygons)"), TRUE)),
-      selectInput("carto_agua", tr("Masas de agua", "Water bodies"), choices = sel(pols)),
+                                          "Write class and ha on the map (up to 40 polygons)"), !mia)),
+      if(!mia) tagList(
+      selectInput("carto_agua", tr("Masas de agua", "Water bodies"), choices = sel(otras)),
       selectInput("carto_rios", tr("R\u00edos / drenajes", "Rivers"),
-                  choices = sel(c(lins, pols))),
+                  choices = sel(c(lins, otras))),
       selectInput("carto_vias", tr("V\u00edas", "Roads"), choices = sel(lins)),
       conditionalPanel("input.carto_vias !== ''",
         selectInput("carto_vias_campo", tr("Tipo de v\u00eda (campo)", "Road type (field)"),
@@ -2893,7 +2930,7 @@ function(input, output, session) {
         selectizeInput("carto_pob_val", tr("Mostrar solo", "Show only"), choices = NULL,
                        multiple = TRUE, options = list(placeholder = "todos")),
         checkboxInput("carto_pob_etq", tr("Escribir sus nombres (hasta 60)", "Write their names (up to 60)"),
-                      FALSE))
+                      FALSE)))
     )
   })
 
@@ -2904,7 +2941,7 @@ function(input, output, session) {
     tryCatch(saywa::saywa_carto_campos(d, capa, ejemplo = TRUE), error = function(e) character(0))
   }
   adivina <- function(f, pat) { k <- grep(pat, f, ignore.case = TRUE); if (length(k)) unname(f[k[1]]) else "" }
-  uso_patron <- "USO|COBERT|CULTIVO|CLASE|LEYENDA|CATEG|TIPO|DESCR|^NOM"
+  uso_patron <- "USO|^DISTRITO$|COBERT|CULTIVO|CLASE|LEYENDA|CATEG|TIPO|DESCR|^NOM"
   observeEvent(input$carto_div, {
     f <- carto_campos(input$carto_div)
     updateSelectInput(session, "carto_div_campo", choices = c(stats::setNames("", "(sin nombres)"),
@@ -2951,6 +2988,15 @@ function(input, output, session) {
       return(NULL)
     }
     nz <- function(x) if (!is.null(x) && nzchar(x)) x else NULL
+    # a layer has one role: the boundary, or the one already used, is not painted as water
+    agua <- nz(input$carto_agua); rios <- nz(input$carto_rios)
+    if(isTRUE(carto_mia())) agua <- rios <- NULL
+    ya <- c(lim, nz(input$carto_div), nz(input$carto_uso))
+    if(any(c(agua, rios) %in% ya)) {
+      showNotification("Esa capa ya es el l\u00edmite, las divisiones o el uso: no se pint\u00f3 como agua ni como r\u00edo.", type = "warning", duration = 10)
+      if(any(agua %in% ya)) agua <- NULL
+      if(any(rios %in% ya)) rios <- NULL
+    }
     # si la lista de campos aun no llego al navegador, se usa el campo propuesto
     uso_campo <- nz(input$carto_uso_campo)
     if (!is.null(nz(input$carto_uso))) {
@@ -2966,8 +3012,8 @@ function(input, output, session) {
         saywa::saywa_carto(
           d, limite = lim,
           divisiones = nz(input$carto_div), div_campo = nz(input$carto_div_campo),
-          agua = nz(input$carto_agua),
-          rios = nz(input$carto_rios),
+          agua = agua,
+          rios = rios,
           vias = nz(input$carto_vias), vias_campo = nz(input$carto_vias_campo),
           poblados = nz(input$carto_pob), pob_campo = nz(input$carto_pob_campo),
           pob_cat = nz(input$carto_pob_cat),
@@ -2979,7 +3025,9 @@ function(input, output, session) {
           autor = input$carto_autor, lamina = input$carto_lamina,
           fecha = if (is.null(input$hoy_local)) format(Sys.Date(), "%d/%m/%Y") else input$hoy_local,
           institucion = input$carto_inst, escala = input$carto_escala,
-          fuente_txt = input$carto_fuente, font = input$carto_font),
+          fuente_txt = input$carto_fuente, font = input$carto_font,
+          norte = if(is.null(input$carto_norte)) "flecha" else input$carto_norte,
+          diseno = if(is.null(input$carto_marco)) "simple" else input$carto_marco),
         message = function(m) {
           if (startsWith(conditionMessage(m), "SAYWA: ")) {
             showNotification(sub("^SAYWA: ", "", conditionMessage(m)), type = "warning", duration = 10)

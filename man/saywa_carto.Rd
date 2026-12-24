@@ -34,7 +34,9 @@ saywa_carto(
   lamina = "C-01",
   nombres_oficiales = TRUE,
   colores = NULL,
-  font = "sans"
+  font = "sans",
+  norte = "flecha",
+  diseno = "simple"
 )
 
 saywa_carto_capas(fuente)
@@ -96,6 +98,9 @@ department, province or district instead (needs the \code{geoperu} package).}
 
 \item{font}{Character scalar. Font family of the sheet; see
 \code{\link[=saywa_letras_disponibles]{saywa_letras_disponibles()}}.}
+
+\item{norte, diseno}{Character scalar. North and frame of the map: the values of
+\code{norte} and \code{marco} in \code{\link[=saywa_style]{saywa_style()}}.}
 
 \item{capa}{Character scalar. Name of one layer of \code{fuente}.}
 

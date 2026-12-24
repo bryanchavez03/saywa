@@ -223,6 +223,7 @@ saywa_suelo_resumen <- function(x, hasta = 30) {
 saywa_textura <- function(arena, limo, arcilla) {
   if(any(!is.finite(c(arena, limo, arcilla)))) return(NA_character_)
   s <- arena + limo + arcilla
+  if(s <= 0 || any(c(arena, limo, arcilla) < 0)) return(NA_character_)   # 0, 0, 0 is an empty form
   sa <- 100 * arena / s; si <- 100 * limo / s; cl <- 100 * arcilla / s
   if(si + 1.5 * cl < 15) "Arena"
   else if(si + 1.5 * cl >= 15 && si + 2 * cl < 30) "Arena franca"
@@ -367,6 +368,11 @@ saywa_analisis <- function(arena = NA, limo = NA, arcilla = NA, ph = NA, ce = NA
                            da = NA, tabla = c("usda", "labisag")) {
   ce_unidad <- match.arg(ce_unidad); n_unidad <- match.arg(n_unidad); tabla <- match.arg(tabla)
   ok <- function(x) length(x) == 1 && is.finite(x)
+  # one digit too many gave a soil that holds more water than its volume
+  tope <- c(arena = 100, limo = 100, arcilla = 100, ph = 14, mo = 100, c_org = 58, da = 3)
+  for(i in names(tope)) { v <- get(i); if(ok(v) && (v < 0 || v > tope[[i]]))
+    stop("Revisa ", c(arena = "la arena", limo = "el limo", arcilla = "la arcilla", ph = "el pH", mo = "la materia org\u00e1nica",
+                      c_org = "el carbono org\u00e1nico", da = "la densidad aparente")[[i]], ": debe estar entre 0 y ", tope[[i]], ".", call. = FALSE) }
   usda <- "USDA, Soil Survey Manual (2017)"
   lab_src <- "LABISAG - UNTRM, tabla de interpretaci\u00f3n"
   sin <- "Seg\u00fan el m\u00e9todo y el cultivo: usa la interpretaci\u00f3n de tu laboratorio"

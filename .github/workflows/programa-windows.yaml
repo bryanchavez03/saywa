@@ -64,7 +64,11 @@ jobs:
           install.packages(".", lib = lib, repos = NULL, type = "source")
           stopifnot(dir.exists(file.path(lib, "saywa")))
           # lighter: help pages and examples are not used by the program
-          for(k in c("help", "html", "doc", "tests", "demo", "examples")) unlink(file.path(list.dirs(lib, recursive = FALSE), k), recursive = TRUE)
+          for(k in c("help", "html", "doc", "tests", "tinytest", "demo", "examples", "include", "po", "testme")) unlink(file.path(list.dirs(lib, recursive = FALSE), k), recursive = TRUE)
+          # headers to compile, and languages of R itself: thousands of small files that
+          # Windows checks one by one when it installs
+          r <- dirname(lib); for(k in c("include", "tests", "doc", "share/texmf", "share/locale", "library/translations")) unlink(file.path(r, k), recursive = TRUE)
+          f <- list.files(r, recursive = TRUE); cat("Archivos:", length(f), " MB:", round(sum(file.size(file.path(r, f))) / 1e6), "\n")
 
       - name: Preparar el programa
         shell: bash
@@ -91,7 +95,9 @@ jobs:
         shell: pwsh
         run: |
           $i = (Resolve-Path instalar/programa/dist/SAYWA-instalar.exe).Path
+          $t = Get-Date
           Start-Process -FilePath $i -ArgumentList '/S' -Wait
+          Write-Host ("Instalado en {0:n0} s" -f ((Get-Date) - $t).TotalSeconds)
           $e = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter SAYWA.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $e) { throw 'No se encontro SAYWA.exe despues de instalar' }
           Write-Host $e.FullName

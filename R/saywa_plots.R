@@ -33,6 +33,8 @@ saywa_plots <- function(data, ancho, largo, calle = 0) {
          "de cada parcela, como las crea tarpuy).", call. = FALSE)
   }
 
+  if(nrow(data) == 0L) stop("El libro de campo est\u00e1 vac\u00edo: no tiene ninguna parcela.", call. = FALSE)
+
   check_size <- function(value, name, allow_zero = FALSE) {
     ok <- is.numeric(value) && length(value) == 1L && !is.na(value) &&
       (if(allow_zero) value >= 0 else value > 0)
@@ -52,6 +54,10 @@ saywa_plots <- function(data, ancho, largo, calle = 0) {
   pos <- check_positions(data$rows, data$cols)
   data$rows <- pos$rows
   data$cols <- pos$cols
+
+  # 30 000 instead of 3: the trial left the world and the map could not draw it
+  if(max(data$cols) * (ancho + calle) > 50000 || max(data$rows) * (largo + calle) > 50000)
+    stop("Con esas medidas el ensayo mide m\u00e1s de 50 km: revisa el ancho, el largo y la calle (en metros).", call. = FALSE)
 
   # origin of each plot -------------------------------------------------------
 

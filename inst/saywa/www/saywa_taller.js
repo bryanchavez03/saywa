@@ -161,21 +161,78 @@
   var ZONA = ['#c0392b', '#f3ead2', '#325d88'], PASO = 0.05;
   function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
   function rampa(cs, t) { t = Math.max(0, Math.min(1, t)) * (cs.length - 1); var i = Math.min(cs.length - 2, Math.floor(t)), f = t - i; return cs[i].map(function (a, k) { return a + (cs[i + 1][k] - a) * f; }); }
-  function valores(x) {
-    if (!x.leido) x.leido = new Promise(function (ok, mal) {
+  var fAcab = 'nitido';
+  function valores(x, pix) {
+    var que = pix ? 'leidoPix' : 'leido';
+    if (!x[que]) x[que] = new Promise(function (ok, mal) {
       var im = new Image(); im.onerror = mal; im.onload = function () {
         var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
         var d = g.getImageData(0, 0, c.width, c.height).data, v = new Float32Array(d.length / 4), l = [];
         for (var i = 0; i < v.length; i++) if (d[4 * i + 3] > 127) { v[i] = ((d[4 * i] >> 2) * 4096 + (d[4 * i + 1] >> 2) * 64 + (d[4 * i + 2] >> 2)) / 262143 * 2 - 1; l.push(v[i]); } else v[i] = NaN;
         l.sort(function (a, b) { return a - b; }); var q = function (p) { return l[Math.round(p * (l.length - 1))]; };
         ok({ w: c.width, h: c.height, v: v, n: l.length, p2: q(0.02), med: q(0.5), p98: q(0.98) });
-      }; im.src = x.val.url;
+      }; im.src = pix && x.val.pix || x.val.url;
     });
-    return x.leido;
+    return x[que];
   }
-  function pinta(a, color) {
+  // ---- sharp: the values in cells of ~35 cm, with the edge of the field and not of the
+  // cells, and over them the texture of the satellite photo (rows, trees). Only what
+  // changes quickly in the photo: its light and dark areas would look like values
+  function mercator(p) { return [(p[0] + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + p[1] * Math.PI / 360)) / Math.PI) / 2]; }
+  function fino(a, esq) {
+    var A = mercator(esq[0]), B = mercator(esq[2]), m = (B[0] - A[0]) * 40075017 * Math.cos(esq[0][1] * Math.PI / 180) / a.w;
+    var e = Math.max(1, Math.min(4, Math.round(m / 0.35), Math.floor(1700 / Math.max(a.w, a.h)))), W = a.w * e, H = a.h * e;
+    var v = new Float32Array(W * H), n = 0;
+    for (var y = 0; y < H; y++) {
+      var fy = (y + 0.5) / e - 0.5, y0 = Math.floor(fy), ty = fy - y0;
+      for (var x = 0; x < W; x++) {
+        var fx = (x + 0.5) / e - 0.5, x0 = Math.floor(fx), tx0 = fx - x0, s = 0, w = 0;
+        for (var j = 0; j < 2; j++) for (var i = 0; i < 2; i++) {
+          var X = x0 + i, Y = y0 + j; if (X < 0 || Y < 0 || X >= a.w || Y >= a.h) continue;
+          var q = a.v[Y * a.w + X]; if (q !== q) continue;
+          var p = (i ? tx0 : 1 - tx0) * (j ? ty : 1 - ty); s += p * q; w += p;
+        }
+        if (w >= 0.5) { v[y * W + x] = s / w; n++; } else v[y * W + x] = NaN;
+      }
+    }
+    return { w: W, h: H, v: v, n: n, p2: a.p2, med: a.med, p98: a.p98 };
+  }
+  var SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/', texturas = {};
+  function tesela(z, x, y) {
+    return fetch(SAT + z + '/' + y + '/' + x + (z > 17 ? '?blankTile=false' : '')).then(function (r) { if (!r.ok) throw r.status; return r.blob(); }).then(function (b) { return createImageBitmap(b); });
+  }
+  function textura(esq, A0) {
+    var W = A0.w, H = A0.h, k = [esq[0], esq[2], W, H, A0.n].join(); if (texturas[k]) return texturas[k];
+    var A = mercator(esq[0]), B = mercator(esq[2]), z = Math.max(15, Math.min(19, Math.ceil(Math.log(W / (256 * (B[0] - A[0]))) / Math.LN2)));
+    var baja = function (z) {
+      var N = Math.pow(2, z), l = [], x, y;
+      for (x = Math.floor(A[0] * N); x <= Math.floor(B[0] * N); x++) for (y = Math.floor(A[1] * N); y <= Math.floor(B[1] * N); y++) l.push([x, y]);
+      return Promise.all(l.map(function (t) { return tesela(z, t[0], t[1]); })).then(function (im) {
+        var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d', { willReadFrequently: true }), q = W / (B[0] - A[0]), r = H / (B[1] - A[1]);
+        l.forEach(function (t, i) { g.drawImage(im[i], (t[0] / N - A[0]) * q, (t[1] / N - A[1]) * r, q / N, r / N); });
+        return g.getImageData(0, 0, W, H).data;
+      }, function (e) { if (z > 17) return baja(z - 1); throw e; });
+    };
+    texturas[k] = baja(z).then(function (d) {
+      var n = W * H, L = new Float32Array(n), S = new Float64Array((W + 1) * (H + 1)), C = new Int32Array((W + 1) * (H + 1)), D = A0.v, i, x, y, j;
+      for (i = 0; i < n; i++) L[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+      // only the field: the trees of its edge would darken what is beside them
+      for (y = 0; y < H; y++) for (x = 0, i = 0, j = 0; x < W; x++) { if (D[y * W + x] === D[y * W + x]) { i += L[y * W + x]; j++; } S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + i; C[(y + 1) * (W + 1) + x + 1] = C[y * (W + 1) + x + 1] + j; }
+      var m = (B[0] - A[0]) * 40075017 * Math.cos(esq[0][1] * Math.PI / 180) / W, R = Math.max(2, Math.round(4.5 / m)), o = new Float32Array(n), v = 0;
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        if (D[y * W + x] !== D[y * W + x]) continue;
+        var a = Math.max(0, x - R), b = Math.min(W, x + R + 1), c = Math.max(0, y - R), e = Math.min(H, y + R + 1);
+        i = y * W + x; o[i] = L[i] - (S[e * (W + 1) + b] - S[c * (W + 1) + b] - S[e * (W + 1) + a] + S[c * (W + 1) + a]) / (C[e * (W + 1) + b] - C[c * (W + 1) + b] - C[e * (W + 1) + a] + C[c * (W + 1) + a]); v += o[i] * o[i];
+      }
+      var s = Math.sqrt(v / A0.n); if (s < 0.8) return null;
+      for (i = 0; i < n; i++) o[i] = Math.max(-1, Math.min(1, o[i] / (2 * Math.max(s, 3))));
+      return o;
+    }).catch(function () { delete texturas[k]; return null; });
+    return texturas[k];
+  }
+  function pinta(a, color, t) {
     var c = document.createElement('canvas'); c.width = a.w; c.height = a.h; var g = c.getContext('2d'), m = g.createImageData(a.w, a.h);
-    for (var i = 0; i < a.v.length; i++) if (!isNaN(a.v[i])) { var p = color(a.v[i], i); if (p) { m.data[4 * i] = p[0]; m.data[4 * i + 1] = p[1]; m.data[4 * i + 2] = p[2]; m.data[4 * i + 3] = 255; } }
+    for (var i = 0; i < a.v.length; i++) if (!isNaN(a.v[i])) { var p = color(a.v[i], i); if (p) { if (t) { var u = 0.5 * Math.min(t[i], 0) + 1, z = 0.3 * Math.max(t[i], 0); p = [p[0] * u + (255 - p[0] * u) * z, p[1] * u + (255 - p[1] * u) * z, p[2] * u + (255 - p[2] * u) * z]; } m.data[4 * i] = p[0]; m.data[4 * i + 1] = p[1]; m.data[4 * i + 2] = p[2]; m.data[4 * i + 3] = 255; } }
     g.putImageData(m, 0, 0); return c.toDataURL();
   }
   // colours of the field itself: from its low to its high, and never less than 0.10 apart,
@@ -211,7 +268,7 @@
         c.appendChild(el('div', 'saywa-fechas-msj espera', tx('Calculando el NDRE de las mismas fechas...', 'Computing the NDRE of the same dates...'))); c.appendChild(cierra); return;
       }
     }
-    var l = fInd === 'ndre' ? F.otros.fechas : F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel], ha = F.ha, SIG = fInd.toUpperCase(), hayDif = fSel > 0;
+    var l = fInd === 'ndre' ? F.otros.fechas : F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel], cubre = s.cubre || 1, ha = F.ha * cubre, SIG = fInd.toUpperCase(), hayDif = fSel > 0;
     if (fModo === 'dif' && !hayDif) fModo = 'lote';
     Shiny.setInputValue('fechas_sel', { indice: fInd, fecha: s.fecha });
     var h = el('div', 'saywa-fechas-cab');
@@ -244,18 +301,21 @@
       re.addEventListener('click', function () { if (fInd === 'ndre') { F.otros = null; Shiny.setInputValue('fechas_indice', Date.now(), { priority: 'event' }); } else { F = { espera: true }; Shiny.setInputValue('fechas_reintenta', Date.now(), { priority: 'event' }); } fechas(); });
       fa.appendChild(re); c.appendChild(fa);
     } else if (l.length < 3) c.appendChild(el('div', 'saywa-fechas-pocas', tx('Solo ' + l.length + (l.length === 1 ? ' fecha' : ' fechas') + ' sin nubes sobre tu terreno, revisando desde el ' + F.desde + '.', 'Only ' + l.length + ' clear dates over your field, looking back to ' + F.desde + '.')));
+    if (cubre < 1) c.appendChild(el('div', 'saywa-fechas-pocas', tx('La imagen de esta fecha cubre solo el ' + Math.round(100 * cubre) + ' % de tu terreno. Las hect\u00e1reas y el promedio son de esa parte.', 'The image of this date covers only ' + Math.round(100 * cubre) + ' % of your field. Hectares and mean are of that part.')));
     var k = el('div', 'saywa-fechas-clave ' + fModo), turno = ++fTurno; c.appendChild(k);
     var barra = function (a, b) { k.appendChild(el('span', null, a)); k.appendChild(el('i')); k.appendChild(el('span', null, b)); };
-    Promise.all([valores(s), hayDif ? valores(l[fSel - 1]) : null].concat(fModo === 'zonas' ? l.map(valores) : [])).then(function (z) {
+    var pix = fAcab === 'pixel';
+    Promise.all([valores(s, pix), hayDif ? valores(l[fSel - 1], pix) : null].concat(fModo === 'zonas' ? l.map(valores) : [])).then(function (z) {
       if (turno !== fTurno || !F) return;
-      var a = z[0], R = (fModo === 'dif' ? RDIF : fModo === 'lote' ? RLOTE : RAMPA).map(rgb), url;
+      var a = z[0], R = (fModo === 'dif' ? RDIF : fModo === 'lote' ? RLOTE : RAMPA).map(rgb), color, b0 = z[1];
       if (fModo === 'lote') {
-        var L = limites(a); url = pinta(a, function (v) { return rampa(R, (v - L[0]) / (L[1] - L[0])); }); barra(L[0].toFixed(2), L[1].toFixed(2));
+        var L = limites(a); color = function (v) { return rampa(R, (v - L[0]) / (L[1] - L[0])); }; barra(L[0].toFixed(2), L[1].toFixed(2));
         k.appendChild(el('span', 'dice', s.media > 0.85 && fInd === 'ndvi' ? tx('Vegetaci\u00f3n muy densa: aqu\u00ed el NDVI distingue poco, prueba NDRE.', 'Very dense vegetation: NDVI tells little here, try NDRE.') : a.p98 - a.p2 < 0.1 ? tx('Tu lote es parejo: las diferencias son peque\u00f1as.', 'Your field is even: the differences are small.') : a.p2 > (fInd === 'ndvi' ? 0.6 : 0.4) ? tx('Rojo: lo m\u00e1s bajo de tu lote, pero ah\u00ed tambi\u00e9n hay buena vegetaci\u00f3n.', 'Red: the lowest of your field, but there is good vegetation there too.') : tx('Rojo: lo m\u00e1s bajo de tu lote. Verde: lo m\u00e1s alto.', 'Red: the lowest of your field. Green: the highest.')));
-      } else if (fModo === 'fija') { url = pinta(a, function (v) { return rampa(R, v); }); barra('0', '1'); }
-      else if (fModo === 'dif') { var b = z[1]; url = pinta(a, function (v, i) { return isNaN(b.v[i]) ? null : rampa(R, (v - b.v[i] + 0.3) / 0.6); }); barra(tx('baj\u00f3 0.3', 'down 0.3'), tx('subi\u00f3 0.3', 'up 0.3')); }
+      } else if (fModo === 'fija') { color = function (v) { return rampa(R, v); }; barra('0', '1'); }
+      else if (fModo === 'dif') { color = function (v, i) { return isNaN(b0.v[i]) ? null : rampa(R, (v - b0.v[i] + 0.3) / 0.6); }; barra(tx('baj\u00f3 0.3', 'down 0.3'), tx('subi\u00f3 0.3', 'up 0.3')); }
       else {
-        var Z = ZONA.map(rgb), n = [0, 0, 0]; url = pinta(a, function (v) { var q = deZona(a, v); n[q]++; return Z[q]; });
+        var Z = ZONA.map(rgb), n = [0, 0, 0]; color = function (v) { return Z[deZona(a, v)]; };
+        for (var y = 0; y < a.v.length; y++) if (!isNaN(a.v[y])) n[deZona(a, a.v[y])]++;
         [tx('Baja', 'Low'), tx('Media', 'Middle'), tx('Alta', 'High')].forEach(function (t, q) { var e = el('span', 'zona'), p = el('b'); p.style.background = ZONA[q]; e.appendChild(p); e.appendChild(document.createTextNode(t + ' ' + (ha * n[q] / a.n).toFixed(2) + ' ha (' + Math.round(100 * n[q] / a.n) + ' %)')); k.appendChild(e); });
         // low again and again is the field; low once can be a cloud shadow or a recent work
         var T = z.slice(2), min = Math.max(2, Math.ceil(T.length * 0.6)), rep = 0, igual = T.every(function (o) { return o.v.length === a.v.length; });
@@ -266,7 +326,17 @@
         k.appendChild(el('span', 'dice', txt + tx(' El mapa dice d\u00f3nde, no por qu\u00e9: m\u00edralo en campo.', ' The map says where, not why: check it in the field.')));
         var ba = el('button', 'btn btn-sm btn-outline-primary', tx('Descargar zonas (KML)', 'Download zones (KML)')); ba.type = 'button'; ba.addEventListener('click', function () { var e = $id('dl_zonas'); if (e) e.click(); }); k.appendChild(ba);
       }
-      window.saywa3dFecha({ url: url, esquinas: s.val.esquinas }); capas();
+      var pone = function (u) { if (turno === fTurno && F) { window.saywa3dFecha({ url: u, esquinas: s.val.esquinas }); capas(); } };
+      if (pix || fAcab === 'suave') pone(pinta(a, color)); else {
+        // the numbers above are of the cells; this is only how they are drawn
+        var A = fino(a, s.val.esquinas); if (b0 && fModo === 'dif') b0 = fino(b0, s.val.esquinas);
+        pone(pinta(A, color));
+        textura(s.val.esquinas, A).then(function (t) { if (t && turno === fTurno && F) pone(pinta(A, color, t)); });
+      }
+      var ac = document.createElement('select'); ac.className = 'saywa-acabado'; ac.setAttribute('aria-label', tx('C\u00f3mo se pinta', 'How it is painted'));
+      [['nitido', tx('N\u00edtido', 'Sharp')], ['suave', tx('Suave', 'Smooth')], ['pixel', tx('Celdas del sat\u00e9lite', 'Satellite cells')]].forEach(function (o) { var q = el('option', null, o[1]); q.value = o[0]; q.selected = o[0] === fAcab; ac.appendChild(q); });
+      ac.title = tx('N\u00edtido: los colores son del \u00edndice y el relieve viene de la foto. Celdas: el dato tal como lo mide el sat\u00e9lite.', 'Sharp: the colours are of the index, the texture is of the photo. Cells: the data as the satellite measures it.');
+      ac.addEventListener('change', function () { fAcab = ac.value; Shiny.setInputValue('fechas_acabado', fAcab); fechas(); }); k.insertBefore(ac, k.firstChild);
     }).catch(function () { nota(tx('No se pudo dibujar esa fecha.', 'That date could not be drawn.')); });
     var a = r.querySelector('.activo'); r.scrollLeft = a.offsetLeft - r.clientWidth / 2 + a.offsetWidth / 2;
   }

@@ -293,8 +293,11 @@ saywa_s2_leer <- function(href, g, metodo = "near") {
     e <- terra::intersect(e, terra::ext(r))
     if(is.null(e) || !isTRUE(terra::xmax(e) > terra::xmin(e) && terra::ymax(e) > terra::ymin(e))) return(NULL)
     r <- terra::crop(r, e)
-    # a band of 20 m on a grid of 10 m: smooth, not in steps (0 is no data, not a value)
-    if(metodo == "near" && terra::res(r)[1] > 1.5 * terra::res(g)[1]) return(terra::project(terra::subst(r[[1]], 0, NA), g, method = "bilinear"))
+    # a band of 20 m on a grid of 10 m: smooth, not in steps (0 is no data, not a value).
+    # A scene of the UTM zone beside this one: its cells do not fall on ours, and the
+    # nearest of them is up to 7 m away
+    otra <- !isTRUE(sf::st_crs(terra::crs(r)) == sf::st_crs(terra::crs(g)))
+    if(metodo == "near" && (otra || terra::res(r)[1] > 1.5 * terra::res(g)[1])) return(terra::project(terra::subst(r[[1]], 0, NA), g, method = "bilinear"))
     terra::project(r, g, method = metodo)
   }
   # a cut in the connection is common: twice more before giving up. What GDAL says of the
@@ -323,7 +326,9 @@ saywa_s2_l2a <- function(bb, epsg, indice, fecha = NULL, nubes = 0.1, dias = 420
   mejor <- NULL
   for(d in utils::head(unique(dia), max_fechas)) {
     r <- NULL; usa <- list()
-    for(i in it[dia == d]) {
+    # first the scenes of the same UTM zone, whose cells are used as they are
+    del <- it[dia == d]; zona <- vapply(del, function(i) if(is.null(i$id)) "" else sub("^[^_]*_([0-9]{1,2})[A-Z]{3}_.*$", "\\1", i$id), "")
+    for(i in del[order(!suppressWarnings(as.numeric(zona)) %in% (epsg %% 100))]) {
       bandas <- lapply(fo$b, function(k) saywa_s2_leer(i$assets[[k]]$href, g))
       if(any(vapply(bandas, is.null, logical(1)))) next
       resta <- saywa_s2_resta(i$properties)

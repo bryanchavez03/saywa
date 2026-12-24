@@ -23,7 +23,7 @@
 #' @export
 saywa_site <- function(lon, lat, z = 12) {
 
-  stopifnot(is.numeric(lon), is.numeric(lat), abs(lat) <= 90, abs(lon) <= 180)
+  saywa_lugar_valido(lon, lat)
 
   alt <- saywa_altitude(lon, lat, z = z)
 

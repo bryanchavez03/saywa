@@ -684,3 +684,18 @@ html.shiny-busy .saywa-web-wait { visibility: visible; opacity: 1; max-height: 4
 .saywa-card .btn-file { color: #fff; }
 /* listas con la opcion vacia ("(ninguna)"): el texto salia cortado en "(" */
 .selectize-control.single .selectize-input:not(.has-items) > input { width: 100% !important; }
+
+/* designs of the frame and of the north, chosen by their drawing */
+.saywa-dibujos .shiny-options-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.saywa-dibujos .radio-inline { margin: 0; padding: 0; position: relative; }
+.saywa-dibujos .radio-inline input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.saywa-dibujos .d { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border: 1px solid #d5d9dd; border-radius: 6px; background: #fff; font-size: .78rem; line-height: 1.15; text-align: center; cursor: pointer; }
+.saywa-dibujos .d svg { width: 40px; height: 40px; }
+.saywa-dibujos input:checked + span .d, .saywa-dibujos input:checked + .d { border-color: #c0392b; box-shadow: 0 0 0 1px #c0392b; font-weight: 600; }
+.saywa-dibujos input:focus-visible + span .d, .saywa-dibujos input:focus-visible + .d { outline: 2px solid #1a73e8; outline-offset: 2px; }
+
+/* notices on a phone: the whole width and solid, so what is under them is not read through */
+@media (max-width: 600px) {
+  #shiny-notification-panel { left: 10px; right: 10px; width: auto; max-width: none; }
+  .shiny-notification { opacity: 1; margin: 6px 0; box-shadow: 0 4px 16px rgba(32, 39, 46, .22); }
+}

@@ -355,3 +355,6 @@ body.con-franja .saywa-franja { display: block; margin: 0 0 14px; }
 @media (max-width: 767px) { .saywa-fechas-modo button { padding: 5px 9px; } .saywa-fechas-modo { margin-left: 0; } }
 @media (max-width: 767px) { #taller .saywa-fechas.ver { z-index: 7; } }
 .saywa-fechas-clave.lote i { background: linear-gradient(90deg, #a50026, #d73027, #f46d43, #fdae61, #fee08b, #d9ef8b, #a6d96a, #66bd63, #1a9850, #006837); }
+
+.saywa-acabado { font: inherit; font-size: 13px; color: var(--t-txt); background: #fff; border: 1px solid #c9d3dc; border-radius: 6px; height: 30px; padding: 0 6px; margin-right: 6px; }
+@media (max-width: 760px) { .saywa-acabado { height: 40px; } }

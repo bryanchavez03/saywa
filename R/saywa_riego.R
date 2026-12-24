@@ -148,7 +148,8 @@ saywa_riego <- function(clima, siembra, kc, etapas = NULL, cc, pmp, zr, p = 0.5,
                         planificar_desde = NULL, hoy = Sys.Date()) {
 
   stopifnot(is.data.frame(clima), all(c("fecha", "et0", "lluvia") %in% names(clima)))
-  stopifnot(is.numeric(kc), length(kc) %in% c(1, 3), all(kc > 0))
+  if(!is.numeric(kc) || !length(kc) %in% c(1, 3) || anyNA(kc) || any(kc <= 0))
+    stop("El Kc debe ser mayor que 0: un valor, o tres (inicial, medio y final).", call. = FALSE)
   if(!(is.numeric(cc) && is.numeric(pmp) && cc > pmp && pmp >= 0 && cc < 1)) {
     stop("Revisa el suelo: la capacidad de campo debe ser mayor que el punto de marchitez (m3/m3).",
          call. = FALSE)

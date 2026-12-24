@@ -4,3 +4,6 @@ vuelo_ejemplo.tif
   a celdas de 0.47 m para SAYWA.
   Fuente: Huamani Unoc (2026), doi:10.5281/zenodo.25198270, licencia CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/).
+
+mundo.gpkg, agua.rds
+  Paises, rios y lagos de Natural Earth (naturalearthdata.com), dominio publico.

@@ -90,6 +90,13 @@ saywa_plantilla_frames <- function(plantilla, paneles, croquis, n_lupas = 1, fot
 # space (cm) that a ggplot uses around its panel: title, axes, margins. Read
 # from its gtable, so the arrows and zoom lines land on the map itself
 saywa_panel_margins <- function(p) {
+  # already measured by saywa_ajusta()
+  if(!is.null(attr(p, "saywa_margen"))) return(attr(p, "saywa_margen"))
+  # measured on an image, as the sheet is drawn: without it R opened a pdf (another
+  # letter, and a file Rplots.pdf in the folder of the user)
+  antes <- grDevices::dev.cur(); f <- tempfile(fileext = ".png")
+  if(requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, 42, 29.7, units = "cm", res = 72) else grDevices::pdf(NULL)
+  on.exit({ grDevices::dev.off(); unlink(f); if(antes > 1) grDevices::dev.set(antes) })
   m <- tryCatch({
     g <- ggplot2::ggplotGrob(p)
     pan <- g$layout[grepl("^panel", g$layout$name), ][1, ]
@@ -129,6 +136,8 @@ saywa_lupa_panel <- function(center, radio, epsg, layers, fondo_tiles = NULL,
   tiles <- if(!is.null(fondo_tiles)) tryCatch(saywa_tiles(ext, fondo_tiles), error = function(e) NULL)
   circ <- sf::st_buffer(sf::st_sfc(sf::st_point(center), crs = epsg), radio, nQuadSegs = 60)
   outside <- suppressWarnings(sf::st_difference(sf::st_buffer(ext, radio * 0.05), circ))
+  # a little more than the circle: the edge of the photo stays under the white
+  bb <- bb + c(-1, 1, -1, 1) * radio * 0.02
   ggplot2::ggplot() +
     tiles +
     layers +
@@ -141,7 +150,8 @@ saywa_lupa_panel <- function(center, radio, epsg, layers, fondo_tiles = NULL,
                   subtitle = paste0("Radio ", format(round(radio), big.mark = " "), " m")) +
     ggplot2::theme_void(base_family = font_family) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 9, hjust = 0.5),
-                   plot.subtitle = ggplot2::element_text(size = 7, colour = "grey35", hjust = 0.5))
+                   plot.subtitle = ggplot2::element_text(size = 7, colour = "grey35", hjust = 0.5,
+                                                          margin = ggplot2::margin(t = 1, b = 4)))
 }
 
 # photo in a circle, for the "circulos" template

@@ -34,7 +34,7 @@ saywa_map(
   marcos = NULL,
   voltear = c("no", "horizontal", "vertical", "ambos"),
   indice_estilo = c("continuo", "clases"),
-  insets_estilo = c("atlas", "gris"),
+  insets_estilo = c("atlas", "satelite", "gris"),
   detalle = TRUE,
   capas = TRUE,
   qr = "maps",
@@ -149,7 +149,9 @@ classes.}
 \item{insets_estilo}{Character scalar. Style of the location maps (country,
 first and second level): \code{"atlas"} (default; green units, lilac
 neighbouring countries with their names, cyan sea, degrees on the four
-sides and a thick frame, as the printed atlas maps) or \code{"gris"} (soft grey).}
+sides and a thick frame, as the printed atlas maps), \code{"satelite"} (as
+seen from space: satellite image with relief, boundaries, rivers and lakes)
+or \code{"gris"} (soft grey).}
 
 \item{detalle}{Logical. When \code{TRUE} (default), download the complete INEI
 boundaries of the department (not simplified) with \code{geoperu}.}

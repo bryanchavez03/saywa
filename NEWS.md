@@ -1,3 +1,51 @@
+# saywa 0.8.0 (en desarrollo)
+
+Diseños que elige cada persona:
+
+* Marco del mapa: simple, doble, cebra (bloques sobre la cuadrícula), antiguo o esquinas. En la lámina de ubicación, el plano, el NDVI y Cartografía: `saywa_style(marco = )`.
+* Norte: flecha, rosa de los vientos o cruz con N, S, E y O, o círculo: `saywa_style(norte = )`.
+* En la app, los mapas de la lámina de ubicación empiezan en satélite.
+* Mapas del país, departamento y provincia: opción «Real», con satélite, relieve, límites, ríos y lagos: `insets_estilo = "satelite"`. El atlas también lleva ríos.
+
+Errores encontrados al probar con datos malos a propósito, ya corregidos:
+
+* Un error inesperado cerraba la app con todo el trabajo; ahora se avisa y sigue. Pasaba, por ejemplo, con un ancho de parcela absurdo.
+* Si se cortaba internet al bajar los límites de un país, ese país no volvía a funcionar hasta cerrar el programa.
+* Suelo: 0 % de arena, limo y arcilla daba error, y un dígito de más daba un suelo imposible que Riego aceptaba.
+* Archivos dañados: el mensaje dice qué archivo es y qué hacer; foto y ortomosaico se revisan al elegirlos.
+* Punto junto al mar que cae menos de 2 km fuera del límite: usa el distrito más cercano y lo avisa.
+* Lámina de ubicación más rápida: de 5.8 a unos 3 segundos en el Perú (sin contar la descarga del fondo) y de 29 a 14 en Chile la primera vez.
+
+# saywa 0.7.3 (en desarrollo)
+
+Acabado de las láminas:
+
+* Ningún número del marco se sale de la esquina ni choca con el título; mismo intervalo al Este y al Norte (cuadros, no rectángulos).
+* La cuadrícula pasa por debajo de las medidas, los nombres y el norte: antes los tachaba.
+* Lámina de ubicación: el mapa y los recuadros (país, departamento, provincia) llenan su espacio, alineados y con escalas redondas y exactas. La escala de los recuadros era aproximada.
+* Los nombres de provincias y distritos ya no se enciman ni tapan el punto.
+
+# saywa 0.7.2 (en desarrollo)
+
+Revisión de exactitud contra cálculos hechos aparte:
+
+* NDVI y los demás índices: en terrenos cerca del borde de una zona UTM (como Chachapoyas) la imagen podía quedar corrida hasta 7 m. Ahora usa primero la escena de la misma zona y, si no la hay, la reproyecta sin ese corrimiento.
+* Si a la imagen del satélite le falta una parte del terreno, lo dice y las hectáreas son solo de la parte vista. Antes repartía entre las zonas el área que faltaba.
+* Hectáreas del NDVI por fechas y de las zonas KML: sobre el elipsoide, iguales a las del plano (la diferencia llegaba a 0.2 %).
+* Dron por parcela: avisa qué parcelas salen solo en parte en el vuelo.
+
+# saywa 0.7.1 (en desarrollo)
+
+* Plano con dron: si el vuelo no cubre todo el terreno, lo dice y las hectáreas son solo de la parte volada. Antes repartía entre las zonas el área que faltaba.
+* Plano con dron: un archivo sin banda azul ya no se usa como foto de fondo (salía morado y negro), y fuera del vuelo se ve el satélite.
+
+# saywa 0.7.0 (en desarrollo)
+
+* NDVI y NDRE más nítidos, igual en el mapa, en 3D y en el plano: colores limpios, borde exacto del terreno y la textura de la foto debajo. La textura es solo del dibujo: no cambia ningún valor. También se puede ver suave o en las celdas del satélite, tal como se midieron.
+* Plano con el índice del dron: más detalle y zonas pensadas para dron. El mapa de la pestaña Dron ya no pierde resolución en vuelos grandes.
+* Cartografía: el límite ya no se puede pintar como agua o río (salía todo azul). "Usar los distritos de mi provincia" sale con un color y las hectáreas de cada distrito.
+* Programa de Windows: trae menos archivos, para instalar más rápido.
+
 # saywa 0.6.9 (en desarrollo)
 
 * Internet lento: si alguna fecha de NDVI o NDRE no se pudo descargar, lo dice y la baja con "Reintentar", sin repetir las que ya están. Antes decía "Solo 1 fecha sin nubes", y no era cierto.

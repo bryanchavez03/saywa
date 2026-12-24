@@ -54,6 +54,23 @@ lang_js <- "
 })();
 "
 
+# designs of the frame and of the north, chosen by their drawing
+dibujos_input <- function(id, titulo, op, nota = NULL) div(class = "saywa-dibujos",
+  radioButtons(id, titulo, inline = TRUE, choiceValues = vapply(op, `[[`, "", 1),
+               choiceNames = lapply(op, function(o) span(class = "d", HTML(paste0("<svg viewBox='0 0 40 40' aria-hidden='true'>", o[[3]], "</svg>")), span(o[[2]])))),
+  if(!is.null(nota)) tags$small(class = "text-muted d-block mb-2", nota))
+marco_input <- function(id) dibujos_input(id, tr("Dise\u00f1o del marco", "Frame design"), list(
+  list("simple", tr("Simple", "Simple"), "<rect x='4' y='4' width='32' height='32' fill='#fff' stroke='#111' stroke-width='1.6'/>"),
+  list("doble", tr("Doble", "Double"), "<rect x='4' y='4' width='32' height='32' fill='#fff' stroke='#111' stroke-width='2'/><rect x='8' y='8' width='24' height='24' fill='none' stroke='#111' stroke-width='.8'/>"),
+  list("cebra", tr("Cebra", "Zebra"), "<rect x='4' y='4' width='32' height='32' fill='#fff' stroke='#111'/><rect x='6' y='6' width='28' height='28' fill='none' stroke='#111' stroke-width='4' stroke-dasharray='7 7'/><rect x='8' y='8' width='24' height='24' fill='#fff' stroke='#111' stroke-width='.8'/>"),
+  list("antiguo", tr("Antiguo", "Old map"), "<rect x='4' y='4' width='32' height='32' fill='#F3E6C8' stroke='#5B3A1E' stroke-width='1.4'/><rect x='9' y='9' width='22' height='22' fill='#fff' stroke='#5B3A1E'/><path d='M4 4h5v5H4zM31 4h5v5h-5zM4 31h5v5H4zM31 31h5v5h-5z' fill='#C9A07A' stroke='#5B3A1E' stroke-width='.8'/>"),
+  list("esquinas", tr("Esquinas", "Corners"), "<rect x='4' y='4' width='32' height='32' fill='#fff' stroke='#111'/><path d='M5.5 14V5.5H14M26 5.5h8.5V14M34.5 26v8.5H26M14 34.5H5.5V26' fill='none' stroke='#C0392B' stroke-width='3'/>")))
+norte_input <- function(id) dibujos_input(id, tr("Dise\u00f1o del norte", "North design"), list(
+  list("flecha", tr("Flecha", "Arrow"), "<path d='M20 5v23l-9 7z' fill='#fff' stroke='#222'/><path d='M20 5v23l9 7z' fill='#222' stroke='#222'/>"),
+  list("rosa", tr("Rosa N-S-E-O", "Rose N-S-E-W"), "<circle cx='20' cy='20' r='8' fill='none' stroke='#222'/><path d='M20 9l2.6 8.4L31 20l-8.4 2.6L20 31l-2.6-8.4L9 20l8.4-2.6z' fill='#222'/><g font-size='8' font-weight='700' text-anchor='middle' fill='#222'><text x='20' y='7.5'>N</text><text x='20' y='39'>S</text><text x='36' y='23'>E</text><text x='4' y='23'>O</text></g>"),
+  list("cruz", tr("Cruz N-S-E-O", "Cross N-S-E-W"), "<path d='M20 30V12M10 20h20' stroke='#222' stroke-width='1.5'/><path d='M20 8l3 7-3-1.6L17 15z' fill='#222'/><g font-size='8' font-weight='700' text-anchor='middle' fill='#222'><text x='20' y='7'>N</text><text x='20' y='39'>S</text><text x='35' y='23'>E</text><text x='5' y='23'>O</text></g>"),
+  list("circulo", tr("C\u00edrculo", "Circle"), "<circle cx='20' cy='20' r='14' fill='#fff' stroke='#222' stroke-width='1.6'/><path d='M20 9l6 20-6-4.5L14 29z' fill='#222'/>")))
+
 saywa_ui <- navbarPage(
   title = HTML(
     '<strong><a target="_blank" href="https://github.com/bryanchavez03/saywa">SAY<span class="saywa-red">WA</span></a></strong>'
@@ -462,6 +479,8 @@ conditionalPanel("input.sheet_type == 'plano'",
                                                                   "Del terreno (para ver zonas)" = "terreno"))),
                                 column(5, numericInput("plano_nubes", tr("Nubes m\u00e1x. (%)", "Max. clouds (%)"),
                                                        20, min = 1, max = 100, step = 5))),
+                              selectInput("plano_acabado", tr("C\u00f3mo se pinta", "How it is painted"),
+                                          choices = c("N\u00edtido, con la textura de la foto" = "nitido", "Suave" = "suave", "Celdas del sat\u00e9lite, sin suavizar" = "pixel")),
                               checkboxInput("plano_despejado", tr("Buscar la imagen m\u00e1s reciente con MI terreno sin nubes", "Find the latest image with MY field free of clouds"), TRUE),
                               tags$small(style = "display:block;margin-bottom:.4rem", tags$b(tr("Si abriste NDVI en Mapa terreno, el plano usa la fecha que elegiste ah\u00ed.", "If you opened NDVI in the field map, the sheet uses the date you chose there."))),
                               tags$small(tr("Revisa el mapa de nubes de la ESA sobre tu terreno, aunque el resto de la imagen est\u00e9 nublado (puede tardar cerca de un minuto). Si no hay ninguna despejada, usa el % de nubes de arriba.",
@@ -540,16 +559,20 @@ radioButtons("fondo", tr("Fondo", "Basemap"),
                                              tr("Ninguno", "None")),
                           choiceValues = c("topografico", "relieve", "satelital", "altitud", "pendiente",
                                            "ndvi", "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi", "vhi",
-                                           "agricultura", "infrarrojo", "ninguno")),
+                                           "agricultura", "infrarrojo", "ninguno"), selected = "satelital"),
              conditionalPanel("['ndvi','ndre','ndmi','ndwi','evi','savi','gndvi'].indexOf(input.fondo) >= 0",
                               radioButtons("indice_estilo", tr("Estilo del \u00edndice", "Index style"), inline = TRUE,
                                            choiceNames = list(tr("Continuo (degradado)", "Stretched (ramp)"),
                                                               tr("Clases", "Classes")),
                                            choiceValues = c("continuo", "clases"))),
-             radioButtons("insets_estilo", tr("Mapas de ubicaci\u00f3n", "Location maps"), inline = TRUE,
-                          choiceNames = list(tr("Atlas (colores)", "Atlas (colours)"),
+             conditionalPanel("input.sheet_type == 'ubicacion'",
+             radioButtons("insets_estilo", tr("Mapas del pa\u00eds, departamento y provincia", "Country, department and province maps"), inline = TRUE,
+                          choiceNames = list(tr("Real (sat\u00e9lite, relieve y r\u00edos)", "Real (satellite, relief and rivers)"),
+                                             tr("Atlas (colores)", "Atlas (colours)"),
                                              tr("Gris", "Grey")),
-                          choiceValues = c("atlas", "gris")),
+                          choiceValues = c("satelite", "atlas", "gris"))),
+             marco_input("marco_tipo"),
+             norte_input("norte_tipo"),
              checkboxInput("detalle", tr("L\u00edmites completos del INEI (solo Per\u00fa)", "Full INEI boundaries (Peru only)"), TRUE),
              checkboxInput("capas", tr("R\u00edos y v\u00edas (OpenStreetMap)", "Rivers and roads (OpenStreetMap)"), TRUE),
              letra_input("font"),
@@ -1229,6 +1252,8 @@ textInput("carto_titulo", tr("T\u00edtulo", "Title"),
              textInput("carto_sub", tr("Subt\u00edtulo", "Subtitle"), ""),
              textInput("carto_inst", tr("Instituci\u00f3n", "Institution"), ""),
              letra_input("carto_font"),
+             marco_input("carto_marco"),
+             norte_input("carto_norte"),
              textInput("carto_autor", tr("Realizado por", "Author"), ""),
              fluidRow(
                column(7, textInput("carto_escala", tr("Escala", "Scale"), "",

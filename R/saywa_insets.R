@@ -24,12 +24,13 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
                         sea_label = FALSE, nice = identity,
                         col_focus = "#E8B44A", col_site = "#D7263D",
                         font_family = "sans", pad = 0.06,
-                        country_admin = "Peru", estilo = "atlas") {
+                        country_admin = "Peru", estilo = "atlas", marco = NULL,
+                        diseno = "simple", accent = "#C0392B") {
 
   # "atlas": as the printed maps of the Peruvian ministries (green country,
   # lilac neighbours with their names, cyan sea, degrees on the four sides);
   # "gris": the former soft grey style
-  atlas <- identical(estilo, "atlas")
+  atlas <- !identical(estilo, "gris"); sat <- identical(estilo, "satelite")
   col_sea <- if(atlas) "#BDE5F5" else "#D4E6F1"
   col_land <- if(atlas) "#DCEEC4" else "#F4F1E8"
   col_context <- if(atlas) "#F1EEDF" else "#E3E1DA"
@@ -37,11 +38,27 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
   col_around_line <- if(atlas) "#8F86AA" else "grey60"
   col_line <- if(atlas) "grey35" else "grey45"
 
+  if(sat) { col_context <- col_around <- NA; col_around_line <- "grey35"; col_line <- "#FFFFFFCC" }
+
   base_utm <- sf::st_transform(base, epsg)
+  # detail smaller than 0.08 mm of the sheet is not seen, and thousands of islets
+  # (Chile) came out as a black stain and took half a minute
+  if(!is.null(marco)) {
+    fino <- function(x) if(is.null(x)) NULL else suppressWarnings({
+      y <- sf::st_simplify(sf::st_transform(x, epsg), dTolerance = 0.08 * marco$escala / 1000)
+      y[!sf::st_is_empty(y)]
+    })
+    fino_sf <- function(x) { x <- suppressWarnings(sf::st_simplify(sf::st_transform(x, epsg), dTolerance = 0.08 * marco$escala / 1000)); x[!sf::st_is_empty(x), ] }
+    base <- base_utm <- fino_sf(base); focus <- fino_sf(focus)
+    if(!is.null(context)) context <- fino(sf::st_geometry(context))
+  }
   bb <- sf::st_bbox(base_utm)
   dx <- diff(bb[c(1, 3)]); dy <- diff(bb[c(2, 4)])
   xlim <- bb[c("xmin", "xmax")] + c(-1, 1) * dx * pad
   ylim <- bb[c("ymin", "ymax")] + c(-1, 1) * dy * pad
+
+  # the view that fills its place in the sheet (from saywa_marco_escala)
+  if(!is.null(marco)) { xlim <- marco$marco[c("xmin", "xmax")]; ylim <- marco$marco[c("ymin", "ymax")] }
 
   countries <- saywa_countries()
   if(!is.null(countries)) {
@@ -56,7 +73,7 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
     pts <- suppressWarnings(sf::st_point_on_surface(sf::st_geometry(base_utm)))
     xy <- sf::st_coordinates(pts)
     is_focus <- as.character(base_utm[[names_col]]) %in% as.character(focus[[names_col]])
-    lab <- data.frame(x = xy[, 1], y = xy[, 2],
+    lab <- data.frame(i = seq_len(nrow(xy)), x = xy[, 1], y = xy[, 2],
                       label = vapply(as.character(base_utm[[names_col]]), nice, character(1)),
                       focus = is_focus)
     n <- nrow(lab)
@@ -64,7 +81,14 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
     # long names on two lines
     lab$label <- ifelse(nchar(lab$label) > 12, sub(" ", "\n", lab$label), lab$label)
     lab <- lab[order(!lab$focus), ]   # the unit of interest is never dropped
-    unit_labels <- ggplot2::geom_text(
+    s0 <- sf::st_coordinates(sf::st_transform(sf::st_geometry(site), epsg))[1, 1:2]
+    if(!is.null(marco)) lab <- saywa_nombres_libres(lab, base_utm, s0, size + 0.2, marco$escala)
+    # white around the letters
+    unit_labels <- if(!is.null(marco) && requireNamespace("ggrepel", quietly = TRUE)) ggrepel::geom_text_repel(
+      data = lab, ggplot2::aes(.data$x, .data$y, label = .data$label, fontface = ifelse(.data$focus, "bold", "plain")),
+      size = size + 0.2, family = font_family, colour = "grey10", lineheight = 0.85, bg.color = "white", bg.r = 0.16,
+      force = 0, force_pull = 0, box.padding = 0, point.size = NA, min.segment.length = Inf, max.overlaps = Inf, seed = 1)
+    else ggplot2::geom_text(
       data = lab, ggplot2::aes(.data$x, .data$y, label = .data$label,
                                fontface = ifelse(.data$focus, "bold", "plain")),
       size = size, family = font_family, colour = "grey15", lineheight = 0.85,
@@ -84,7 +108,7 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
       error = function(e) NULL)
     if(!is.null(countries)) {
       countries <- countries[!sf::st_is_empty(countries), ]
-      countries <- tryCatch(sf::st_make_valid(sf::st_transform(countries, epsg)),
+      countries <- tryCatch(saywa_valido(sf::st_transform(countries, epsg)),
                             error = function(e) NULL)
     }
   }
@@ -95,7 +119,7 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
       c(xmin = xlim[[1]], xmax = xlim[[2]], ymin = ylim[[1]], ymax = ylim[[2]]),
       crs = sf::st_crs(epsg))), 1000), 4326))
     pick <- function(a, b, n) {
-      v <- pretty(c(a, b), n = n); v <- v[v > a & v < b]
+      v <- pretty(c(a, b), n = n); v <- v[v > a + 0.07 * (b - a) & v < b - 0.07 * (b - a)]
       while(length(v) > n) v <- v[seq(1, length(v), by = 2)]
       v
     }
@@ -133,15 +157,52 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
                       fontface = "italic", family = font_family, lineheight = 0.9)
   }
 
+  # outline of the whole territory. Its units, simplified one by one, leave gaps of a
+  # hair between them: they are closed, or they were drawn as black dashes
+  contorno <- sf::st_union(saywa_valido(sf::st_geometry(base_utm)))
+  if(!is.null(marco)) contorno <- tryCatch({
+    h <- 0.2 * marco$escala / 1000
+    sf::st_buffer(sf::st_union(sf::st_buffer(saywa_valido(sf::st_geometry(base_utm)), h)), -h)
+  }, error = function(e) contorno)
+
+  # as seen from space: the image, veiled outside the territory of the map
+  imagen <- velo <- agua <- NULL
+  vista <- sf::st_as_sfc(sf::st_bbox(c(xmin = xlim[[1]], ymin = ylim[[1]], xmax = xlim[[2]], ymax = ylim[[2]]), crs = sf::st_crs(epsg)))
+  if(sat) {
+    imagen <- saywa_inset_imagen(vista)
+    if(is.null(imagen)) {
+      warning("Sin la imagen de sat\u00e9lite, los mapas de ubicaci\u00f3n salen con los colores del atlas.", call. = FALSE)
+      sat <- FALSE; col_context <- "#F1EEDF"; col_around <- "#E3DCEF"; col_around_line <- "#8F86AA"; col_line <- "grey35"
+    } else {
+      velo <- tryCatch(suppressWarnings(sf::st_difference(vista, contorno)), error = function(e) NULL)
+      if(!length(velo)) velo <- NULL
+      col_land <- NA
+    }
+  }
+  # rivers and lakes; at a scale larger than 1:1 000 000 they are not precise enough
+  if(atlas && (is.null(marco) || marco$escala >= 1e6)) agua <- tryCatch(suppressWarnings(suppressMessages({
+    a <- saywa_agua_mundo(); s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(s2), add = TRUE)
+    a <- a[lengths(sf::st_intersects(a, sf::st_transform(sf::st_segmentize(vista, 20000), 4326))) > 0, ]
+    a <- sf::st_intersection(sf::st_transform(a, epsg), vista)
+    if(nrow(a)) list(ggplot2::geom_sf(data = a[a$tipo == "rio", ], colour = if(sat) "#5FB4EA" else "#5B9BD0",
+                                      linewidth = ifelse(a$rango[a$tipo == "rio"] <= 4, 0.4, 0.25)),
+                     ggplot2::geom_sf(data = a[a$tipo == "lago", ], fill = if(sat) "#2E78B5" else "#9ED0EE", colour = "#3E7CB1", linewidth = 0.1))
+  })), error = function(e) NULL)
+
   ggplot2::ggplot() +
+    imagen +
     {if(!is.null(countries)) ggplot2::geom_sf(data = countries, fill = col_around,
                                               colour = col_around_line, linewidth = 0.2)} +
     {if(!is.null(context)) ggplot2::geom_sf(data = context, fill = col_context,
                                             colour = "grey60", linewidth = 0.15)} +
+    {if(!is.null(velo)) ggplot2::geom_sf(data = velo, fill = "white", alpha = 0.7, colour = NA)} +
     ggplot2::geom_sf(data = base, fill = col_land, colour = col_line, linewidth = 0.2) +
-    ggplot2::geom_sf(data = focus, fill = col_focus, colour = "grey15", linewidth = 0.45) +
+    agua +
+    # over a picture the unit of interest lets it be seen
+    ggplot2::geom_sf(data = focus, fill = if(sat) grDevices::adjustcolor(col_focus, 0.3) else col_focus,
+                     colour = if(sat) col_focus else "grey15", linewidth = if(sat) 0.7 else 0.45) +
     # outline of the whole inset unit, thicker, as in printed maps
-    ggplot2::geom_sf(data = sf::st_union(sf::st_make_valid(base)), fill = NA,
+    ggplot2::geom_sf(data = contorno, fill = NA,
                      colour = "grey20", linewidth = 0.45) +
     unit_labels + country_labels + sea +
     ggplot2::geom_sf(data = site, shape = 21, fill = col_site, colour = "white",
@@ -153,17 +214,47 @@ saywa_inset <- function(base, focus, title, subtitle, epsg, site,
     {if(atlas) ggplot2::coord_sf(crs = epsg, datum = sf::st_crs(4326), xlim = xlim, ylim = ylim,
                                  expand = FALSE, label_graticule = "NESW")
      else ggplot2::coord_sf(crs = epsg, xlim = xlim, ylim = ylim, expand = FALSE)} +
+    {if(!is.null(marco)) saywa_marco_diseno(marco$marco, marco$escala / 100, diseno, grosor = 0.12, accent = accent)} +
     ggplot2::labs(title = title, subtitle = subtitle) +
     saywa_theme_panel(font_family) +
     ggplot2::theme(panel.background = ggplot2::element_rect(fill = col_sea, colour = NA)) +
     {if(atlas) ggplot2::theme(
       panel.border = ggplot2::element_rect(fill = NA, colour = "black", linewidth = 0.9),
-      panel.grid = ggplot2::element_line(colour = "#7FA7C0", linewidth = 0.12),
+      panel.grid = if(sat) ggplot2::element_blank() else ggplot2::element_line(colour = "#7FA7C0", linewidth = 0.12),
       panel.ontop = FALSE,
       axis.ticks = ggplot2::element_line(colour = "black", linewidth = 0.25),
       axis.ticks.length = grid::unit(1.2, "pt"),
-      axis.text = ggplot2::element_text(size = 4.6, colour = "grey15"),
+      axis.text = ggplot2::element_text(size = 5.2, colour = "grey15"),
       axis.text.y.right = ggplot2::element_text(angle = 90, hjust = 0.5))}
+}
+
+# names of the units that can be read at the scale of the inset: first the unit of
+# interest, beside its point, then from the largest to the smallest; a name that
+# would touch another, or much wider than its unit, is not written
+saywa_nombres_libres <- function(lab, base, sitio, size, escala) {
+  mm <- escala / 1000                                   # metres of ground in 1 mm of the sheet
+  lin <- strsplit(lab$label, "\n", fixed = TRUE)
+  lab$w <- vapply(lin, function(s) max(nchar(s)), 1) * size * 0.56 * mm
+  lab$h <- lengths(lin) * size * 1.0 * mm
+  g <- sf::st_geometry(base)
+  ancho <- vapply(seq_along(g), function(i) { b <- sf::st_bbox(g[i]); b[["xmax"]] - b[["xmin"]] }, 1)[lab$i]
+  area <- as.numeric(sf::st_area(g))[lab$i]
+  r <- 1.3 * mm
+  caja <- function(x, y, w, h) c(x - w / 2, x + w / 2, y - h / 2, y + h / 2)
+  puestas <- list(caja(sitio[[1]], sitio[[2]], 2 * r, 2 * r))
+  toca <- function(k) any(vapply(puestas, function(p) k[1] < p[2] && k[2] > p[1] && k[3] < p[4] && k[4] > p[3], NA))
+  queda <- logical(nrow(lab))
+  for(j in order(!lab$focus, -area)) {
+    w <- lab$w[j]; h <- lab$h[j]; x <- lab$x[j]; y <- lab$y[j]
+    if(!lab$focus[j] && w > 1.6 * ancho[j]) next
+    pr <- rbind(c(x, y), c(x, y - h), c(x, y + h))
+    if(lab$focus[j]) pr <- rbind(c(x, y), c(sitio[[1]], sitio[[2]] - r - h * 0.6), c(sitio[[1]], sitio[[2]] + r + h * 0.6))
+    ok <- which(!apply(pr, 1, function(p) toca(caja(p[1], p[2], w, h))))
+    if(!length(ok)) { if(lab$focus[j]) ok <- 2 else next }
+    lab$x[j] <- pr[ok[1], 1]; lab$y[j] <- pr[ok[1], 2]
+    puestas <- c(puestas, list(caja(lab$x[j], lab$y[j], w, h))); queda[j] <- TRUE
+  }
+  lab[queda, ]
 }
 
 # photo of the trial (jpg or png) pasted on the main map with a white frame
@@ -363,7 +454,7 @@ saywa_read_layer <- function(path, nombre = NULL, ...) {
     stop("Formato no soportado: usa Shapefile (.zip o .shp), .gpkg, .geojson o .kml.",
          call. = FALSE)
   }
-  x <- sf::st_read(src, quiet = TRUE)
+  x <- saywa_leer_capa(src)
   if(is.na(sf::st_crs(x))) {
     stop("La capa no tiene sistema de coordenadas (falta el .prj).", call. = FALSE)
   }

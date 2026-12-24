@@ -12,6 +12,8 @@ saywa_style(
   focus = "#F3BB00",
   arrow = "#325d88",
   arrow_type = c("curva", "recta", "angulo", "fina", "ninguna"),
+  norte = c("flecha", "rosa", "cruz", "circulo"),
+  marco = c("simple", "doble", "cebra", "antiguo", "esquinas"),
   river = "#3B8BD0",
   roads = c(nacional = "#E4572E", departamental = "#F2C14E", vecinal = "grey35")
 )
@@ -36,6 +38,14 @@ secondary maps.}
 \item{arrow_type}{Character scalar. Arrows between maps: \code{"curva"} (curved,
 default), \code{"recta"} (straight), \code{"angulo"} (right angles), \code{"fina"} (thin)
 or \code{"ninguna"} (none). Each one looks for a way free of maps and titles.}
+
+\item{norte}{Character scalar. North of the maps: \code{"flecha"} (arrow, default),
+\code{"rosa"} (compass rose with N, S, E, O), \code{"cruz"} (cross with N, S, E, O) or
+\code{"circulo"} (arrow in a circle).}
+
+\item{marco}{Character scalar. Frame of the maps: \code{"simple"} (default),
+\code{"doble"} (double line), \code{"cebra"} (black and white blocks on the grid),
+\code{"antiguo"} (old map) or \code{"esquinas"} (corners in the accent colour).}
 
 \item{river}{Character scalar. Color of rivers and streams.}
 

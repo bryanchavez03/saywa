@@ -59,7 +59,9 @@
 #' @param insets_estilo Character scalar. Style of the location maps (country,
 #'   first and second level): `"atlas"` (default; green units, lilac
 #'   neighbouring countries with their names, cyan sea, degrees on the four
-#'   sides and a thick frame, as the printed atlas maps) or `"gris"` (soft grey).
+#'   sides and a thick frame, as the printed atlas maps), `"satelite"` (as
+#'   seen from space: satellite image with relief, boundaries, rivers and lakes)
+#'   or `"gris"` (soft grey).
 #' @param plantilla Character scalar. Layout of the sheet: `"clasica"` (main
 #'   map, location maps in two columns, title block), `"columna"` (bigger main
 #'   map and one column at the right with the location maps and the title
@@ -152,7 +154,7 @@ saywa_map <- function(georef,
                       marcos = NULL,
                       voltear = c("no", "horizontal", "vertical", "ambos"),
                       indice_estilo = c("continuo", "clases"),
-                      insets_estilo = c("atlas", "gris"),
+                      insets_estilo = c("atlas", "satelite", "gris"),
                       detalle = TRUE,
                       capas = TRUE,
                       qr = "maps",
@@ -241,9 +243,19 @@ saywa_map <- function(georef,
   site <- sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326)
 
   hit <- suppressMessages(sf::st_intersects(site, limits)[[1]])
+  # the boundaries are simplified: a field beside the sea or a border can fall a little
+  # outside. The nearest unit is used and said, because it may not be the right one
+  if(length(hit) == 0L) {
+    k <- suppressMessages(sf::st_nearest_feature(site, limits))
+    if(isTRUE(as.numeric(suppressMessages(sf::st_distance(site, sf::st_geometry(limits)[k], which = "Euclidean"))) < 0.02)) {
+      hit <- k
+      warning("El punto cae fuera del l\u00edmite por menos de 2 km; se us\u00f3 el distrito m\u00e1s cercano: ",
+              saywa_nice_name(limits$distrito[k]), ". Verifica que sea el tuyo.", call. = FALSE)
+    }
+  }
 
   if(length(hit) == 0L) {
-    stop("The experiment is outside the boundaries in 'limits'.",
+    stop("El punto cae fuera de los l\u00edmites del pa\u00eds (\u00bfen el mar?). Revisa la latitud y la longitud.",
          call. = FALSE)
   }
 
@@ -252,7 +264,7 @@ saywa_map <- function(georef,
   dissolve <- function(data, by) {
     groups <- split(sf::st_geometry(data), data[[by]])
     geometry <- suppressMessages(suppressWarnings(
-      do.call(c, lapply(groups, function(g) sf::st_union(sf::st_make_valid(g))))
+      do.call(c, lapply(groups, function(g) sf::st_union(saywa_valido(g))))
     ))
     sf::st_sf(name = names(groups), geometry = sf::st_sfc(geometry, crs = 4326))
   }
@@ -361,19 +373,27 @@ saywa_map <- function(georef,
 
   # small maps ------------------------------------------------------------------
 
-  sub_scale <- function(base, frame) {
+  # each one fills its place in the sheet, at a round scale
+  hueco <- function(base, frame) {
     if(is.null(frame)) frame <- c(x = 0, y = 0, w = 0.18, h = 0.30)
-    paste0("Escala 1:", saywa_format_scale(scale_of(sf::st_transform(base, epsg_utm), frame)))
+    w <- frame[["w"]] * width - 2.4; h <- frame[["h"]] * height - (if(frame[["w"]] < 0.16) 2.6 else 2.15)
+    bb <- sf::st_bbox(sf::st_transform(base, epsg_utm))
+    m <- 0.03 * max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]])
+    # a tall territory in a wide place: not a long strip of its neighbours
+    w <- min(w, h * max(1, 1.25 * (bb[["xmax"]] - bb[["xmin"]]) / (bb[["ymax"]] - bb[["ymin"]])))
+    c(saywa_marco_escala(bb, m, w, h), w = w, h = h)
   }
+  sub_scale <- function(k) paste0("Escala 1:", saywa_format_scale(k$escala))
   inset <- function(...) saywa_inset(..., epsg = epsg_utm, site = site, nice = nice,
                                      country_admin = pais$admin, estilo = insets_estilo,
-                                     col_focus = col_focus, col_site = col_site,
+                                     col_focus = col_focus, col_site = col_site, diseno = style$marco, accent = style$accent,
                                      font_family = font_family)
 
   # country map: far islands (Canarias, Galapagos, Hawaii...) would make the
   # mainland tiny, so the map shows the part of the country with the site
   country_view <- tryCatch(local({
-    parts <- suppressWarnings(sf::st_cast(sf::st_union(country), "POLYGON"))
+    g <- suppressMessages(suppressWarnings(sf::st_simplify(sf::st_geometry(country), dTolerance = 0.01)))
+    parts <- suppressWarnings(sf::st_cast(sf::st_union(g[!sf::st_is_empty(g)]), "POLYGON"))
     k <- suppressMessages(sf::st_intersects(site, parts)[[1]])
     k <- if(length(k)) k[1] else which.max(as.numeric(sf::st_area(parts)))
     bb_all <- sf::st_bbox(country); bb <- sf::st_bbox(parts[k])
@@ -386,20 +406,21 @@ saywa_map <- function(georef,
     } else country
   }), error = function(e) country)
 
+  h_country <- hueco(country_view, frames$country); h_dep <- hueco(department, frames$dep); h_prov <- hueco(province, frames$province)
   # country: first-level units, neighbouring countries and sea
   p_country <- inset(country_view, country_view[country_view$name == place$departamento, ],
-                     pais$nombre, sub_scale(country_view, frames$country),
+                     pais$nombre, sub_scale(h_country), marco = h_country,
                      label_units = FALSE, label_countries = TRUE,
                      sea_label = identical(pais$iso3, "PER"))
   # department: its provinces with names, the other departments around
   p_department <- inset(department, department[department$name == place$provincia, ],
                         saywa_titulo(pais$niveles[1], show$departamento),
-                        sub_scale(department, frames$dep),
+                        sub_scale(h_dep), marco = h_dep,
                         context = country[country$name != place$departamento, ])
   # province: its districts with names, the other provinces around
   p_province <- inset(province, province[province$distrito == place$distrito, ],
                       saywa_titulo(pais$niveles[2], show$provincia),
-                      sub_scale(province, frames$province),
+                      sub_scale(h_prov), marco = h_prov,
                       names_col = "distrito",
                       # the other provinces and, beyond them, the other
                       # first-level units (land, not sea, around the province)
@@ -407,8 +428,19 @@ saywa_map <- function(georef,
                                   sf::st_geometry(country[country$name != place$departamento, ])))
 
   # in a narrow frame the name goes in two lines: in one it left the sheet
-  angosto <- function(p, f) if(!is.null(p) && !is.null(f) && f[["w"]] < 0.16) p + ggplot2::labs(title = sub(" de ", "\nde ", p$labels$title)) else p
-  p_department <- angosto(p_department, frames$dep); p_province <- angosto(p_province, frames$province)
+  angosto <- function(p, f, k) {
+    if(is.null(p) || is.null(f)) return(p)
+    t <- p$labels$title
+    if(f[["w"]] < 0.16) t <- sub(" de ", "\nde ", t)
+    # a name longer than its map (bold 10 pt: about 0.2 cm a letter) goes in smaller letters
+    n <- max(nchar(strsplit(t, "\n", fixed = TRUE)[[1]])); cabe <- (k$w + 1.4) / 0.2
+    p <- p + ggplot2::labs(title = t)
+    if(n > cabe) p + ggplot2::theme(plot.title = ggplot2::element_text(size = max(6, 10 * cabe / n))) else p
+  }
+  p_department <- angosto(p_department, frames$dep, h_dep); p_province <- angosto(p_province, frames$province, h_prov)
+  p_country <- saywa_ajusta(p_country, frames$country, h_country$w, h_country$h, width, height)
+  p_department <- saywa_ajusta(p_department, frames$dep, h_dep$w, h_dep$h, width, height)
+  p_province <- saywa_ajusta(p_province, frames$province, h_prov$w, h_prov$h, width, height)
 
   # experimental layout -------------------------------------------------------
 
@@ -448,6 +480,8 @@ saywa_map <- function(georef,
     layout_labels +
     saywa_scalebar(layout_utm, font_family, below = TRUE) +
     ggplot2::coord_sf(crs = epsg_utm, datum = NA) +
+    # room under the plots for the numbers of the scale bar
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.11, 0.05))) +
     ggplot2::labs(
       title = "Croquis del ensayo",
       subtitle = paste0(nrow(layout_utm), " unidades experimentales \u00b7 Escala 1:",
@@ -475,6 +509,13 @@ saywa_map <- function(georef,
                                        diff(sf::st_bbox(district_utm)[c(2, 4)])) * 0.04
   )))
 
+  # the map takes the whole of its place in the sheet, at a round scale
+  main_w <- frames$main[["w"]] * width - 1.6; main_h <- frames$main[["h"]] * height - 2.9
+  extent <- sf::st_as_sfc(sf::st_bbox(saywa_marco_escala(sf::st_bbox(extent), 0, main_w, main_h)$marco,
+                                      crs = sf::st_crs(epsg_utm)))
+  main_scale_cm <- diff(sf::st_bbox(extent)[c("xmin", "xmax")])[[1]] / main_w
+  main_k <- saywa_cortes_utm(sf::st_bbox(extent), main_w, main_h, 8)
+
   mask <- suppressWarnings(sf::st_difference(extent,
                                              sf::st_union(district_utm)))
 
@@ -498,6 +539,7 @@ saywa_map <- function(georef,
   tiles <- if(es_indice) saywa_tiles(extent, "satelital") else
     if(compuesto) saywa_s2_rgb(extent, fondo) else
     if(!fondo %in% c("ninguno", "altitud", "pendiente")) saywa_tiles(extent, fondo) else NULL
+  if(insets_estilo == "satelite" && (is.null(tiles) || compuesto)) sources <- c(sources, "Esri")
   if(!is.null(tiles)) sources <- c(sources, if(compuesto) paste0(
     "Sentinel-2 (ESA Copernicus), servicio Sentinel-2 Views de Esri: ",
     if(fondo == "agricultura") "combinaci\u00f3n Agricultura (B11, B8, B2)" else
@@ -551,6 +593,7 @@ saywa_map <- function(georef,
         ggplot2::geom_sf(data = district, fill = col_base, color = NA)
       }
     } +
+    {if("cuadricula" %in% elementos) saywa_cuadricula(bb_main, main_w, main_h, 8)} +
     layer(layers$rios, color = style$river, linewidth = 0.45) +
     layer(road("vecinal"), color = style$roads[["vecinal"]], linewidth = 0.35,
           linetype = "22") +
@@ -569,21 +612,23 @@ saywa_map <- function(georef,
       saywa_annotate_label(x = site_xy[1], y = site_xy[2],
                            label = "\u00c1rea de estudio",
                            family = font_family, fontface = "bold", size = 3.4,
-                           vjust = -0.8, fill = "white", border = 0.25)} +
+                           vjust = if(plantilla == "circulos") 1.8 else -0.8, fill = "white", border = 0.25)} +
     notes_layer +
     photo_layer +
-    {if("escala" %in% elementos) saywa_scalebar(district_utm, font_family)} +
-    {if("norte" %in% elementos) saywa_north(district_utm, font_family)} +
+    {if("escala" %in% elementos) saywa_scalebar(extent, font_family)} +
+    {if("norte" %in% elementos) saywa_north(extent, font_family, style$norte)} +
+    saywa_marco_diseno(bb_main, main_scale_cm, style$marco, main_k$gx, main_k$gy, accent = style$accent) +
     ggplot2::coord_sf(
       crs = epsg_utm,
       datum = sf::st_crs(epsg_utm),
       xlim = bb_main[c("xmin", "xmax")],
       ylim = bb_main[c("ymin", "ymax")],
       expand = FALSE,
-      label_axes = "ENEN"
+      # the zoom lines leave by the right side: no numbers under them
+      label_axes = if(plantilla == "circulos") "E-EN" else "ENEN"
     ) +
-    ggplot2::scale_x_continuous(labels = function(x) saywa_utm_label(x, "E")) +
-    ggplot2::scale_y_continuous(labels = function(x) saywa_utm_label(x, "N")) +
+    ggplot2::scale_x_continuous(breaks = main_k$x, labels = function(x) saywa_utm_label(x, "E")) +
+    ggplot2::scale_y_continuous(breaks = main_k$y, labels = function(x) saywa_utm_label(x, "N")) +
     ggplot2::labs(
       title = saywa_titulo(pais$niveles[3], show$distrito),
       subtitle = paste0("Escala 1:", saywa_format_scale(main_scale)),
@@ -593,14 +638,14 @@ saywa_map <- function(georef,
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", size = 14),
       plot.subtitle = ggplot2::element_text(size = 10, color = "grey30"),
-      panel.grid = if("cuadricula" %in% elementos)
-        ggplot2::element_line(color = "grey55", linewidth = 0.12) else ggplot2::element_blank(),
+      panel.grid = ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(fill = NA, color = "black",
                                            linewidth = 0.8),
       panel.ontop = TRUE,
       panel.background = ggplot2::element_blank(),
       axis.text = ggplot2::element_text(color = "black", size = 8),
       axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
+      axis.text.y.right = ggplot2::element_text(angle = 90, hjust = 0.5),
       axis.ticks.length = ggplot2::unit(-0.12, "cm")
     )
 
@@ -666,6 +711,8 @@ saywa_map <- function(georef,
 
   # real scale of the main map on the A3 sheet, measured on its drawn frame
   # (before, a rounded estimate was printed)
+  # the panel measures what the scale says
+  p_main <- saywa_ajusta(p_main, frames$main, main_w, main_h, width, height)
   bm <- saywa_img_box(frames$main, bb_main, width, height,
                       margins = saywa_panel_margins(p_main))
   main_scale <- signif((bb_main[["xmax"]] - bb_main[["xmin"]]) /
@@ -701,7 +748,7 @@ saywa_map <- function(georef,
   }
 
   # boxes of the maps on the sheet, for the arrows and the zoom lines
-  utm_bb <- function(x) sf::st_bbox(sf::st_transform(x, epsg_utm))
+  utm_bb <- function(x) if(is.list(x) && !is.null(x$marco)) x$marco else sf::st_bbox(sf::st_transform(x, epsg_utm))
   box_of <- function(frame, data, plot = NULL) {
     if(is.null(frame)) return(NULL)
     saywa_img_box(frame, utm_bb(data), width, height,
@@ -715,9 +762,9 @@ saywa_map <- function(georef,
     }
     marco <- function(f) if(is.null(f)) NULL else matrix(c(f[["x"]] * width, (f[["x"]] + f[["w"]]) * width, f[["y"]] * height, (f[["y"]] + f[["h"]]) * height), 1,
                                                          dimnames = list(NULL, c("x0", "x1", "y0", "y1")))
-    cadena <- Filter(Negate(is.null), list(pais = ocupa("pais", frames$country, country_view, p_country),
-                                           nivel1 = ocupa("nivel1", frames$dep, department, p_department),
-                                           nivel2 = ocupa("nivel2", frames$province, province, p_province),
+    cadena <- Filter(Negate(is.null), list(pais = ocupa("pais", frames$country, h_country, p_country),
+                                           nivel1 = ocupa("nivel1", frames$dep, h_dep, p_department),
+                                           nivel2 = ocupa("nivel2", frames$province, h_prov, p_province),
                                            principal = saywa_ocupa(box_of(frames$main, extent, p_main), saywa_panel_margins(p_main), p_main$labels$title,
                                                                    p_main$labels$subtitle, width, height)))
     fijos <- rbind(if(show_panel("leyenda")) marco(frames$legend), if(show_panel("cajetin")) marco(frames$cajetin), if(croquis) marco(frames$layout),
@@ -742,13 +789,12 @@ saywa_map <- function(georef,
       cz <- c((bz[["x0"]] + bz[["x1"]]) / 2, (bz[["y0"]] + bz[["y1"]]) / 2)
       rz <- c((bz[["x1"]] - bz[["x0"]]) / 2, (bz[["y1"]] - bz[["y0"]]) / 2)
       cm <- to_sheet(lp$center)
-      rm <- lp$radio / (bbm[["xmax"]] - bbm[["xmin"]]) * (b_main[["x1"]] - b_main[["x0"]])
-      rm <- c(rm, rm * width / height)
-      # the two lines tangent-like: top and bottom of both circles
-      list(ggplot2::annotate("segment", x = cm[1], y = cm[2] + rm[2], xend = cz[1], yend = cz[2] + rz[2],
-                             colour = col_arrow, linewidth = 0.45, linetype = "22"),
-           ggplot2::annotate("segment", x = cm[1], y = cm[2] - rm[2], xend = cz[1], yend = cz[2] - rz[2],
-                             colour = col_arrow, linewidth = 0.45, linetype = "22"))
+      # the two lines touch the circle of the zoom, measured in cm on the sheet
+      d <- (cm - cz) * c(width, height); r <- rz[1] * width; l <- sqrt(sum(d^2))
+      if(l <= r) return(NULL)
+      a <- atan2(d[2], d[1]) + c(-1, 1) * acos(r / l)
+      ggplot2::annotate("segment", x = cm[1], y = cm[2], xend = cz[1] + r * cos(a) / width, yend = cz[2] + r * sin(a) / height,
+                               colour = col_arrow, linewidth = 0.45, linetype = "22")
     })
   }
 
@@ -760,7 +806,6 @@ saywa_map <- function(georef,
                       ymax = 0.988, fill = NA, color = "grey15",
                       linewidth = 0.3) +
     draw(p_main, frames$main) +
-    zoom_lines +
     (if(show_panel("leyenda")) draw(p_legend, frames$legend)) +
     # in "solo_mapa" the country is a small inset inside the map, on white
     (if(show_panel("pais") && plantilla == "solo_mapa")
@@ -774,6 +819,7 @@ saywa_map <- function(georef,
     (if(length(p_lupas) >= 1) draw(p_lupas[[1]], frames$lupa1)) +
     (if(length(p_lupas) >= 2 && !is.null(frames$lupa2)) draw(p_lupas[[2]], frames$lupa2)) +
     (if(!is.null(p_foto)) draw(p_foto, frames$foto)) +
+    zoom_lines +
     (if(show_panel("cajetin")) draw(p_cajetin, frames$cajetin)) +
     # country -> first level -> second level -> main map
     links +
@@ -893,15 +939,16 @@ saywa_scalebar <- function(data_utm, font_family, below = FALSE) {
   )
 }
 
-saywa_north <- function(data_utm, font_family = "") {
+saywa_north <- function(data_utm, font_family = "", tipo = "flecha") {
 
   bb <- sf::st_bbox(data_utm)
+  if(!is.null(tipo) && !identical(tipo, "flecha")) return(saywa_norte_diseno(bb, font_family, tipo))
   width <- bb[["xmax"]] - bb[["xmin"]]
   height <- bb[["ymax"]] - bb[["ymin"]]
 
   s <- max(width, height) * 0.035
   cx <- bb[["xmax"]] - width * 0.06
-  cy <- bb[["ymax"]] - height * 0.10
+  cy <- bb[["ymax"]] - max(height * 0.10, s * 2.9)   # the N inside the frame in a wide map
 
   list(
     ggplot2::annotate("polygon", x = c(cx, cx + s * 0.6, cx),
@@ -1054,6 +1101,10 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
   }
 
   text_w <- if(is.null(qr)) 1 else 0.74
+  # the name keeps its place beside the stones in a wide or a narrow block
+  marca <- min(8.5 * ancho_cm / 13, 8.5 * alto_cm / 6.2)
+  # without institution the title goes in the middle of its box
+  sube <- if(is.null(institution) || !nzchar(institution)) 0.045 else 0
 
   # saywa mark: three stacked stones (a saywa is an Andean stone marker)
   stones <- data.frame(
@@ -1075,10 +1126,10 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
                           fill = c(rep(ink, 8), rep(red, 4))[order(stones$id)],
                           color = NA) +
     ggplot2::annotate("text", x = 0.232, y = 0.895, label = "SAY",
-                      family = font_family, fontface = "bold", size = 8.5,
+                      family = font_family, fontface = "bold", size = marca,
                       hjust = 1, color = ink) +
     ggplot2::annotate("text", x = 0.232, y = 0.895, label = "WA",
-                      family = font_family, fontface = "bold", size = 8.5,
+                      family = font_family, fontface = "bold", size = marca,
                       hjust = 0, color = red) +
     ggplot2::annotate("text", x = 0.107, y = 0.825,
                       label = "DEL DISE\u00d1O EXPERIMENTAL AL TERRENO",
@@ -1090,10 +1141,10 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     ggplot2::annotate("text", x = text_w / 2, y = 0.725,
                       label = if(is.null(institution)) "" else toupper(institution),
                       family = font_family, size = cabe(value(institution), 2.8, text_w - 0.04), color = "grey25") +
-    ggplot2::annotate("text", x = text_w / 2, y = 0.645, label = toupper(title),
+    ggplot2::annotate("text", x = text_w / 2, y = 0.645 + sube, label = toupper(title),
                       family = font_family, fontface = "bold", size = cabe(title, 3.7, (text_w - 0.03) * 0.88),
                       color = ink) +
-    ggplot2::annotate("text", x = text_w / 2, y = 0.575, label = place,
+    ggplot2::annotate("text", x = text_w / 2, y = 0.575 + sube, label = place,
                       family = font_family, size = cabe(place, 2.8, text_w - 0.04), color = "grey25") +
     hl(0.53, 0, text_w) +
 
@@ -1173,6 +1224,9 @@ saywa_mem <- new.env(parent = emptyenv())
 saywa_memo <- function(key, expr) {
   key <- paste(key, collapse = "|")
   if(!exists(key, envir = saywa_mem, inherits = FALSE)) {
+    # a download that failed is not kept: one cut of the connection left the country
+    # without boundaries until the program was closed
+    if(is.null(expr)) return(NULL)
     assign(key, expr, envir = saywa_mem)
   }
   get(key, envir = saywa_mem, inherits = FALSE)
@@ -1286,7 +1340,7 @@ saywa_osm <- function(district, epsg_utm) {
     if(is.null(x) || nrow(x) == 0) return(NULL)
     x <- sf::st_sf(x[, intersect(cols, names(x)), drop = FALSE])
     x <- suppressWarnings(suppressMessages(
-      sf::st_intersection(sf::st_make_valid(x), sf::st_geometry(district))
+      sf::st_intersection(saywa_valido(x), sf::st_geometry(district))
     ))
     if(nrow(x) == 0) NULL else sf::st_transform(x, epsg_utm)
   }
@@ -1321,7 +1375,7 @@ saywa_osm <- function(district, epsg_utm) {
   layers
 }
 
-saywa_tiles <- function(extent, fondo) {
+saywa_tiles <- function(extent, fondo, px = NULL) {
 
   if(!requireNamespace("maptiles", quietly = TRUE) ||
      !requireNamespace("terra", quietly = TRUE)) {
@@ -1331,6 +1385,7 @@ saywa_tiles <- function(extent, fondo) {
   }
 
   service <- switch(fondo,
+    sombra = "Elevation/World_Hillshade",
     topografico = "World_Topo_Map",
     relieve = "World_Shaded_Relief",
     satelital = "World_Imagery"
@@ -1342,13 +1397,13 @@ saywa_tiles <- function(extent, fondo) {
   bbx <- sf::st_bbox(sf::st_transform(extent, 4326))
   lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
   width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
-  px <- if(width_m < 3000) 3000 else 1500
+  if(is.null(px)) px <- if(width_m < 3000) 3000 else 1500
   zoom_want <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / px)))
   # World_Shaded_Relief only has tiles up to level 13: above it Esri answers
   # "Map data not yet available" over the whole map. Imagery exists at zoom 17
   # everywhere; zoom 18-19 only where Esri has it, so it is used only after
   # checking that every tile of the map exists there
-  zoom <- max(3, min(if(identical(fondo, "relieve")) 13 else 17, zoom_want))
+  zoom <- max(3, min(if(fondo %in% c("relieve", "sombra")) 13 else 17, zoom_want))
   sharp <- FALSE
   if(identical(fondo, "satelital") && zoom_want > 17 &&
      requireNamespace("curl", quietly = TRUE)) {
@@ -1470,6 +1525,12 @@ saywa_raster_layer <- function(raster, vacio = "blanco") {
 #' @param arrow_type Character scalar. Arrows between maps: `"curva"` (curved,
 #'   default), `"recta"` (straight), `"angulo"` (right angles), `"fina"` (thin)
 #'   or `"ninguna"` (none). Each one looks for a way free of maps and titles.
+#' @param norte Character scalar. North of the maps: `"flecha"` (arrow, default),
+#'   `"rosa"` (compass rose with N, S, E, O), `"cruz"` (cross with N, S, E, O) or
+#'   `"circulo"` (arrow in a circle).
+#' @param marco Character scalar. Frame of the maps: `"simple"` (default),
+#'   `"doble"` (double line), `"cebra"` (black and white blocks on the grid),
+#'   `"antiguo"` (old map) or `"esquinas"` (corners in the accent colour).
 #' @param river Character scalar. Color of rivers and streams.
 #' @param roads Named character vector with the colors of the `nacional`,
 #'   `departamental` and `vecinal` road network.
@@ -1491,12 +1552,14 @@ saywa_style <- function(font = "Arial",
                         focus = "#F3BB00",
                         arrow = "#325d88",
                         arrow_type = c("curva", "recta", "angulo", "fina", "ninguna"),
+                        norte = c("flecha", "rosa", "cruz", "circulo"),
+                        marco = c("simple", "doble", "cebra", "antiguo", "esquinas"),
                         river = "#3B8BD0",
                         roads = c(nacional = "#E4572E",
                                   departamental = "#F2C14E",
                                   vecinal = "grey35")) {
 
-  arrow_type <- match.arg(arrow_type)
+  arrow_type <- match.arg(arrow_type); norte <- match.arg(norte); marco <- match.arg(marco)
   colors <- c(accent, palette, site, focus, arrow, river, roads)
   valid <- vapply(colors, function(x) {
     !inherits(tryCatch(grDevices::col2rgb(x), error = function(e) e), "error")
@@ -1513,7 +1576,7 @@ saywa_style <- function(font = "Arial",
   }
 
   list(font = font, accent = accent, palette = palette, site = site,
-       focus = focus, arrow = arrow, arrow_type = arrow_type, river = river, roads = roads)
+       focus = focus, arrow = arrow, arrow_type = arrow_type, norte = norte, marco = marco, river = river, roads = roads)
 }
 
 # a cache file cut off by an interrupted download would break every map:
@@ -1699,7 +1762,8 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
 # "Departamento de Ucayali", but "Comunidad de Madrid" (not "Comunidad de
 # Comunidad de Madrid") when the name already starts with the level
 saywa_titulo <- function(nivel, nombre) {
-  if(startsWith(tolower(nombre), tolower(nivel))) nombre else paste(nivel, "de", nombre)
+  # "Regi\u00f3n Metropolitana", "Bogota Capital District": the name already says the level
+  if(grepl(paste0("^", tolower(nivel), "\\b"), tolower(nombre))) nombre else paste(nivel, "de", nombre)
 }
 
 saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL,

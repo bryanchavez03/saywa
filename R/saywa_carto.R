@@ -36,6 +36,8 @@
 #'   block.
 #' @param font Character scalar. Font family of the sheet; see
 #'   [saywa_letras_disponibles()].
+#' @param norte,diseno Character scalar. North and frame of the map: the values of
+#'   `norte` and `marco` in [saywa_style()].
 #' @param nombres_oficiales Logical. When the label field of the divisions holds
 #'   Peruvian UBIGEO codes (2, 4 or 6 digits), write the official name of the
 #'   department, province or district instead (needs the `geoperu` package).
@@ -81,7 +83,8 @@ saywa_carto <- function(fuente,
                         fecha = format(Sys.Date(), "%d/%m/%Y"),
                         autor = "", lamina = "C-01",
                         nombres_oficiales = TRUE, colores = NULL,
-                        font = "sans") {
+                        font = "sans", norte = "flecha", diseno = "simple") {
+  norte <- match.arg(norte, eval(formals(saywa_style)$norte)); diseno <- match.arg(diseno, eval(formals(saywa_style)$marco))
   fam <- saywa_font(font)
 
   if (missing(limite) || is.null(limite) || !nzchar(limite))
@@ -112,8 +115,8 @@ saywa_carto <- function(fuente,
   po  <- if (!is.null(poblados))   rc(.carto_leer(fuente, poblados))   else NULL
   us  <- if (!is.null(uso)) .carto_uso(rp(.carto_leer(fuente, uso)), lim, uso_campo) else NULL
 
-  # hoja A3: el mapa mide 26 x 24.8 cm y su marco sale de una escala redonda
-  mapa_w <- 26; mapa_h <- 24.8
+  # hoja A3: el mapa mide 26 x 25.6 cm y su marco sale de una escala redonda
+  mapa_w <- 26; mapa_h <- 25.6
   me <- saywa_marco_escala(bb, 0.02 * max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]]),
                            mapa_w, mapa_h, saywa_leer_escala(escala))
   marco <- me$marco
@@ -178,6 +181,8 @@ saywa_carto <- function(fuente,
       ley$via <- list(tipo = "linea", texto = "V\u00eda", color = col[["via"]])
     }
   }
+
+  g <- g + saywa_cuadricula(marco, mapa_w, mapa_h)
 
   # boundary outline on top
   g <- g + ggplot2::geom_sf(data = sf::st_geometry(lim), fill = NA,
@@ -266,9 +271,11 @@ saywa_carto <- function(fuente,
   zona <- .carto_zona(crs0)
   marco_sf <- sf::st_as_sfc(sf::st_bbox(marco, crs = crs0))
   esc_txt <- paste0("1:", saywa_format_scale(me$escala))
+  cortes <- saywa_cortes_utm(marco, mapa_w, mapa_h)
   mapa <- g +
     saywa_scalebar(marco_sf, fam) +
-    saywa_north(marco_sf, fam) +
+    saywa_north(marco_sf, fam, norte) +
+    saywa_marco_diseno(marco, me$escala / 100, diseno, cortes$gx, cortes$gy, accent = "#C62828") +
     ggplot2::labs(title = titulo,
                   subtitle = paste(c(if (nzchar(subtitulo)) subtitulo,
                                      paste("Escala", esc_txt, "(hoja A3)")),
@@ -276,7 +283,7 @@ saywa_carto <- function(fuente,
     ggplot2::theme_bw(base_size = 10, base_family = fam) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 14),
                    plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30")) +
-    saywa_marco_utm(crs0, marco)
+    saywa_marco_utm(crs0, marco, mapa_w, mapa_h)
 
   area <- sum(.carto_ha(lim))
   cen <- sf::st_coordinates(suppressWarnings(sf::st_centroid(sf::st_union(sf::st_geometry(lim)))))[1, ]
@@ -300,7 +307,7 @@ saywa_carto <- function(fuente,
 
   hoja <- cowplot::ggdraw() +
     cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),
-                       x = 0.005, y = 0.03, width = 0.67, height = 0.965) +
+                       x = 0.005, y = 0.02, width = 0.67, height = 0.967) +
     cowplot::draw_plot(info_p, x = 0.68, y = 0.80, width = 0.205, height = 0.18) +
     cowplot::draw_plot(ubic, x = 0.89, y = 0.80, width = 0.10, height = 0.18) +
     cowplot::draw_plot(ley_p, x = 0.68, y = 0.79 - ley_h, width = 0.31, height = ley_h) +
@@ -576,20 +583,23 @@ saywa_carto_valores <- function(fuente, capa, campo) {
   x <- suppressWarnings(sf::st_collection_extract(x, "POLYGON"))
   x$.ha <- .carto_ha(x)
   t <- sort(tapply(x$.ha, x$.uso, sum), decreasing = TRUE)
-  if (length(t) > 18) {
+  # los distritos van todos y con su nombre: en "Otros" no dirian nada
+  dist <- identical(tolower(campo), "distrito") && length(t) <= 40
+  if (length(t) > 18 && !dist) {
     message("SAYWA: el campo tiene ", length(t), " clases; se muestran las 17 m\u00e1s ",
             "grandes y el resto va en 'Otros'.")
     x$.uso[!x$.uso %in% names(t)[1:17]] <- "Otros"
     t <- sort(tapply(x$.ha, x$.uso, sum), decreasing = TRUE)
   }
-  pal <- .carto_colores_uso(names(t))
+  pal <- if (dist) stats::setNames(grDevices::hcl(h = (seq_along(t) * 137.5) %% 360, c = rep_len(c(45, 58, 38), length(t)),
+                                                  l = rep_len(c(82, 72, 88), length(t))), names(t)) else .carto_colores_uso(names(t))
   x$.color <- unname(pal[x$.uso])
   sf::st_geometry(x) <- "geometry"
   total <- sum(.carto_ha(lim))
   if (sum(t) > 1.005 * total)
     message("SAYWA: los pol\u00edgonos de uso suman ", .carto_num(sum(t), 2), " ha y el l\u00edmite ",
             .carto_num(total, 2), " ha: hay pol\u00edgonos encimados en tu capa.")
-  list(sf = x, tabla = data.frame(clase = names(t), ha = as.numeric(t), color = unname(pal)))
+  list(titulo = if (dist) "Distrito" else "Uso de suelo", sf = x, tabla = data.frame(clase = names(t), ha = as.numeric(t), color = unname(pal)))
 }
 
 .carto_es_palma <- function(clase) grepl("palma", clase, ignore.case = TRUE)
@@ -640,7 +650,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
     y <- y1 - seq_len(nrow(t)) * alto
     yt <- y1 - (nrow(t) + 1) * alto
     g <- g +
-      ggplot2::annotate("text", family = fam, x = 0.04, y = y1, label = "Uso de suelo", hjust = 0,
+      ggplot2::annotate("text", family = fam, x = 0.04, y = y1, label = if (is.null(us$titulo)) "Uso de suelo" else us$titulo, hjust = 0,
                         fontface = "bold", size = tam) +
       ggplot2::annotate("text", family = fam, x = c(0.80, 0.96), y = y1, label = c("ha", "%"), hjust = 1,
                         fontface = "bold", size = tam) +
@@ -652,7 +662,7 @@ saywa_carto_valores <- function(fuente, capa, campo) {
                         hjust = 1, size = tam) +
       ggplot2::annotate("segment", x = 0.04, xend = 0.96, y = yt + alto / 2, yend = yt + alto / 2,
                         linewidth = 0.3) +
-      ggplot2::annotate("text", family = fam, x = 0.13, y = yt, label = "Total clasificado", hjust = 0,
+      ggplot2::annotate("text", family = fam, x = 0.13, y = yt, label = if (identical(us$titulo, "Distrito")) "Total" else "Total clasificado", hjust = 0,
                         fontface = "bold", size = tam) +
       ggplot2::annotate("text", family = fam, x = 0.80, y = yt, label = .carto_num(sum(t$ha), 2), hjust = 1,
                         fontface = "bold", size = tam) +

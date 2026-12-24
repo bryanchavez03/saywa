@@ -1,3 +1,21 @@
+saywa_lugar_valido <- function(lon, lat) {
+  if (!is.numeric(lat) || length(lat) != 1 || !is.finite(lat) || abs(lat) > 90)
+    stop("La latitud debe ser un n\u00famero entre -90 y 90.", call. = FALSE)
+  if (!is.numeric(lon) || length(lon) != 1 || !is.finite(lon) || abs(lon) > 180)
+    stop("La longitud debe ser un n\u00famero entre -180 y 180.", call. = FALSE)
+  invisible(TRUE)
+}
+
+# a file of the user read with sf: its errors ("Cannot open ... st_drivers()") say
+# nothing to who chose the file
+saywa_leer_capa <- function(ruta) {
+  x <- tryCatch(suppressWarnings(sf::st_read(ruta, quiet = TRUE)), error = function(e)
+    stop("No se pudo leer \"", basename(ruta), "\": el archivo est\u00e1 da\u00f1ado o no es un ",
+         toupper(tools::file_ext(ruta)), " de verdad. Vuelve a exportarlo.", call. = FALSE))
+  if (!nrow(x)) stop("\"", basename(ruta), "\" no tiene ning\u00fan dibujo adentro.", call. = FALSE)
+  x
+}
+
 # Terreno a partir de puntos GPS (esquinas): poligono, area, perimetro y
 # cuadro de coordenadas UTM, como en un plano perimetrico
 saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
@@ -6,7 +24,7 @@ saywa_parcela <- function(puntos, lon = "lon", lat = "lat") {
   if (is.character(puntos) && length(puntos) == 1) {
     ext <- tolower(tools::file_ext(puntos))
     puntos <- if (ext %in% c("csv", "txt")) utils::read.csv(puntos) else
-      sf::st_read(puntos, quiet = TRUE)
+      saywa_leer_capa(puntos)
   }
   if (inherits(puntos, "sfc")) puntos <- sf::st_sf(geometry = puntos)
   # un archivo o dibujo con varios poligonos: se usa el mas grande (antes se

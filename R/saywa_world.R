@@ -50,6 +50,16 @@ saywa_country_at <- function(lon, lat) {
   sf::st_drop_geometry(w)[hit[1], c("admin", "nombre", "iso3")]
 }
 
+# names that the source wrote twice in UTF-8 ("Regi\u00c3\u00b3n" is "Regi\u00f3n")
+saywa_sin_mojibake <- function(x) {
+  k <- which(grepl("[\u00c2\u00c3\u00c4\u00c5][\u0080-\u00bf]", x))
+  for(i in k) {
+    y <- iconv(x[i], "UTF-8", "latin1"); if(is.na(y)) next
+    Encoding(y) <- "UTF-8"; if(validUTF8(y)) x[i] <- y
+  }
+  x
+}
+
 saywa_geoboundaries <- function(iso3, level) {
   saywa_memo(c("gb", iso3, level), {
     f <- sprintf("geoBoundaries-%s-ADM%d_simplified.geojson", iso3, level)
@@ -73,8 +83,8 @@ saywa_geoboundaries <- function(iso3, level) {
         writeLines(txt, tmp, useBytes = TRUE)
         x <- sf::st_read(tmp, quiet = TRUE)
         unlink(tmp)
-        x <- sf::st_sf(name = enc2utf8(as.character(x$shapeName)),
-                       geometry = sf::st_make_valid(sf::st_geometry(x)))
+        x <- sf::st_sf(name = saywa_sin_mojibake(enc2utf8(as.character(x$shapeName))),
+                       geometry = saywa_valido(sf::st_geometry(x)))
         sf::st_transform(x, 4326)
       }, error = function(e) NULL)
       if(!is.null(out)) break
@@ -221,7 +231,7 @@ saywa_terreno <- function(x, zona = NULL, poligonos = c("mayor", "todos")) {
       s2 <- suppressMessages(sf::sf_use_s2(FALSE)); on.exit(suppressMessages(sf::sf_use_s2(s2)), add = TRUE)
       n <- length(p)
       out <- if(n > 1 && poligonos == "todos") {
-        u <- suppressMessages(sf::st_union(sf::st_make_valid(p)))
+        u <- suppressMessages(sf::st_union(saywa_valido(p)))
         if(as.character(sf::st_geometry_type(u)) == "POLYGON") u else sf::st_convex_hull(u)
       } else p[which.max(suppressMessages(as.numeric(sf::st_area(p))))]
       attr(out, "ordenado") <- FALSE; attr(out, "origen") <- origen; attr(out, "poligonos") <- n
@@ -256,7 +266,7 @@ saywa_terreno <- function(x, zona = NULL, poligonos = c("mayor", "todos")) {
   poly <- make(pts); ordenado <- FALSE
   if(!saywa_pol_valido(poly)) {
     poly <- make(saywa_ordenar_esquinas(pts)); ordenado <- TRUE
-    if(!saywa_pol_valido(poly)) poly <- sf::st_make_valid(poly)
+    if(!saywa_pol_valido(poly)) poly <- saywa_valido(poly)
   }
   attr(poly, "ordenado") <- ordenado; attr(poly, "origen") <- origen; attr(poly, "poligonos") <- 1L
   poly

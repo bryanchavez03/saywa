@@ -6,6 +6,6 @@ server: shinyapps.io
 hostUrl: https://api.shinyapps.io/v1
 appId: 18571249
 appGuid:
-bundleId:
+bundleId: 12983893
 url: https://bryxnchavex.shinyapps.io/saywa/
 version: 1

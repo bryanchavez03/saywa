@@ -29,12 +29,12 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
 # answer, only those are downloaded
 saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi", bandas = NULL) {
   pol <- sf::st_union(sf::st_geometry(pol)); epsg <- sf::st_crs(pol)$epsg
-  ha <- as.numeric(sf::st_area(pol)) / 1e4
+  ha <- sum(.carto_ha(pol))   # on the ellipsoid, as the plan and the panel of the field
   bb <- as.numeric(sf::st_bbox(pol)); bb <- c(floor(bb[1:2] / 10) - 3, ceiling(bb[3:4] / 10) + 3) * 10
   # cells of 1 m for the edge, larger when the field is
   k <- c(10, 5, 2, 1)[findInterval(ha, c(0, 100, 400, 1600))]
   v <- terra::vect(sf::st_sf(geometry = sf::st_sfc(pol)))
-  out <- list(); antes <- NULL
+  out <- list(); antes <- NULL; todas <- NULL
   dd <- sort(fechas); saywa_avisa(paste0(length(dd), "|leer"))
   hay <- function() vapply(dd, function(d) inherits(bandas[[d]], "PackedSpatRaster"), logical(1))
   pide <- function(d) list(d = d, it = Filter(function(i) substr(i$properties$datetime, 1, 10) == d, items))
@@ -47,13 +47,16 @@ saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi", bandas = NU
   for(j in seq_along(dd)) {
     d <- dd[j]; if(d %in% faltan) next
     r <- terra::unwrap(bandas[[d]])
-    r <- saywa_afina(r, k)
-    r <- terra::mask(r, v)
+    p <- terra::mask(if(k > 1) terra::disagg(r, k, method = "near") else r, v)
+    r <- terra::mask(saywa_afina(r, k), v)
     m <- terra::global(r, "mean", na.rm = TRUE)[1, 1]
     if(!is.finite(m)) next
-    out[[length(out) + 1]] <- list(fecha = d, media = round(m, 3),
+    # the part of the field that the image has: hectares are only of what was seen
+    if(is.null(todas)) todas <- terra::global(terra::mask(terra::init(r, 1), v), "notNA")[1, 1]
+    cubre <- min(1, terra::global(r, "notNA")[1, 1] / todas); if(cubre > 0.98) cubre <- 1
+    out[[length(out) + 1]] <- list(fecha = d, media = round(m, 3), cubre = round(cubre, 3),
       cambio = if(is.null(antes)) NA_real_ else round(round(m, 2) - round(antes, 2), 2),
-      val = saywa_valor_png(r), pack = terra::wrap(r))
+      val = c(saywa_valor_png(r), list(pix = saywa_valor_png(p)$url)), pack = terra::wrap(r))
     antes <- m
   }
   if(!length(out)) stop("Hay fechas sin nubes, pero sus im\u00e1genes no se pudieron descargar: tu internet est\u00e1 lento o se cort\u00f3. Prueba otra vez.", call. = FALSE)
@@ -112,7 +115,8 @@ saywa_fecha_hecha <- function(x, fecha, items) {
   if(length(k) != 1) return(NULL)
   it <- Filter(function(i) substr(i$properties$datetime, 1, 10) == as.character(fecha), items)
   nb <- unlist(lapply(it, function(i) i$properties[["eo:cloud_cover"]]))
-  list(ndvi = k[[1]]$pack, fecha = as.Date(fecha), nubes = if(length(nb)) max(nb) / 100 else NA_real_, nubes_terreno = NA_real_,
+  # "pix": the cells of the satellite as they are
+  list(ndvi = k[[1]]$pack, pix = attr(x, "bandas")[[as.character(fecha)]], fecha = as.Date(fecha), nubes = if(length(nb)) max(nb) / 100 else NA_real_, nubes_terreno = NA_real_,
        escena = vapply(it, function(i) if(is.null(i$id)) "" else i$id, ""), color = unlist(lapply(it, function(i) i$assets$visual$href)), nivel = "L2A")
 }
 
@@ -127,7 +131,7 @@ saywa_zonas <- function(r, paso = 0.05) {
   p <- sf::st_make_valid(sf::st_as_sf(terra::as.polygons(z)))
   names(p)[1] <- "k"
   p$zona <- c("Zona baja", "Zona media", "Zona alta")[p$k]
-  p$ha <- round(as.numeric(sf::st_area(p)) / 1e4, 3)
+  p$ha <- round(.carto_ha(p), 3)
   pt <- do.call(c, lapply(seq_len(nrow(p)), function(i) {
     u <- suppressWarnings(sf::st_cast(sf::st_sfc(sf::st_geometry(p)[[i]], crs = sf::st_crs(p)), "POLYGON"))
     suppressWarnings(sf::st_point_on_surface(u[which.max(sf::st_area(u))]))

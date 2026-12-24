@@ -259,7 +259,8 @@ saywa_ndvi_map <- function(x, title = NULL,
     ggplot2::geom_sf(data = plots, fill = NA, color = "black", linewidth = 1.1) +
     ggplot2::geom_sf(data = plots, fill = NA, color = "white", linewidth = 0.5) +
     saywa_scalebar(ext_sf, font) +
-    saywa_north(ext_sf, font) +
+    saywa_north(ext_sf, font, style$norte) +
+    saywa_marco_diseno(e, diff(e[c("xmin", "xmax")])[[1]] / 24, style$marco, accent = style$accent) +
     ggplot2::coord_sf(crs = sf::st_crs(plots), datum = sf::st_crs(plots), expand = FALSE,
                       xlim = e[c("xmin", "xmax")], ylim = e[c("ymin", "ymax")],
                       label_axes = "ENEN") +
@@ -273,6 +274,7 @@ saywa_ndvi_map <- function(x, title = NULL,
                    panel.border = ggplot2::element_rect(fill = NA, colour = "black", linewidth = 0.8),
                    axis.text = ggplot2::element_text(size = 7.5, colour = "black"),
                    axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
+                   axis.text.y.right = ggplot2::element_text(angle = 90, hjust = 0.5),
                    axis.ticks.length = ggplot2::unit(-0.12, "cm"))
 
   legend <- ggplot2::ggplot(cbind(cl, pct = pct, y = rev(seq_len(nrow(cl))))) +
