@@ -8,7 +8,9 @@ library(saywa)
 
 # shinyapps.io: sin limite propio la lamina podia quedarse esperando a un
 # servidor de mapas que no responde
-options(saywa.sheet_timeout = 360, saywa.osm_budget = 45, saywa.mirai = FALSE)
+options(saywa.sheet_timeout = 360, saywa.osm_budget = 45, saywa.mirai = FALSE,
+        # 1 GB de memoria para todos: imagenes con los pixeles justos
+        saywa.ligero = TRUE)
 
 # paquetes que la app usa por dentro (Suggests de saywa): se listan aqui para que
 # shinyapps.io los instale; este bloque nunca se ejecuta

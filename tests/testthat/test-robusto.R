@@ -37,12 +37,12 @@ test_that("la imagen de Esri se pide una vez por mapa y un fallo no deja esperan
   expect_null(saywa:::saywa_esri_imagen(v, c(satelital = "a"))); expect_null(saywa:::saywa_inset_imagen(v))
   # with the images already in the cache there is no download, and the box is that of the server
   mem$esri_fallo <- NULL
-  f <- file.path(dir, sprintf("esri_%s_32718_800_%s.jpg", c("satelital", "sombra"), {
-    n <- pmax(1, round(800 * c(2e5, 5.5e5) / 5.5e5)); r <- max(2e5 / n[1], 5.5e5 / n[2])
+  f <- file.path(dir, sprintf("esri_%s_32718_700_%s.jpg", c("satelital", "sombra"), {
+    n <- pmax(1, round(700 * c(2e5, 5.5e5) / 5.5e5)); r <- max(2e5 / n[1], 5.5e5 / n[2])
     paste(round(c(2e5 - r * n[1] / 2, 9425000 - r * n[2] / 2, 2e5 + r * n[1] / 2, 9425000 + r * n[2] / 2) / 100), collapse = "_") }))
-  jpeg::writeJPEG(array(rep(c(0.05, 0.12, 0.04), each = 800 * 291), c(800, 291, 3)), f[1]); jpeg::writeJPEG(matrix(0.7, 800, 291), f[2])
+  jpeg::writeJPEG(array(rep(c(0.05, 0.12, 0.04), each = 700 * 255), c(700, 255, 3)), f[1]); jpeg::writeJPEG(matrix(0.7, 700, 255), f[2])
   y <- saywa:::saywa_esri_imagen(v, c(satelital = "a", sombra = "b"))
-  expect_equal(dim(y$satelital), c(800, 291, 3)); expect_equal(dim(y$sombra), c(800, 291, 3))
-  k <- grDevices::col2rgb(as.vector(as.matrix(saywa:::saywa_inset_imagen(v)$geom_params$raster))[1:5])
-  expect_gt(k[2, 1], 60); expect_gt(k[2, 1], k[1, 1])                # lighter, and still green
+  expect_equal(dim(y$satelital), c(700, 255, 3)); expect_equal(dim(y$sombra), c(700, 255, 3))
+  k <- vapply(saywa:::saywa_canales(saywa:::saywa_inset_imagen(v)$geom_params$raster), function(m) m[1, 1], 1)
+  expect_gt(k[2], 60); expect_gt(k[2], k[1])                # lighter, and still green
 })

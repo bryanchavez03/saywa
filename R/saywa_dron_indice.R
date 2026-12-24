@@ -343,7 +343,7 @@ saywa_dron_indice_plot <- function(x, vista = c("mapa", "plantas", "parcelas"), 
     g <- g + ggplot2::geom_sf(data = p, ggplot2::aes(fill = .data$valor), colour = "white", linewidth = 0.4)
   } else {
     r <- c(x$indice, x$plantas)
-    f <- ceiling(sqrt(terra::ncell(r) / 4e6))
+    f <- ceiling(sqrt(terra::ncell(r) / (if(saywa_ligero()) 1.5e6 else 4e6)))
     if(f > 1) r <- c(terra::aggregate(r[[1]], f, "mean", na.rm = TRUE), terra::aggregate(r[[2]], f, "modal", na.rm = TRUE))
     d <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE); names(d) <- c("x", "y", "v", "pl")
     lim <- stats::quantile(d$v, c(0.02, 0.98), names = FALSE)
@@ -354,12 +354,13 @@ saywa_dron_indice_plot <- function(x, vista = c("mapa", "plantas", "parcelas"), 
     d$v <- pmin(pmax(d$v, lim[1]), lim[2])
     # as a picture: every cell of the flight is drawn and it takes a few seconds
     k <- r[[1]]; if(vista == "plantas") k <- terra::mask(k, r[[2]], maskvalues = 0)
-    z <- terra::as.matrix(k, wide = TRUE); hay <- !is.na(terra::as.matrix(r[[1]], wide = TRUE)); im <- matrix("#FFFFFF00", nrow(z), ncol(z))
-    im[hay] <- "#D1D1D1"; ok <- is.finite(z); L <- if(diff(lim) == 0) lim + c(-0.01, 0.01) else lim
-    im[ok] <- grDevices::colorRampPalette(pal)(512)[1 + round(511 * pmin(pmax((z[ok] - L[1]) / diff(L), 0), 1))]
+    z <- terra::values(k, mat = FALSE); n <- rep(NA_integer_, length(z))
+    n[!is.na(terra::values(r[[1]], mat = FALSE))] <- 513L; ok <- is.finite(z); L <- if(diff(lim) == 0) lim + c(-0.01, 0.01) else lim
+    n[ok] <- as.integer(1.5 + 511 * pmin(pmax((z[ok] - L[1]) / diff(L), 0), 1))
+    im <- saywa_paleta(n, c(grDevices::colorRampPalette(pal)(512), "#D1D1D1"), terra::ncol(k), terra::nrow(k))
     e <- as.vector(terra::ext(k))
     g <- g + ggplot2::geom_point(data = data.frame(x = mean(e[1:2]), y = mean(e[3:4]), v = L), ggplot2::aes(.data$x, .data$y, fill = .data$v), shape = 21, alpha = 0, stroke = 0) +
-      ggplot2::annotation_raster(im, xmin = e[[1]], xmax = e[[2]], ymin = e[[3]], ymax = e[[4]], interpolate = FALSE) +
+      saywa_capa_imagen(im, xmin = e[[1]], xmax = e[[2]], ymin = e[[3]], ymax = e[[4]], interpolate = FALSE) +
       ggplot2::expand_limits(x = e[1:2], y = e[3:4]) +
       ggplot2::geom_sf(data = p, fill = NA, colour = "white", linewidth = 0.4)
   }

@@ -257,6 +257,8 @@ saywa_nombres_libres <- function(lab, base, sitio, size, escala) {
   lab[queda, ]
 }
 
+saywa_inset_suelto <- function(...) { p <- saywa_suelta(saywa_inset(...)); if(saywa_ligero()) gc(); p }
+
 # photo of the trial (jpg or png) pasted on the main map with a white frame
 # and a line to the study area, in the corner farthest from it
 saywa_read_image <- function(path) {
@@ -377,12 +379,10 @@ saywa_dem_fondo <- function(extent, area, font_family = "sans") {
   ramp <- c("#5C3A21", "#8C5A2B", "#C8A267", "#E8DDA0", "#9CC27A", "#4E9A4B", "#1E6B3A", "#0B3D20")
   pal <- grDevices::colorRamp(ramp)
   t <- pmin(pmax((v - lo) / (hi - lo), 0), 1)
-  rgb <- pal(ifelse(is.na(t), 0, t)) / 255
+  k <- as.integer(1.5 + 1023 * t); rgb <- pal(seq(0, 1, length.out = 1024))
   # mix the colour with the shading (multiply), softened so colours stay readable
   sh <- ifelse(is.na(s), 1, 0.55 + 0.45 * pmin(pmax(s, 0), 1))
-  col <- grDevices::rgb(rgb[, 1] * sh, rgb[, 2] * sh, rgb[, 3] * sh)
-  col[is.na(v)] <- "#FFFFFF00"
-  image <- matrix(col, nrow = h, ncol = w, byrow = TRUE)
+  image <- saywa_pixeles(rgb[k, 1] * sh, rgb[k, 2] * sh, rgb[k, 3] * sh, w, h, !is.na(v))
 
   # legend: vertical colour bar with the highest and lowest altitude
   lw <- dx * 0.20; lh <- dy * 0.25
@@ -392,7 +392,7 @@ saywa_dem_fondo <- function(extent, area, font_family = "sans") {
   fmt <- function(x) format(round(x), big.mark = " ")
 
   list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE),
     ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw, ymin = o[2], ymax = o[2] + lh,
                       fill = "white", alpha = 0.9, colour = "grey40", linewidth = 0.2),
@@ -574,8 +574,7 @@ saywa_slope_layer <- function(dem, extent, area, font_family = "sans") {
   if(all(is.na(v))) return(NULL)
 
   k <- pmin(pmax(findInterval(v, cl$desde), 1L), nrow(cl))
-  col <- ifelse(is.na(v), "#FFFFFF00", cl$color[k])
-  image <- matrix(col, nrow = h, ncol = w, byrow = TRUE)
+  image <- saywa_paleta(k, cl$color, w, h)
   pct <- tabulate(k[!is.na(v)], nbins = nrow(cl)) / sum(!is.na(v)) * 100
 
   # legend box, bottom right
@@ -588,7 +587,7 @@ saywa_slope_layer <- function(dem, extent, area, font_family = "sans") {
                  "%", cl$clase, pct)
 
   list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = FALSE),
     ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw, ymin = o[2], ymax = o[2] + lh,
                       fill = "white", alpha = 0.92, colour = "grey40", linewidth = 0.2),

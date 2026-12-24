@@ -264,8 +264,8 @@ saywa_ndvi_map <- function(x, title = NULL,
     ggplot2::coord_sf(crs = sf::st_crs(plots), datum = sf::st_crs(plots), expand = FALSE,
                       xlim = e[c("xmin", "xmax")], ylim = e[c("ymin", "ymax")],
                       label_axes = "ENEN") +
-    ggplot2::scale_x_continuous(labels = function(v) saywa_utm_label(v, "E")) +
-    ggplot2::scale_y_continuous(labels = function(v) saywa_utm_label(v, "N")) +
+    ggplot2::scale_x_continuous(labels = saywa_rotulo_utm("E")) +
+    ggplot2::scale_y_continuous(labels = saywa_rotulo_utm("N")) +
     ggplot2::labs(x = NULL, y = NULL) +
     ggplot2::theme_bw(base_family = font, base_size = 9) +
     ggplot2::theme(panel.grid = ggplot2::element_line(color = "grey40", linewidth = 0.15),

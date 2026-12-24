@@ -6,17 +6,16 @@
 saywa_textura_foto <- function(capa, pol, metros = 9) {
   im <- tryCatch(capa$geom_params$raster, error = function(e) NULL)
   if(is.null(im)) return(NULL)
-  e <- capa$geom_params; im <- as.matrix(im); d <- dim(im)
+  e <- capa$geom_params; d <- dim(im)
   b <- sf::st_bbox(pol); rx <- (e$xmax - e$xmin) / d[2]; ry <- (e$ymax - e$ymin) / d[1]
   # the field and what the mean around it needs
   j <- c(floor((b[["xmin"]] - e$xmin) / rx), ceiling((b[["xmax"]] - e$xmin) / rx)) + c(-1, 1) * ceiling(2 * metros / rx)
   i <- c(floor((e$ymax - b[["ymax"]]) / ry), ceiling((e$ymax - b[["ymin"]]) / ry)) + c(-1, 1) * ceiling(2 * metros / ry)
   j <- pmin(pmax(j, 1), d[2]); i <- pmin(pmax(i, 1), d[1])
   if(diff(i) < 3 || diff(j) < 3) return(NULL)
-  im <- im[i[1]:i[2], j[1]:j[2]]
-  u <- unique(as.vector(im)); k <- grDevices::col2rgb(u, alpha = TRUE)
-  l <- (0.299 * k[1, ] + 0.587 * k[2, ] + 0.114 * k[3, ]); l[k[4, ] == 0] <- NA
-  r <- terra::rast(matrix(l[match(as.vector(im), u)], nrow(im)))
+  k <- lapply(saywa_canales(im), function(m) m[i[1]:i[2], j[1]:j[2]])
+  l <- 0.299 * k[[1]] + 0.587 * k[[2]] + 0.114 * k[[3]]; l[k[[4]] == 0] <- NA
+  r <- terra::rast(l)
   terra::ext(r) <- terra::ext(e$xmin + (j[1] - 1) * rx, e$xmin + j[2] * rx, e$ymax - i[2] * ry, e$ymax - (i[1] - 1) * ry)
   terra::crs(r) <- sf::st_crs(pol)$wkt
   # only the field: the trees of its edge would darken what is beside them
@@ -34,23 +33,25 @@ saywa_textura_foto <- function(capa, pol, metros = 9) {
 
 # the index `r` (raster of the field) as a picture of the sheet, `color` gives the colour of
 # each value. With `textura`, its cells; without it, cells of `lado` pixels at most
-saywa_indice_capa <- function(r, pol, color, textura = NULL, fuerza = 0.5, suave = TRUE, lado = 2400) {
+saywa_indice_capa <- function(r, pol, color, textura = NULL, fuerza = 0.5, suave = TRUE,
+                              lado = if(saywa_ligero()) 1000 else 2400) {
   v <- terra::vect(sf::st_sf(geometry = sf::st_geometry(pol)))
   g <- terra::crop(if(!is.null(textura)) textura else r, terra::ext(v), snap = "out")
   f <- ceiling(lado / max(dim(g)[1:2])); if(f > 1) g <- terra::disagg(terra::rast(g), f)
   # the values reach a little outside, so the edge is the one of the field and not of the cells
   if(suave) for(i in 1:3) r <- terra::focal(r, 3, "mean", na.policy = "only", na.rm = TRUE)
   x <- terra::mask(terra::resample(r, g, method = if(suave) "bilinear" else "near"), v)
-  z <- terra::as.matrix(x, wide = TRUE); ok <- is.finite(z)
-  out <- matrix("#FFFFFF00", nrow(z), ncol(z))
-  k <- grDevices::col2rgb(color(z[ok]))
+  z <- terra::values(x, mat = FALSE); ok <- is.finite(z)
+  cc <- color(z[ok]); u <- unique(cc); id <- match(cc, u); m <- grDevices::col2rgb(u)
   if(!is.null(textura)) {
-    t <- terra::as.matrix(terra::resample(textura, g, method = "bilinear"), wide = TRUE)[ok]; t[!is.finite(t)] <- 0
-    k <- sweep(k, 2, 1 + fuerza * pmin(t, 0), "*"); k <- k + sweep(255 - k, 2, fuerza * 0.6 * pmax(t, 0), "*")
-  }
-  out[ok] <- grDevices::rgb(k[1, ], k[2, ], k[3, ], maxColorValue = 255)
+    t <- terra::values(terra::resample(textura, g, method = "bilinear"), mat = FALSE)[ok]; t[!is.finite(t)] <- 0
+  } else t <- 0
+  rm(cc, r); if(saywa_ligero()) gc()
+  # darker in the shade of the photo, lighter in its light
+  canal <- function(i) { k <- m[i, id] * (1 + fuerza * pmin(t, 0)); o <- rep(NA_real_, length(z)); o[ok] <- k + (255 - k) * fuerza * 0.6 * pmax(t, 0); o }
+  out <- saywa_pixeles(canal(1), canal(2), canal(3), terra::ncol(x), terra::nrow(x), ok)
   e <- as.vector(terra::ext(g))
-  ggplot2::annotation_raster(out, xmin = e[["xmin"]], xmax = e[["xmax"]], ymin = e[["ymin"]], ymax = e[["ymax"]], interpolate = suave)
+  saywa_capa_imagen(out, xmin = e[["xmin"]], xmax = e[["xmax"]], ymin = e[["ymin"]], ymax = e[["ymax"]], interpolate = suave)
 }
 
 # colour of each value with the ramp of the field or with the classes of the legend

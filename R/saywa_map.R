@@ -384,7 +384,7 @@ saywa_map <- function(georef,
     c(saywa_marco_escala(bb, m, w, h), w = w, h = h)
   }
   sub_scale <- function(k) paste0("Escala 1:", saywa_format_scale(k$escala))
-  inset <- function(...) saywa_inset(..., epsg = epsg_utm, site = site, nice = nice,
+  inset <- function(...) saywa_inset_suelto(..., epsg = epsg_utm, site = site, nice = nice,
                                      country_admin = pais$admin, estilo = insets_estilo,
                                      col_focus = col_focus, col_site = col_site, diseno = style$marco, accent = style$accent,
                                      font_family = font_family)
@@ -627,8 +627,8 @@ saywa_map <- function(georef,
       # the zoom lines leave by the right side: no numbers under them
       label_axes = if(plantilla == "circulos") "E-EN" else "ENEN"
     ) +
-    ggplot2::scale_x_continuous(breaks = main_k$x, labels = function(x) saywa_utm_label(x, "E")) +
-    ggplot2::scale_y_continuous(breaks = main_k$y, labels = function(x) saywa_utm_label(x, "N")) +
+    ggplot2::scale_x_continuous(breaks = main_k$x, labels = saywa_rotulo_utm("E")) +
+    ggplot2::scale_y_continuous(breaks = main_k$y, labels = saywa_rotulo_utm("N")) +
     ggplot2::labs(
       title = saywa_titulo(pais$niveles[3], show$distrito),
       subtitle = paste0("Escala 1:", saywa_format_scale(main_scale)),
@@ -713,6 +713,8 @@ saywa_map <- function(georef,
   # (before, a rounded estimate was printed)
   # the panel measures what the scale says
   p_main <- saywa_ajusta(p_main, frames$main, main_w, main_h, width, height)
+  p_main <- saywa_suelta(p_main); p_country <- saywa_suelta(p_country); p_department <- saywa_suelta(p_department)
+  p_province <- saywa_suelta(p_province); p_layout <- saywa_suelta(p_layout); p_lupas <- lapply(p_lupas, saywa_suelta)
   bm <- saywa_img_box(frames$main, bb_main, width, height,
                       margins = saywa_panel_margins(p_main))
   main_scale <- signif((bb_main[["xmax"]] - bb_main[["xmin"]]) /
@@ -855,7 +857,9 @@ saywa_map <- function(georef,
   attr(sheet_plot, "saywa_frames") <- frames
   attr(sheet_plot, "saywa_letra") <- font_family
 
-  sheet_plot
+  # ggplot2 remembers the last plot, with everything of this function
+  try(ggplot2::set_last_plot(NULL), silent = TRUE)
+  saywa_suelta(sheet_plot)
 }
 
 # helpers -----------------------------------------------------------------------
@@ -1213,6 +1217,7 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
 # progress of a long sheet: the app sets option saywa.progress to a function
 # (fraction, message) that writes where the sheet is; outside the app it does nothing
 saywa_progress <- function(p, msg) {
+  if(saywa_ligero()) gc()                 # what the step before does not use any more
   f <- getOption("saywa.progress")
   if(is.function(f)) try(f(p, msg), silent = TRUE)
   invisible(NULL)
@@ -1396,7 +1401,7 @@ saywa_tiles <- function(extent, fondo) {
   bbx <- sf::st_bbox(sf::st_transform(extent, 4326))
   lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
   width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
-  px <- if(width_m < 3000) 3000 else 1500
+  px <- if(width_m < 3000) (if(saywa_ligero()) 1800 else 3000) else 1500
   zoom_want <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / px)))
   # World_Shaded_Relief only has tiles up to level 13: above it Esri answers
   # "Map data not yet available" over the whole map. Imagery exists at zoom 17
@@ -1449,7 +1454,7 @@ saywa_s2_rgb <- function(extent, fondo) {
   epsg <- sf::st_crs(extent)$epsg
   dx <- bb[["xmax"]] - bb[["xmin"]]
   dy <- bb[["ymax"]] - bb[["ymin"]]
-  side <- min(2400, max(dx, dy) / 10)
+  side <- min(if(saywa_ligero()) 1600 else 2400, max(dx, dy) / 10)
   w <- max(50, round(side * dx / max(dx, dy)))
   h <- max(50, round(side * dy / max(dx, dy)))
   enc <- function(x) utils::URLencode(x, reserved = TRUE)
@@ -1490,18 +1495,13 @@ saywa_s2_rgb <- function(extent, fondo) {
 
 saywa_raster_layer <- function(raster, vacio = "blanco") {
 
-  values <- terra::as.array(raster)
-  sin <- is.na(values[, , 1])
-  values[is.na(values)] <- 255
-
-  image <- grDevices::rgb(values[, , 1], values[, , 2], values[, , 3],
-                          maxColorValue = 255)
-  if(vacio == "transparente") image[sin] <- "#FFFFFF00"
-  dim(image) <- dim(values)[1:2]
+  canal <- function(i) terra::values(raster[[i]], mat = FALSE)
+  r <- canal(1); hay <- if(vacio == "transparente") !is.na(r)
+  image <- saywa_pixeles(r, canal(2), canal(3), terra::ncol(raster), terra::nrow(raster), hay)
 
   e <- as.vector(terra::ext(raster))
 
-  ggplot2::annotation_raster(image, xmin = e[["xmin"]], xmax = e[["xmax"]],
+  saywa_capa_imagen(image, xmin = e[["xmin"]], xmax = e[["xmax"]],
                              ymin = e[["ymin"]], ymax = e[["ymax"]],
                              interpolate = TRUE)
 }
@@ -1652,7 +1652,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   dy <- bb[["ymax"]] - bb[["ymin"]]
   # 10 m pixels when the district is small, at most 2400 px on the long side
   # (20 m for the indices of that size: more pixels would say nothing more)
-  side <- min(2400, max(dx, dy) / if(identical(info$res, "20 m")) 20 else 10)
+  side <- min(if(saywa_ligero()) 1400 else 2400, max(dx, dy) / if(identical(info$res, "20 m")) 20 else 10)
   talla <- function(s) { w <<- max(50, round(s * dx / max(dx, dy))); h <<- max(50, round(s * dy / max(dx, dy))) }
   w <- h <- NULL; talla(side)
 
@@ -1688,9 +1688,10 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   }
 
   # grid exactly on the requested box, NDVI only inside the district
-  r[r < info$rango[1] | r > info$rango[2]] <- NA
+  r <- terra::clamp(r, info$rango[1], info$rango[2], values = FALSE)
   r <- terra::mask(r, terra::vect(sf::st_union(sf::st_geometry(area))))
   v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
+  rm(r); if(saywa_ligero()) gc()
 
   # continuous ("stretched" in ArcGIS): the colours of the classes as one
   # ramp, stretched between the 2 % and 98 % of the values of the district, drawn
@@ -1703,7 +1704,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   # five classes with sharp edges, as in ArcGIS NDVI maps
   cl <- info$clases
   k <- pmin(pmax(findInterval(v, cl$desde), 1L), nrow(cl))
-  image <- matrix(ifelse(is.na(v), "#FFFFFF00", cl$color[k]), nrow = h, ncol = w)
+  image <- saywa_paleta(as.vector(t(matrix(k, h, w))), cl$color, w, h)
 
   # share of the district in each class, for the legend
   n <- tabulate(k[!is.na(v)], nbins = nrow(cl))
@@ -1712,7 +1713,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
 
   # the key goes to the legend of the sheet; inside the map it hid part of it
   if(!clave_dentro) return(structure(list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = FALSE)),
     clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0(if(info$id == "vhi") "NOAA" else "Sentinel-2", ", ", info$res,
                                                                       if(!is.null(fecha)) paste0(", ", format(fecha, "%d/%m/%Y")))),
@@ -1740,7 +1741,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   ys <- y1 + (rev(seq_len(nrow(cl))) - 1) * by * 1.35
 
   list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]],
                                interpolate = FALSE),
     ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw,
@@ -1768,18 +1769,17 @@ saywa_titulo <- function(nivel, nombre) {
 saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL,
                                 clave_dentro = TRUE) {
   dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
-  q <- stats::quantile(v, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
+  # a sample of a million cells gives the same limits
+  q <- stats::quantile(if(length(v) > 2e6) v[seq(1, length(v), length.out = 1e6)] else v, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
   if(!all(is.finite(q)) || q[2] <= q[1]) q <- range(v, na.rm = TRUE) + c(-1e-6, 1e-6)
   ramp <- grDevices::colorRamp(info$clases$color, space = "Lab")
-  t <- pmin(1, pmax(0, (v - q[1]) / (q[2] - q[1])))
-  col <- rep("#FFFFFF00", length(v))
-  ok <- !is.na(t)
-  col[ok] <- grDevices::rgb(ramp(t[ok]), maxColorValue = 255)
-  image <- matrix(col, nrow = nrow(v), ncol = ncol(v))
+  # 1024 steps of the ramp: the eye does not tell them apart
+  k <- as.integer(1.5 + 1023 * pmin(1, pmax(0, (t(v) - q[1]) / (q[2] - q[1]))))
+  image <- saywa_paleta(k, grDevices::rgb(ramp(seq(0, 1, length.out = 1024)), maxColorValue = 255), ncol(v), nrow(v))
 
   # the two ends of the ramp are the 2 % and the 98 % of the values: what is written
   if(!clave_dentro) return(structure(list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE)),
     clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0("Sentinel-2 L1C, ", info$res, ". Sin correcci\u00f3n atmosf\u00e9rica")),
                  rampa = grDevices::rgb(ramp(seq(0, 1, length.out = 100)), maxColorValue = 255), limites = q)))
@@ -1803,7 +1803,7 @@ saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans",
   vmax <- max(v, na.rm = TRUE); vmin <- min(v, na.rm = TRUE)
 
   list(
-    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+    saywa_capa_imagen(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
                                ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE),
     ggplot2::annotate("rect", xmin = o[1], xmax = o[1] + lw, ymin = o[2], ymax = o[2] + lh,
                       fill = "white", alpha = 0.9, color = "grey40", linewidth = 0.2),

@@ -104,14 +104,14 @@ saywa_inset_imagen <- function(vista) {
     # 1 in the plains; slopes in the shade darker, slopes in the light brighter
     v <- lum(s); p <- p * as.vector(pmin(1.35, pmax(0.55, 1 + 1.3 * (v / max(0.05, stats::median(v)) - 1))))
   }
-  p[] <- pmin(1, pmax(0, p))
-  ggplot2::annotation_raster(grDevices::as.raster(p), xmin = e[1], xmax = e[3], ymin = e[2], ymax = e[4], interpolate = TRUE)
+  if(saywa_ligero()) gc()
+  saywa_capa_imagen(saywa_pixeles(255 * t(p[, , 1]), 255 * t(p[, , 2]), 255 * t(p[, , 3]), ncol(p), nrow(p)), xmin = e[1], xmax = e[3], ymin = e[2], ymax = e[4], interpolate = TRUE)
 }
 
 # whole images of Esri for a small map, one request for each one, already in the UTM zone
 # of the map. By tiles they were about 150 downloads one after the other: the server
 # of the web app stopped answering and closed the session
-saywa_esri_imagen <- function(vista, servicios, px = 800, espera = 15) {
+saywa_esri_imagen <- function(vista, servicios, px = 700, espera = 15) {
   # after a failure the next maps do not wait again
   if(isTRUE(as.numeric(Sys.time()) - saywa_mem$esri_fallo < 60)) return(NULL)
   bb <- sf::st_bbox(vista); epsg <- sf::st_crs(vista)$epsg

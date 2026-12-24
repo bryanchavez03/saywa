@@ -7,8 +7,8 @@ saywa_marco_utm <- function(crs, bb, w, h, pt = 6.5) {
     ggplot2::coord_sf(crs = crs, datum = sf::st_crs(crs),
                       xlim = bb[c("xmin", "xmax")], ylim = bb[c("ymin", "ymax")],
                       expand = FALSE, label_axes = "ENEN"),
-    ggplot2::scale_x_continuous(breaks = k$x, labels = function(x) saywa_utm_label(x, "E")),
-    ggplot2::scale_y_continuous(breaks = k$y, labels = function(x) saywa_utm_label(x, "N")),
+    ggplot2::scale_x_continuous(breaks = k$x, labels = saywa_rotulo_utm("E")),
+    ggplot2::scale_y_continuous(breaks = k$y, labels = saywa_rotulo_utm("N")),
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(fill = NA, color = "black", linewidth = 0.8),

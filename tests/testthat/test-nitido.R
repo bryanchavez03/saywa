@@ -23,10 +23,10 @@ test_that("con y sin textura el plano da los mismos numeros", {
   col <- saywa:::saywa_color_indice(a)
   expect_equal(col(a$limites), c("#A50026", "#006837"))
   capa <- saywa:::saywa_indice_capa(a$r, campo(), col, lado = 300)
-  im <- as.matrix(capa$geom_params$raster)
+  im <- saywa:::saywa_canales(capa$geom_params$raster)[[4]]
   # fuera del terreno, transparente; adentro, sin huecos junto al borde
   e <- capa$geom_params
-  expect_equal(mean(im != "#FFFFFF00") * (e$xmax - e$xmin) * (e$ymax - e$ymin), as.numeric(sf::st_area(campo())), tolerance = 0.02)
+  expect_equal(mean(im > 0) * (e$xmax - e$xmin) * (e$ymax - e$ymin), as.numeric(sf::st_area(campo())), tolerance = 0.02)
   b <- saywa:::saywa_plano_indice(campo(), "ndvi", 0.1, 30, suave = FALSE, area_ha = 0.45, clases = "continuo", hecho = list(ndvi = r * 0, pix = r, fecha = as.Date("2026-12-03"), nubes = 0))
   expect_equal(b$media, a$media, tolerance = 0.01)
 })

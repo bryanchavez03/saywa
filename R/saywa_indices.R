@@ -152,11 +152,9 @@ saywa_s2_download <- function(bb, epsg, w, h, info, mosaic, interp = "RSP_Biline
                          useragent = "saywa R package (github.com/bryanchavez03/saywa)")
   curl::curl_download(url, file, handle = h0, quiet = TRUE)
   r <- terra::rast(file)[[1]]
-  v <- matrix(terra::values(r, mat = FALSE), nrow = h, ncol = w, byrow = TRUE)
-  r <- terra::rast(v, extent = terra::ext(bb[1], bb[3], bb[2], bb[4]),
-                   crs = paste0("EPSG:", epsg))
-  r[r < info$rango[1] | r > info$rango[2]] <- NA
-  if(all(is.na(terra::values(r)))) stop("la imagen lleg\u00f3 vac\u00eda")
+  terra::ext(r) <- terra::ext(bb[1], bb[3], bb[2], bb[4]); terra::crs(r) <- paste0("EPSG:", epsg)
+  r <- terra::clamp(r, info$rango[1], info$rango[2], values = FALSE)
+  if(!isTRUE(terra::global(r, "notNA")[1, 1] > 0)) stop("la imagen lleg\u00f3 vac\u00eda")
   r
 }
 

@@ -8,6 +8,12 @@ library(saywa)
 # background process for the map sheet --------------------------------------
 
 use_mirai <- requireNamespace("mirai", quietly = TRUE) && isTRUE(getOption("saywa.mirai", TRUE))
+# on the web (1 GB for everybody) the reader of images keeps 5 % of the memory of the
+# whole machine, that is much more than ours: 32 MB are enough
+if(tryCatch(utils::getFromNamespace("saywa_ligero", "saywa")(), error = function(e) FALSE)) {
+  Sys.setenv(GDAL_CACHEMAX = "32")
+  if(requireNamespace("terra", quietly = TRUE)) try({ terra::gdalCache(32); terra::terraOptions(memmax = 0.06, progress = 0) }, silent = TRUE)
+}
 has_task_button <- utils::packageVersion("bslib") >= "0.7.0"
 sheet_timeout <- getOption("saywa.sheet_timeout", 360)   # seconds
 
@@ -102,6 +108,7 @@ saywa_build_sheet <- function(args) {
                     dpi = 130, bg = "white",
                     device = if(requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"),
     warning = function(w) if(font_warning(w)) invokeRestart("muffleWarning"))
+  try(ggplot2::set_last_plot(NULL), silent = TRUE)
   avance(1, "Listo")
   list(plot = plot, preview = preview, warnings = warnings, tipo = args$tipo)
 }
@@ -1744,6 +1751,8 @@ function(input, output, session) {
       lupas = lupas_df()))
   }
 
+  # made in this same process, the sheet of before is let go before making the next one
+  ultima <- new.env()
   sheet_task <- ExtendedTask$new(function(args) {
     args$dev_path <- saywa_dev_path
     if(use_mirai) {
@@ -1751,7 +1760,9 @@ function(input, output, session) {
                    saywa_build_sheet = saywa_build_sheet,
                    .timeout = sheet_timeout * 1000)
     } else {
-      promises::promise_resolve(saywa_build_sheet(args))
+      if(is.environment(ultima$r)) { ultima$r$plot <- NULL; gc() }
+      ultima$r <- list2env(saywa_build_sheet(args), parent = emptyenv()); gc()
+      promises::promise_resolve(ultima$r)
     }
   })
   if(has_task_button) bslib::bind_task_button(sheet_task, "make")

@@ -230,7 +230,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   saywa_progress(0.9, "Armando la l\u00e1mina")
   pie <- paste(c(fuentes, "Medidas: SAYWA (elipsoide WGS 84)"), collapse = "  \u00b7  ")
   hoja <- cowplot::ggdraw() +
-    cowplot::draw_grob(saywa_panel_fijo(mapa, mapa_w, mapa_h),
+    cowplot::draw_grob(saywa_panel_fijo(saywa_suelta(mapa), mapa_w, mapa_h),
                        x = 0.005, y = 0.03, width = 0.67, height = 0.957) +
     # ubicacion en el pais: recuadro chico en la esquina del mapa
     cowplot::draw_plot(ubic, x = 0.555, y = 0.085, width = 0.095, height = 0.17) +
@@ -244,7 +244,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                                                            color = "black",
                                                            linewidth = 1))
   attr(hoja, "saywa_letra") <- font_family
-  hoja
+  try(ggplot2::set_last_plot(NULL), silent = TRUE)
+  saywa_suelta(hoja)
 }
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase

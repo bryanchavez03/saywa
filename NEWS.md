@@ -1,3 +1,8 @@
+# saywa 0.8.2 (en desarrollo)
+
+* La app web se cerraba al armar la lámina de ubicación porque se acababa la memoria del servidor (1 GB). Las imágenes se guardan ahora como píxeles compactos y cada lámina suelta lo que ya no usa: con NDVI y mapas reales, la app baja de unos 1160 a 560 MB.
+* En el servidor web los fondos llevan menos píxeles que en la computadora (`options(saywa.ligero = )`).
+
 # saywa 0.8.1 (en desarrollo)
 
 * La lámina de ubicación con los mapas en «Real» podía cerrar la sesión en la app web: bajaba unas 150 imágenes más, una por una. Ahora baja una imagen y un relieve por mapa (6 en total), con un límite de espera de unos 15 segundos; si Esri no responde, usa los colores del atlas.
