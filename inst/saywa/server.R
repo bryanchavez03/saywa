@@ -376,7 +376,10 @@ function(input, output, session) {
                      axis.text.x = if(nrow(res) > 6 || max(nchar(res$tratamiento)) > 14) ggplot2::element_text(angle = 40, hjust = 1),
                      axis.title = ggplot2::element_text(face = "bold"))
   })
-  output$an_plot <- renderPlot(an_fig(), res = 90)
+  # a chart in a closed section can report a width of zero: it waits to be seen (the
+  # device cannot draw it and filled the console with errors)
+  ancho <- function(id) function() { w <- session$clientData[[paste0("output_", id, "_width")]]; req(is.numeric(w), w > 20); w }
+  output$an_plot <- renderPlot(width = ancho("an_plot"), expr = an_fig(), res = 90)
   output$an_png <- downloadHandler(
     filename = function() paste0("anova_", input$an_var, ".png"),
     content = function(file) ggplot2::ggsave(file, an_fig(), width = 18, height = 12, units = "cm", dpi = 600, bg = "white"))
@@ -386,7 +389,7 @@ function(input, output, session) {
     if(is.null(r$supuestos)) return(tags$p(class = "text-muted", "La prueba no param\u00e9trica no pide normalidad ni varianzas iguales."))
     tags$p(r$supuestos$dictamen)
   })
-  output$an_diag <- renderPlot({
+  output$an_diag <- renderPlot(width = ancho("an_diag"), expr = {
     r <- an_x(); req(r$residuos)
     pv <- function(p) if(is.na(p)) "sin calcular" else sprintf("p = %.3f", p)
     op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
@@ -648,7 +651,7 @@ function(input, output, session) {
   # layout of the trial, as it goes in the field
   output$dis_hay <- reactive(isTRUE(has_fb()))
   outputOptions(output, "dis_hay", suspendWhenHidden = FALSE)
-  output$dis_croquis <- renderPlot({
+  output$dis_croquis <- renderPlot(width = ancho("dis_croquis"), expr = {
     d <- tryCatch(fb_ready(), error = function(e) NULL)
     validate(need(!is.null(d) && nrow(d) > 1, "El croquis sale cuando el fieldbook tiene filas y columnas."))
     f <- fill_col(); l <- if(isTRUE(input$col_label %in% names(d))) as.character(d[[input$col_label]]) else ""
@@ -1198,8 +1201,45 @@ function(input, output, session) {
     listos(TRUE)
     mirai::mirai({ options(saywa.hilos = hilos); utils::getFromNamespace("saywa_calienta", "saywa")() }, hilos = saywa_hilos_app, .timeout = 60000, .compute = saywa_pozo)
   })
+  fechas_ligera <- function(x) lapply(x, function(k) k[c("fecha", "media", "cambio", "val")])
   fechas_manda <- function(x) session$sendCustomMessage("saywafechas",
-    if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = x, desde = format(attr(x, "desde"), "%d/%m/%Y")))
+    if(!is.null(x$error)) list(error = as.character(x$error)) else list(fechas = fechas_ligera(x), ha = attr(x, "ha"), desde = format(attr(x, "desde"), "%d/%m/%Y")))
+  # another index on the same dates, only when it is asked for
+  indice_de <- reactiveVal("")
+  indice_task <- ExtendedTask$new(function(pol, fechas, items, indice, dev) {
+    hace <- function(pol, fechas, items, indice, dev, hilos) {
+      options(saywa.hilos = hilos)
+      if(!is.null(dev) && !"saywa" %in% loadedNamespaces())
+        suppressMessages(pkgload::load_all(dev, quiet = TRUE, export_all = FALSE, helpers = FALSE, attach_testthat = FALSE))
+      tryCatch(utils::getFromNamespace("saywa_fechas_indice", "saywa")(pol, fechas, items, indice), error = function(e) list(error = conditionMessage(e)))
+    }
+    if(use_mirai) mirai::mirai(hace(pol, fechas, items, indice, dev, hilos), hace = hace, pol = pol, fechas = fechas, items = items, indice = indice,
+                               dev = dev, hilos = saywa_hilos_app, .timeout = 120000, .compute = saywa_pozo) else
+      promises::promise_resolve(hace(pol, fechas, items, indice, NULL, 1L))
+  })
+  fechas_hechas <- function() if(identical(fechas_task$status(), "success")) { x <- tryCatch(fechas_task$result(), error = function(e) NULL); if(length(x) && is.null(x$error)) x }
+  indice_manda <- function(x) session$sendCustomMessage("saywafechas",
+    if(!is.null(x$error)) list(indice = "ndre", error = as.character(x$error)) else list(indice = "ndre", mas = fechas_ligera(x)))
+  observeEvent(input$fechas_indice, {
+    x <- fechas_hechas(); if(is.null(x) || identical(indice_task$status(), "running")) return()
+    if(identical(indice_de(), fechas_de()) && identical(indice_task$status(), "success")) { indice_manda(indice_task$result()); return() }
+    indice_de(fechas_de())
+    indice_task$invoke(attr(x, "pol"), attr(x, "fechas"), attr(x, "items"), "ndre", saywa_dev_path)
+  })
+  observe({
+    if(!indice_task$status() %in% c("success", "error")) return()
+    x <- tryCatch(indice_task$result(), error = function(e) list(error = "tard\u00f3 demasiado"))
+    if(identical(isolate(indice_de()), isolate(fechas_de()))) indice_manda(x)
+  })
+  output$dl_zonas <- downloadHandler(
+    filename = function() paste0("zonas_", input$fechas_sel$indice, "_", input$fechas_sel$fecha, ".kml"),
+    content = function(file) {
+      s <- input$fechas_sel
+      x <- if(identical(s$indice, "ndre")) indice_task$result() else fechas_hechas()
+      k <- Filter(function(z) identical(z$fecha, s$fecha), x); req(length(k) == 1)
+      saywa:::saywa_zonas_kml(saywa:::saywa_zonas(k[[1]]$pack), file, format(as.Date(s$fecha), "%d/%m/%Y"), toupper(s$indice))
+    })
+  outputOptions(output, "dl_zonas", suspendWhenHidden = FALSE)
   observeEvent(input$fechas_go, {
     g <- fechas_geo()
     if(is.null(g)) { session$sendCustomMessage("saywafechas", list(falta = TRUE)); return() }
@@ -1293,7 +1333,7 @@ function(input, output, session) {
     s <- site(); req(s$clima)
     tryCatch(saywa::saywa_thornthwaite(s$clima, lat = input$lat), error = function(e) NULL)
   })
-  output$thorn_plot <- renderPlot({
+  output$thorn_plot <- renderPlot(width = ancho("thorn_plot"), expr = {
     th <- thorn(); req(th)
     saywa::saywa_thornthwaite_plot(th, font = input$font)
   }, res = 96)
@@ -1311,7 +1351,7 @@ function(input, output, session) {
                                                           fuente = th$fuente)), file)
     })
 
-  output$site_plot <- renderPlot({
+  output$site_plot <- renderPlot(width = ancho("site_plot"), expr = {
     s <- site()
     req(s$clima)
     saywa::saywa_climate_plot(s$clima, font = input$font, altitud = s$altitud)
@@ -1338,7 +1378,7 @@ function(input, output, session) {
     })
   })
 
-  output$clima_extra_plot <- renderPlot({
+  output$clima_extra_plot <- renderPlot(width = ancho("clima_extra_plot"), expr = {
     x <- clima()
     validate(need(!is.null(x) && !is.null(x$campania), "Consulta el clima de la campa\u00f1a."))
     tryCatch(saywa::saywa_clima_extra_plot(x, font = input$font),
@@ -2001,8 +2041,15 @@ function(input, output, session) {
       div(class = "alert alert-warning py-2", icon("location-dot"),
           tr(sprintf("Tu punto cae donde SoilGrids no tiene suelo (ciudad, agua o roca): se us\u00f3 el suelo m\u00e1s cercano, a unos %s m. Para tu campo, pon el punto dentro de \u00e9l.", dm),
              sprintf("Your point falls where SoilGrids has no soil (city, water or rock): the nearest soil, about %s m away, was used. Put the point inside your field.", dm)))
+    # one cell of SoilGrids is 6.25 ha: how many different values a field can have
+    ha <- terreno_ha()
+    una <- if(!is.null(sg0)) div(class = "saywa-nota", icon("circle-info"), tr(
+      paste0(if(is.finite(ha) && ha < 6.25) sprintf("Tu terreno (%s ha) entra en una sola celda de SoilGrids (6.25 ha): este valor es el mismo para todo el lote. ", format(round(ha, 2))) else "SoilGrids da un valor cada 6.25 ha. ",
+             "Sirve de referencia y para el riego, no para decidir cu\u00e1nto fertilizante o cal aplicar: para eso pon tu an\u00e1lisis en el paso 2. Toma una muestra compuesta por cada zona del NDVI (Terreno > NDVI > Zonas)."),
+      paste0(if(is.finite(ha) && ha < 6.25) sprintf("Your field (%s ha) fits in one SoilGrids cell (6.25 ha): this value is the same for all of it. ", format(round(ha, 2))) else "SoilGrids gives one value every 6.25 ha. ",
+             "Use it as a reference and for irrigation, not to decide fertilizer or lime: for that enter your analysis in step 2. Take one composite sample per NDVI zone (Field > NDVI > Zones).")))
     tagList(
-      err, cerca,
+      err, cerca, una,
       div(class = "saywa-wx saywa-wx-now saywa-wx-riego",
           tile(if(is.na(w$textura)) "\u2014" else w$textura, "Textura", "Texture", "layer-group"),
           tile(f2(w$cc), "Cap. de campo (m\u00b3/m\u00b3)", "Field capacity", "droplet"),

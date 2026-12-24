@@ -1,7 +1,9 @@
 # NDVI of the field on its last clear dates, for the strip of dates of the map.
 # The same path as the sheet (clear date, Level-2A, smooth cells cut to the field),
 # so both give the same value. A list, oldest first, of: fecha, media, cambio (against
-# the date before), and the pictures "ndvi" and "dif" in Web Mercator with their corners
+# the date before), "val" (the values as a picture, see saywa_valor_png: the page gives
+# them their colours) and "pack" (the same values, packed, for the zones). The
+# attributes "items" and "fechas" let another index be computed without a new search
 saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa = 20) {
   pol <- sf::st_union(sf::st_geometry(sf::st_transform(terreno, 4326)))
   xy <- suppressWarnings(sf::st_coordinates(sf::st_centroid(pol)))
@@ -17,14 +19,23 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
   })
   desde <- attr(f, "desde"); items <- attr(f, "items"); f <- utils::head(f$fecha[f$despejada], n)
   if(!length(f)) stop("No hay fechas sin nubes sobre este terreno desde el ", format(desde, "%d/%m/%Y"), ". En la selva pasa en \u00e9poca de lluvias.", call. = FALSE)
+  out <- saywa_fechas_indice(pol, as.character(f), items, "ndvi")
+  attr(out, "desde") <- desde
+  out
+}
+
+# an index of the field on dates already found
+saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi") {
+  pol <- sf::st_union(sf::st_geometry(pol)); epsg <- sf::st_crs(pol)$epsg
+  ha <- as.numeric(sf::st_area(pol)) / 1e4
   bb <- as.numeric(sf::st_bbox(pol)); bb <- c(floor(bb[1:2] / 10) - 3, ceiling(bb[3:4] / 10) + 3) * 10
   # cells of 1 m for the edge, larger when the field is
   k <- c(10, 5, 2, 1)[findInterval(ha, c(0, 100, 400, 1600))]
   v <- terra::vect(sf::st_sf(geometry = sf::st_sfc(pol)))
   out <- list(); antes <- NULL
-  dd <- sort(as.character(f)); saywa_avisa(paste0(length(dd), "|leer"))
+  dd <- sort(fechas); saywa_avisa(paste0(length(dd), "|leer"))
   bandas <- saywa_en_paralelo(lapply(dd, function(d) list(d = d, it = Filter(function(i) substr(i$properties$datetime, 1, 10) == d, items))),
-                              saywa_ndvi_dia, bb = bb, epsg = epsg)
+                              saywa_ndvi_dia, bb = bb, epsg = epsg, indice = indice)
   for(j in seq_along(dd)) {
     d <- dd[j]; if(!inherits(bandas[[j]], "PackedSpatRaster")) next
     r <- terra::unwrap(bandas[[j]])
@@ -32,35 +43,64 @@ saywa_ndvi_fechas <- function(terreno, n = 6, dias = 400, segundos = 90, separa 
     r <- terra::mask(r, v)
     m <- terra::global(r, "mean", na.rm = TRUE)[1, 1]
     if(!is.finite(m)) next
-    out[[length(out) + 1]] <- list(
-      fecha = d, media = round(m, 3), cambio = if(is.null(antes)) NA_real_ else round(round(m, 2) - round(antes$m, 2), 2),
-      ndvi = saywa_color_png(r, c("#8c5a3c", "#b8860b", "#e6c800", "#f2e600", "#a8d000", "#4ca600", "#1e6e00"), c(0, 1)),
-      dif = if(is.null(antes)) NULL else saywa_color_png(r - antes$r, c("#b2182b", "#f4a582", "#f7f7f7", "#92c5de", "#2166ac"), c(-0.3, 0.3)))
-    antes <- list(r = r, m = m)
+    out[[length(out) + 1]] <- list(fecha = d, media = round(m, 3),
+      cambio = if(is.null(antes)) NA_real_ else round(round(m, 2) - round(antes, 2), 2),
+      val = saywa_valor_png(r), pack = terra::wrap(r))
+    antes <- m
   }
   if(!length(out)) stop("No se pudieron leer las im\u00e1genes de Sentinel-2. Prueba otra vez en unos minutos.", call. = FALSE)
-  attr(out, "desde") <- desde
+  attr(out, "ha") <- ha; attr(out, "items") <- items; attr(out, "fechas") <- dd; attr(out, "pol") <- pol
   out
 }
 
-# NDVI of one date, packed to come back from another process
-saywa_ndvi_dia <- function(x, bb, epsg) {
-  z <- tryCatch(saywa_s2_l2a(bb, epsg, "ndvi", fecha = x$d, it = x$it), error = function(e) NULL)
+# the index of one date, packed to come back from another process
+saywa_ndvi_dia <- function(x, bb, epsg, indice = "ndvi") {
+  z <- tryCatch(saywa_s2_l2a(bb, epsg, indice, fecha = x$d, it = x$it), error = function(e) NULL)
   if(is.null(z)) NULL else terra::wrap(z$r)
 }
 
-# picture of a raster with fixed colours, ready for the map: data URI and corners
-saywa_color_png <- function(r, colores, lim, max_px = 1200) {
+# the values of a raster (-1 to 1) as a picture for the map: 16 bits, the high ones in the
+# red and the low ones in the green; transparent, no data. Data URI and corners
+saywa_valor_png <- function(r, max_px = 1200) {
   saywa_need("png")
   f <- ceiling(max(dim(r)[1:2]) / max_px)
   if(f > 1) r <- terra::aggregate(r, f, "mean", na.rm = TRUE)
   r <- terra::project(r, "EPSG:3857", method = "near")
-  v <- terra::as.matrix(r, wide = TRUE)
-  s <- pmin(pmax((v - lim[1]) / diff(lim), 0), 1); s0 <- s; s0[is.na(s0)] <- 0
-  m <- array(c(grDevices::colorRamp(colores)(s0) / 255, !is.na(v)), c(dim(v), 4))
+  v <- terra::as.matrix(r, wide = TRUE); ok <- is.finite(v)
+  n <- round((pmin(pmax(v, -1), 1) + 1) / 2 * 65535); n[!ok] <- 0
+  m <- array(c((n %/% 256) / 255, (n %% 256) / 255, rep(0, length(n)), ok * 1), c(dim(v), 4))
   e <- terra::ext(r)
   esq <- sf::st_coordinates(sf::st_transform(sf::st_sfc(
     sf::st_point(c(e[1], e[4])), sf::st_point(c(e[2], e[4])), sf::st_point(c(e[2], e[3])), sf::st_point(c(e[1], e[3])), crs = 3857), 4326))
   list(url = paste0("data:image/png;base64,", jsonlite::base64_enc(png::writePNG(m))),
        esquinas = unname(lapply(1:4, function(i) as.numeric(esq[i, 1:2]))))
+}
+
+# zones of the field on one date: low and high are the cells more than `paso` below or
+# above the median of the field itself. An even field gives one zone, and that is the
+# answer. sf in degrees with zona, ha and a point inside the largest piece of each
+saywa_zonas <- function(r, paso = 0.05) {
+  if(inherits(r, "PackedSpatRaster")) r <- terra::unwrap(r)
+  me <- stats::median(terra::values(r, mat = FALSE), na.rm = TRUE)
+  z <- terra::ifel(r < me - paso, 1, terra::ifel(r > me + paso, 3, 2))
+  names(z) <- "k"
+  p <- sf::st_make_valid(sf::st_as_sf(terra::as.polygons(z)))
+  names(p)[1] <- "k"
+  p$zona <- c("Zona baja", "Zona media", "Zona alta")[p$k]
+  p$ha <- round(as.numeric(sf::st_area(p)) / 1e4, 3)
+  pt <- do.call(c, lapply(seq_len(nrow(p)), function(i) {
+    u <- suppressWarnings(sf::st_cast(sf::st_sfc(sf::st_geometry(p)[[i]], crs = sf::st_crs(p)), "POLYGON"))
+    suppressWarnings(sf::st_point_on_surface(u[which.max(sf::st_area(u))]))
+  }))
+  list(zonas = sf::st_transform(p[c("zona", "ha")], 4326), puntos = sf::st_transform(pt, 4326), mediana = me)
+}
+
+saywa_zonas_kml <- function(z, archivo, fecha = "", sigla = "NDVI") {
+  g <- c(sf::st_geometry(z$zonas), z$puntos)
+  n <- z$zonas$zona
+  x <- sf::st_sf(Name = c(n, paste("Muestreo", tolower(n))),
+                 Description = c(sprintf("%.2f ha. %s del %s; mediana del lote %.2f", z$zonas$ha, sigla, fecha, z$mediana),
+                                 rep("Punto de referencia: junta submuestras de toda la zona, no solo de aqui", length(n))), geometry = g)
+  sf::st_write(x, archivo, driver = "KML", quiet = TRUE, delete_dsn = file.exists(archivo))
+  invisible(archivo)
 }

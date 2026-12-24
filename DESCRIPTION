@@ -1,6 +1,6 @@
 Package: saywa
 Title: From the Experimental Design to the Field
-Version: 0.6.3
+Version: 0.6.4
 Authors@R: c(
     person("Bryan", "Chávez Velaisosa", , "7366989122@untrm.edu.pe",
            role = c("aut", "cre")),

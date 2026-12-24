@@ -25,8 +25,8 @@ saywa_plantilla_frames <- function(plantilla, paneles, croquis, n_lupas = 1, fot
 
     # main map left, insets in two columns at the right, title block below
     clasica = list(
-      main     = c(x = 0.015, y = 0.215, w = 0.585, h = 0.765),
-      legend   = c(x = 0.015, y = 0.025, w = 0.585, h = 0.175),
+      main     = c(x = 0.015, y = 0.240, w = 0.585, h = 0.740),
+      legend   = c(x = 0.015, y = 0.025, w = 0.585, h = 0.200),
       country  = c(x = 0.610, y = 0.565, w = 0.185, h = 0.415),
       dep      = c(x = 0.805, y = 0.565, w = 0.180, h = 0.415),
       province = if(croquis && on("croquis")) c(x = 0.610, y = 0.315, w = 0.185, h = 0.240)
@@ -38,8 +38,8 @@ saywa_plantilla_frames <- function(plantilla, paneles, croquis, n_lupas = 1, fot
     # big main map; one column at the right: country, first and second level,
     # title block (as the climate maps with a right column)
     columna = list(
-      main     = c(x = 0.015, y = 0.215, w = 0.660, h = 0.765),
-      legend   = c(x = 0.015, y = 0.025, w = 0.660, h = 0.175),
+      main     = c(x = 0.015, y = 0.240, w = 0.660, h = 0.740),
+      legend   = c(x = 0.015, y = 0.025, w = 0.660, h = 0.200),
       country  = c(x = 0.690, y = 0.640, w = 0.295, h = 0.340),
       # the province next to the main map, so its arrow is short
       dep      = c(x = 0.840, y = 0.355, w = 0.145, h = 0.275),
@@ -51,8 +51,8 @@ saywa_plantilla_frames <- function(plantilla, paneles, croquis, n_lupas = 1, fot
     # circle), the location maps and the title block
     circulos = {
       fr <- list(
-        main     = c(x = 0.015, y = 0.215, w = 0.600, h = 0.765),
-        legend   = c(x = 0.015, y = 0.025, w = 0.600, h = 0.175),
+        main     = c(x = 0.015, y = 0.240, w = 0.600, h = 0.740),
+        legend   = c(x = 0.015, y = 0.025, w = 0.600, h = 0.200),
         # the first level next to the main map, the country at the right
         country  = c(x = 0.810, y = 0.315, w = 0.175, h = 0.290),
         dep      = c(x = 0.630, y = 0.315, w = 0.175, h = 0.290),
@@ -75,12 +75,12 @@ saywa_plantilla_frames <- function(plantilla, paneles, croquis, n_lupas = 1, fot
     solo_mapa = {
       band <- on("leyenda") || on("cajetin")
       list(
-        main    = if(band) c(x = 0.015, y = 0.215, w = 0.970, h = 0.765)
+        main    = if(band) c(x = 0.015, y = 0.240, w = 0.970, h = 0.740)
                   else c(x = 0.015, y = 0.025, w = 0.970, h = 0.955),
-        legend  = c(x = 0.015, y = 0.025, w = if(on("cajetin")) 0.585 else 0.970, h = 0.175),
+        legend  = c(x = 0.015, y = 0.025, w = if(on("cajetin")) 0.585 else 0.970, h = 0.200),
         cajetin = c(x = if(on("leyenda")) 0.610 else 0.015, y = 0.025,
-                    w = if(on("leyenda")) 0.375 else 0.970, h = 0.175),
-        country = c(x = 0.800, y = if(band) 0.240 else 0.050, w = 0.170, h = 0.300)
+                    w = if(on("leyenda")) 0.375 else 0.970, h = 0.200),
+        country = c(x = 0.800, y = if(band) 0.265 else 0.050, w = 0.170, h = 0.300)
       )
     }
   )

@@ -348,3 +348,9 @@ body.con-franja .saywa-franja { display: block; margin: 0 0 14px; }
 .saywa-despues ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 9px 26px; }
 .saywa-despues li { display: flex; gap: 10px; font-size: 14.5px; line-height: 1.45; } .saywa-despues li :is(i, svg) { flex: none; width: 18px; margin-top: 3px; color: #325d88; }
 #an_tabla, #an_medias { overflow-x: auto; }
+
+.saywa-fechas-modo.indice + .saywa-fechas-modo { margin-left: 0; } .saywa-fechas-clave { flex-wrap: wrap; } .saywa-fechas-clave .dice { color: var(--t-txt); font-size: 13px; margin-left: 6px; }
+.saywa-fechas-clave .zona { display: inline-flex; align-items: center; gap: 6px; color: var(--t-txt); font-size: 13px; font-weight: 600; margin-right: 8px; } .saywa-fechas-clave .zona b { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
+.saywa-fechas-clave.zonas .dice { flex-basis: 100%; margin: 0; font-weight: 400; } .saywa-nota { display: flex; gap: 10px; padding: 11px 13px; margin-bottom: 12px; border-left: 3px solid #325d88; background: #eef3f7; border-radius: 0 8px 8px 0; font-size: 14.5px; line-height: 1.5; } .saywa-nota i { margin-top: 3px; color: #325d88; }
+@media (max-width: 767px) { .saywa-fechas-modo button { padding: 5px 9px; } .saywa-fechas-modo { margin-left: 0; } }
+@media (max-width: 767px) { #taller .saywa-fechas.ver { z-index: 7; } }

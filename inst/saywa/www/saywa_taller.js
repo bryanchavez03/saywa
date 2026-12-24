@@ -145,13 +145,40 @@
   }
 
   // ---- NDVI by date ---------------------------------------------------------------
-  var F = null, fSel = 0, fModo = 'ndvi';
+  var F = null, fSel = 0, fModo = 'lote', fInd = 'ndvi', fTurno = 0;
   function corta(f) {
     var m = tx('ene feb mar abr may jun jul ago set oct nov dic', 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec').split(' '), p = f.split('-');
     return Number(p[2]) + ' ' + m[p[1] - 1] + ' ' + p[0].slice(2);
   }
   // two decimals are shown: a change smaller than that is none
   function cambio(x) { return Math.abs(x) < 0.005 ? tx('igual', 'same') : signo(x); }
+  // the values of a date come as a picture (16 bits in red and green): here they get
+  // their colours, so each way of looking at them needs no new download
+  var RAMPA = ['#8c5a3c', '#b8860b', '#e6c800', '#f2e600', '#a8d000', '#4ca600', '#1e6e00'], RDIF = ['#b2182b', '#f4a582', '#f7f7f7', '#92c5de', '#2166ac'];
+  var ZONA = ['#c0392b', '#f3ead2', '#325d88'], PASO = 0.05;
+  function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+  function rampa(cs, t) { t = Math.max(0, Math.min(1, t)) * (cs.length - 1); var i = Math.min(cs.length - 2, Math.floor(t)), f = t - i; return cs[i].map(function (a, k) { return a + (cs[i + 1][k] - a) * f; }); }
+  function valores(x) {
+    if (!x.leido) x.leido = new Promise(function (ok, mal) {
+      var im = new Image(); im.onerror = mal; im.onload = function () {
+        var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+        var d = g.getImageData(0, 0, c.width, c.height).data, v = new Float32Array(d.length / 4), l = [];
+        for (var i = 0; i < v.length; i++) if (d[4 * i + 3] > 127) { v[i] = (d[4 * i] * 256 + d[4 * i + 1]) / 65535 * 2 - 1; l.push(v[i]); } else v[i] = NaN;
+        l.sort(function (a, b) { return a - b; }); var q = function (p) { return l[Math.round(p * (l.length - 1))]; };
+        ok({ w: c.width, h: c.height, v: v, n: l.length, p2: q(0.02), med: q(0.5), p98: q(0.98) });
+      }; im.src = x.val.url;
+    });
+    return x.leido;
+  }
+  function pinta(a, color) {
+    var c = document.createElement('canvas'); c.width = a.w; c.height = a.h; var g = c.getContext('2d'), m = g.createImageData(a.w, a.h);
+    for (var i = 0; i < a.v.length; i++) if (!isNaN(a.v[i])) { var p = color(a.v[i], i); if (p) { m.data[4 * i] = p[0]; m.data[4 * i + 1] = p[1]; m.data[4 * i + 2] = p[2]; m.data[4 * i + 3] = 255; } }
+    g.putImageData(m, 0, 0); return c.toDataURL();
+  }
+  // colours of the field itself: from its low to its high, and never less than 0.10 apart,
+  // or the noise of an even field would look like differences
+  function limites(a) { var lo = a.p2, hi = a.p98; if (hi - lo < 0.1) { var m = (lo + hi) / 2; lo = m - 0.05; hi = m + 0.05; } return [lo, hi]; }
+  function deZona(a, v) { return v < a.med - PASO ? 0 : v > a.med + PASO ? 2 : 1; }
   function signo(x) { return (x > 0 ? '+' : x < 0 ? '\u2212' : '') + Math.abs(x).toFixed(2); }
   function fechas() {
     var c = $id('taller-fechas'); if (!c) return;
@@ -175,31 +202,64 @@
       c.appendChild(el('div', 'saywa-fechas-msj' + (F.espera ? ' espera' : ''), F.error || F.texto || tx('Buscando fechas sin nubes sobre tu terreno. Si hay muchas nubes puede tardar un minuto o dos.', 'Looking for clear dates over your field. With many clouds it can take a minute or two.')));
       c.appendChild(cierra); return;
     }
-    var l = F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel];
-    if (fModo === 'dif' && !s.dif) fModo = 'ndvi';
+    if (fInd === 'ndre' && !(F.otros && F.otros.fechas)) {
+      if (F.otros && F.otros.error) { fInd = 'ndvi'; nota(tx('No se pudo calcular el NDRE: ', 'The NDRE could not be computed: ') + F.otros.error); F.otros = null; }
+      else {
+        c.appendChild(el('div', 'saywa-fechas-msj espera', tx('Calculando el NDRE de las mismas fechas...', 'Computing the NDRE of the same dates...'))); c.appendChild(cierra); return;
+      }
+    }
+    var l = fInd === 'ndre' ? F.otros.fechas : F.fechas; fSel = Math.min(fSel, l.length - 1); var s = l[fSel], ha = F.ha, SIG = fInd.toUpperCase(), hayDif = fSel > 0;
+    if (fModo === 'dif' && !hayDif) fModo = 'lote';
+    Shiny.setInputValue('fechas_sel', { indice: fInd, fecha: s.fecha });
     var h = el('div', 'saywa-fechas-cab');
-    h.appendChild(el('strong', null, 'NDVI ' + s.media.toFixed(2)));
-    h.appendChild(el('span', null, corta(s.fecha) + (s.dif ? ' \u00b7 ' + (Math.abs(s.cambio) < 0.005 ? tx('sin cambio', 'no change') : signo(s.cambio)) + tx(' desde ', ' since ') + corta(l[fSel - 1].fecha) : '')));
+    h.appendChild(el('strong', null, SIG + ' ' + s.media.toFixed(2)));
+    h.appendChild(el('span', null, corta(s.fecha) + (hayDif ? ' \u00b7 ' + (Math.abs(s.cambio) < 0.005 ? tx('sin cambio', 'no change') : signo(s.cambio)) + tx(' desde ', ' since ') + corta(l[fSel - 1].fecha) : '')));
     var g = el('div', 'saywa-fechas-modo');
-    [['ndvi', 'NDVI', 'NDVI'], ['dif', 'Cambio', 'Change']].forEach(function (m) {
-      var b = el('button', fModo === m[0] ? 'activo' : '', tx(m[1], m[2])); b.type = 'button'; b.disabled = m[0] === 'dif' && !s.dif; b.setAttribute('aria-pressed', fModo === m[0]);
+    var gi = el('div', 'saywa-fechas-modo indice'); gi.setAttribute('role', 'group'); gi.setAttribute('aria-label', tx('\u00cdndice', 'Index'));
+    [['ndvi', 'NDVI'], ['ndre', 'NDRE']].forEach(function (m) {
+      var b = el('button', fInd === m[0] ? 'activo' : '', m[1]); b.type = 'button'; b.setAttribute('aria-pressed', fInd === m[0]);
+      b.addEventListener('click', function () { if (fInd === m[0]) return; fInd = m[0]; if (fInd === 'ndre' && !(F.otros && F.otros.fechas)) Shiny.setInputValue('fechas_indice', Date.now(), { priority: 'event' }); fechas(); }); gi.appendChild(b);
+    });
+    [['lote', 'Mi lote', 'My field'], ['zonas', 'Zonas', 'Zones'], ['dif', 'Cambio', 'Change'], ['fija', '0 a 1', '0 to 1']].forEach(function (m) {
+      var b = el('button', fModo === m[0] ? 'activo' : '', tx(m[1], m[2])); b.type = 'button'; b.disabled = m[0] === 'dif' && !hayDif; b.title = { lote: tx('Colores entre lo m\u00e1s bajo y lo m\u00e1s alto de tu terreno', 'Colours from the lowest to the highest of your field'), zonas: tx('Parte tu terreno en zona baja, media y alta', 'Splits your field into low, middle and high'), dif: tx('Comparado con la fecha anterior', 'Against the date before'), fija: tx('Escala fija, para comparar con otros terrenos', 'Fixed scale, to compare with other fields') }[m[0]]; b.setAttribute('aria-pressed', fModo === m[0]);
       b.addEventListener('click', function () { fModo = m[0]; fechas(); }); g.appendChild(b);
     });
-    h.appendChild(g); h.appendChild(cierra); c.appendChild(h);
+    h.appendChild(gi); h.appendChild(g); h.appendChild(cierra); c.appendChild(h);
     var r = el('div', 'saywa-fechas-tira');
     l.forEach(function (x, i) {
       var b = el('button', 'saywa-fecha' + (i === fSel ? ' activo' : '')); b.type = 'button'; b.setAttribute('aria-pressed', i === fSel);
-      var im = document.createElement('img'); im.src = x.ndvi.url; im.alt = ''; b.appendChild(im);
+      var im = document.createElement('img'); im.alt = ''; valores(x).then(function (a) { if (!x.mini) { var R = RAMPA.map(rgb); x.mini = pinta(a, function (v) { return rampa(R, v); }); } im.src = x.mini; }); b.appendChild(im);
       b.appendChild(el('span', 'dia', corta(x.fecha))); var v = el('span', 'valor', x.media.toFixed(2));
-      if (x.dif) v.appendChild(el('i', Math.abs(x.cambio) < 0.005 ? '' : x.cambio < 0 ? 'baja' : 'sube', ' ' + cambio(x.cambio)));
+      if (i > 0) v.appendChild(el('i', Math.abs(x.cambio) < 0.005 ? '' : x.cambio < 0 ? 'baja' : 'sube', ' ' + cambio(x.cambio)));
       b.appendChild(v); b.addEventListener('click', function () { fSel = i; fechas(); }); r.appendChild(b);
     });
     c.appendChild(r);
     // few dates: it is the clouds, not a failure
     if (l.length < 3) c.appendChild(el('div', 'saywa-fechas-pocas', tx('Solo ' + l.length + (l.length === 1 ? ' fecha' : ' fechas') + ' sin nubes sobre tu terreno, revisando desde el ' + F.desde + '.', 'Only ' + l.length + ' clear dates over your field, looking back to ' + F.desde + '.')));
-    var k = el('div', 'saywa-fechas-clave ' + fModo); k.appendChild(el('span', null, fModo === 'dif' ? tx('baj\u00f3 0.3', 'down 0.3') : '0'));
-    k.appendChild(el('i')); k.appendChild(el('span', null, fModo === 'dif' ? tx('subi\u00f3 0.3', 'up 0.3') : '1')); c.appendChild(k);
-    window.saywa3dFecha(fModo === 'dif' ? s.dif : s.ndvi); capas();
+    var k = el('div', 'saywa-fechas-clave ' + fModo), turno = ++fTurno; c.appendChild(k);
+    var barra = function (a, b) { k.appendChild(el('span', null, a)); k.appendChild(el('i')); k.appendChild(el('span', null, b)); };
+    Promise.all([valores(s), hayDif ? valores(l[fSel - 1]) : null].concat(fModo === 'zonas' ? l.map(valores) : [])).then(function (z) {
+      if (turno !== fTurno || !F) return;
+      var a = z[0], R = (fModo === 'dif' ? RDIF : RAMPA).map(rgb), url;
+      if (fModo === 'lote') {
+        var L = limites(a); url = pinta(a, function (v) { return rampa(R, (v - L[0]) / (L[1] - L[0])); }); barra(L[0].toFixed(2), L[1].toFixed(2));
+        k.appendChild(el('span', 'dice', s.media > 0.85 && fInd === 'ndvi' ? tx('Vegetaci\u00f3n muy densa: aqu\u00ed el NDVI distingue poco, prueba NDRE.', 'Very dense vegetation: NDVI tells little here, try NDRE.') : a.p98 - a.p2 < 0.1 ? tx('Tu lote es parejo: las diferencias son peque\u00f1as.', 'Your field is even: the differences are small.') : tx('De lo m\u00e1s bajo a lo m\u00e1s alto de tu lote.', 'From the lowest to the highest of your field.')));
+      } else if (fModo === 'fija') { url = pinta(a, function (v) { return rampa(R, v); }); barra('0', '1'); }
+      else if (fModo === 'dif') { var b = z[1]; url = pinta(a, function (v, i) { return isNaN(b.v[i]) ? null : rampa(R, (v - b.v[i] + 0.3) / 0.6); }); barra(tx('baj\u00f3 0.3', 'down 0.3'), tx('subi\u00f3 0.3', 'up 0.3')); }
+      else {
+        var Z = ZONA.map(rgb), n = [0, 0, 0]; url = pinta(a, function (v) { var q = deZona(a, v); n[q]++; return Z[q]; });
+        [tx('Baja', 'Low'), tx('Media', 'Middle'), tx('Alta', 'High')].forEach(function (t, q) { var e = el('span', 'zona'), p = el('b'); p.style.background = ZONA[q]; e.appendChild(p); e.appendChild(document.createTextNode(t + ' ' + (ha * n[q] / a.n).toFixed(2) + ' ha (' + Math.round(100 * n[q] / a.n) + ' %)')); k.appendChild(e); });
+        // low again and again is the field; low once can be a cloud shadow or a recent work
+        var T = z.slice(2), min = Math.max(2, Math.ceil(T.length * 0.6)), rep = 0, igual = T.every(function (o) { return o.v.length === a.v.length; });
+        if (igual && T.length > 2) for (var i = 0; i < a.v.length; i++) { if (isNaN(a.v[i])) continue; var cu = 0; for (var o = 0; o < T.length; o++) if (T[o].v[i] < T[o].med - PASO) cu++; if (cu >= min) rep++; }
+        var txt = (n[0] + n[2]) / a.n < 0.03 ? tx('Tu lote es parejo en esta fecha: casi todo est\u00e1 a menos de 0.05 de su mediana (' + a.med.toFixed(2) + '). No hace falta manejarlo por zonas.', 'Your field is even on this date: nearly all of it is within 0.05 of its median (' + a.med.toFixed(2) + '). No need to manage it by zones.')
+          : rep / a.n > 0.005 ? tx((ha * rep / a.n).toFixed(2) + ' ha salen bajas en ' + min + ' o m\u00e1s de las ' + T.length + ' fechas: revisa eso primero.', (ha * rep / a.n).toFixed(2) + ' ha are low on ' + min + ' or more of the ' + T.length + ' dates: look at that first.')
+          : tx('Ninguna parte sale baja de forma repetida: puede ser algo reciente.', 'No part is low again and again: it may be something recent.');
+        k.appendChild(el('span', 'dice', txt + tx(' El mapa dice d\u00f3nde, no por qu\u00e9: m\u00edralo en campo.', ' The map says where, not why: check it in the field.')));
+        var ba = el('button', 'btn btn-sm btn-outline-primary', tx('Descargar zonas (KML)', 'Download zones (KML)')); ba.type = 'button'; ba.addEventListener('click', function () { var e = $id('dl_zonas'); if (e) e.click(); }); k.appendChild(ba);
+      }
+      window.saywa3dFecha({ url: url, esquinas: s.val.esquinas }); capas();
+    }).catch(function () { nota(tx('No se pudo dibujar esa fecha.', 'That date could not be drawn.')); });
     var a = r.querySelector('.activo'); r.scrollLeft = a.offsetLeft - r.clientWidth / 2 + a.offsetWidth / 2;
   }
   // after the example is loaded, its NDVI is asked by itself
@@ -219,10 +279,11 @@
           : tx('Fechas sin nubes: ' + d.avance + ' de 6. Revisando ' + d.por + ' hacia atr\u00e1s...', 'Clear dates: ' + d.avance + ' of 6. Looking back from ' + d.por + '...');
         var z = document.querySelector('.saywa-fechas-msj.espera'); if (z) z.textContent = F.texto; return;
       }
+      if (d.indice) { if (!F || !F.fechas) return; F.otros = { fechas: d.mas, error: d.error }; fechas(); return; }
       if (d.borra) F = null; else F = d;
-      if (F && F.fechas) { fSel = F.fechas.length - 1; fModo = 'ndvi'; }
+      if (F && F.fechas) { fSel = F.fechas.length - 1; fModo = 'lote'; fInd = 'ndvi'; }
       fechas();
-      if (F && F.fechas && mapaListo()) { mapaListo().resize(); var e = F.fechas[0].ndvi.esquinas; mapaListo().fitBounds([[e[3][0], e[3][1]], [e[1][0], e[1][1]]], { padding: movil() ? { top: 24, bottom: 34, left: 24, right: 72 } : { top: 66, bottom: 40, left: 70, right: 70 }, maxZoom: 18, pitch: 0, bearing: 0, duration: 700 }); }
+      if (F && F.fechas && mapaListo()) { mapaListo().resize(); var e = F.fechas[0].val.esquinas; mapaListo().fitBounds([[e[3][0], e[3][1]], [e[1][0], e[1][1]]], { padding: movil() ? { top: 24, bottom: 34, left: 24, right: 72 } : { top: 66, bottom: 40, left: 70, right: 70 }, maxZoom: 18, pitch: 0, bearing: 0, duration: 700 }); }
     });
   });
 

@@ -1,3 +1,11 @@
+# saywa 0.6.4 (en desarrollo)
+
+* NDVI por fechas, para decidir: "Mi lote" reparte los colores entre lo más bajo y lo más alto de tu terreno; "Zonas" lo parte en baja, media y alta con sus hectáreas, dice qué parte sale baja en varias fechas y la descarga en KML con puntos de muestreo. Si el lote es parejo, lo dice.
+* NDRE en las mismas fechas, para vegetación densa, donde el NDVI ya no distingue.
+* Lámina: la leyenda del índice pasó al panel de leyenda y ya no tapa el mapa; las fuentes salen completas; la letra es más grande para que se lea en A4; el QR y los títulos no se salen en la plantilla Columna.
+* Suelo: avisa cuando todo tu terreno cabe en una sola celda de SoilGrids.
+* Los gráficos de una sección cerrada ya no llenan la consola con errores de libpng.
+
 # saywa 0.6.3 (en desarrollo)
 
 * Dron pregunta qué archivo tienes (foto normal, multiespectral o altura) y muestra solo ese botón, con pistas para reconocerlo. Antes de analizar ya dice qué herramientas aparecerán.

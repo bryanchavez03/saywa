@@ -406,6 +406,10 @@ saywa_map <- function(georef,
                       context = c(sf::st_geometry(department[department$name != place$provincia, ]),
                                   sf::st_geometry(country[country$name != place$departamento, ])))
 
+  # in a narrow frame the name goes in two lines: in one it left the sheet
+  angosto <- function(p, f) if(!is.null(p) && !is.null(f) && f[["w"]] < 0.16) p + ggplot2::labs(title = sub(" de ", "\nde ", p$labels$title)) else p
+  p_department <- angosto(p_department, frames$dep); p_province <- angosto(p_province, frames$province)
+
   # experimental layout -------------------------------------------------------
 
   layout_utm <- sf::st_transform(georef, epsg_utm)
@@ -435,7 +439,7 @@ saywa_map <- function(georef,
     light <- 0.299 * rgb[1, ] + 0.587 * rgb[2, ] + 0.114 * rgb[3, ]
     ggplot2::annotate("text", x = xy[, 1], y = xy[, 2],
                       label = as.character(layout_utm[[label_col]]),
-                      family = font_family, size = 1.9,
+                      family = font_family, size = 2.2,
                       color = ifelse(light < 0.5, "white", "grey10"))
   }
 
@@ -454,7 +458,7 @@ saywa_map <- function(georef,
     ggplot2::theme(
       legend.position = "bottom",
       legend.key.size = ggplot2::unit(0.25, "cm"),
-      legend.text = ggplot2::element_text(family = font_family, size = 5.5),
+      legend.text = ggplot2::element_text(family = font_family, size = 6.5),
       legend.margin = ggplot2::margin(0, 0, 0, 0)
     ) +
     # long treatment names (varieties) go in two columns so none is cut
@@ -479,7 +483,8 @@ saywa_map <- function(georef,
   es_indice <- fondo %in% names(saywa_indices())
   saywa_progress(0.45, "Descargando el fondo del mapa")
   ndvi_layer <- if(es_indice) {
-    saywa_ndvi_fondo(extent, district_utm, font_family, indice = fondo, estilo = indice_estilo)
+    saywa_ndvi_fondo(extent, district_utm, font_family, indice = fondo, estilo = indice_estilo,
+                     clave_dentro = !show_panel("leyenda") || is.null(frames$legend))
   } else if(fondo == "altitud") {
     saywa_dem_fondo(extent, district_utm, font_family)
   } else if(fondo == "pendiente") {
@@ -586,15 +591,15 @@ saywa_map <- function(georef,
     ) +
     ggplot2::theme_bw(base_size = 10, base_family = font_family) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(face = "bold", size = 12),
-      plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30"),
+      plot.title = ggplot2::element_text(face = "bold", size = 14),
+      plot.subtitle = ggplot2::element_text(size = 10, color = "grey30"),
       panel.grid = if("cuadricula" %in% elementos)
         ggplot2::element_line(color = "grey55", linewidth = 0.12) else ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(fill = NA, color = "black",
                                            linewidth = 0.8),
       panel.ontop = TRUE,
       panel.background = ggplot2::element_blank(),
-      axis.text = ggplot2::element_text(color = "black", size = 6.5),
+      axis.text = ggplot2::element_text(color = "black", size = 8),
       axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
       axis.ticks.length = ggplot2::unit(-0.12, "cm")
     )
@@ -647,23 +652,14 @@ saywa_map <- function(georef,
     font_family = font_family,
     style = style,
     col_site = col_site,
-    info = stats::setNames(
-      c("WGS 84",
-        "UTM",
-        paste0(zone, if(lat < 0) " Sur" else " Norte", " (EPSG:", epsg_utm, ")"),
-        paste0(zone * 6 - 183, "\u00b0"),
-        "0\u00b0",
-        "500 000 m",
-        if(lat < 0) "10 000 000 m" else "0 m",
-        "0.9996",
-        "metros",
-        sprintf("%.5f\u00b0, %.5f\u00b0", lat, lon)),
-      c("Datum", "Proyecci\u00f3n", "Zona", "Meridiano central",
-        "Latitud de origen", "Falso este", "Falso norte", "Factor de escala",
-        "Unidades", "Centro del \u00e1rea")
-    ),
+    info = c(
+      "Sistema" = paste0("WGS 84, UTM ", zone, if(lat < 0) " Sur" else " Norte", " (EPSG:", epsg_utm, ")"),
+      "Meridiano central" = paste0(zone * 6 - 183, "\u00b0, factor de escala 0.9996"),
+      "Falso este / norte" = paste0("500 000 m / ", if(lat < 0) "10 000 000 m" else "0 m"),
+      "Latitud de origen" = "0\u00b0, unidades en metros",
+      "Centro del \u00e1rea" = sprintf("%.5f\u00b0, %.5f\u00b0", lat, lon)),
+    clave = attr(ndvi_layer, "clave"), ancho_cm = if(is.null(frames$legend)) 24.6 else frames$legend[["w"]] * width,
     sources = paste(sources, collapse = ", "),
-    qr = NULL,
     roads = !is.null(roads),
     rivers = !is.null(layers$rios)
   )
@@ -683,6 +679,7 @@ saywa_map <- function(georef,
     font_family = font_family,
     accent = style$accent,
     aspect = (frames$cajetin[["w"]] * width) / (frames$cajetin[["h"]] * height),
+    ancho_cm = frames$cajetin[["w"]] * width, alto_cm = frames$cajetin[["h"]] * height,
     institution = institution,
     title = title,
     project = project,
@@ -831,15 +828,15 @@ saywa_palette <- function(values,
 saywa_theme_panel <- function(font_family) {
   ggplot2::theme_void(base_family = font_family) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(face = "bold", size = 9,
+      plot.title = ggplot2::element_text(face = "bold", size = 10,
                                          margin = ggplot2::margin(b = 3)),
-      plot.subtitle = ggplot2::element_text(size = 7, color = "grey35",
+      plot.subtitle = ggplot2::element_text(size = 8, color = "grey35",
                                             margin = ggplot2::margin(b = 3)),
       panel.border = ggplot2::element_rect(fill = NA, color = "grey20",
                                            linewidth = 0.5),
       panel.grid = ggplot2::element_line(color = "grey82", linewidth = 0.15,
                                          linetype = "dotted"),
-      axis.text = ggplot2::element_text(size = 5, color = "grey35"),
+      axis.text = ggplot2::element_text(size = 6.5, color = "grey35"),
       axis.text.y = ggplot2::element_text(angle = 90, hjust = 0.5),
       plot.margin = ggplot2::margin(4, 4, 4, 4)
     )
@@ -927,121 +924,77 @@ saywa_format_scale <- function(x) {
   formatC(x, format = "d", big.mark = " ")
 }
 
-saywa_legend <- function(font_family, style, col_site, info, sources, qr = NULL,
-                         roads = FALSE, rivers = FALSE) {
+# `clave`: key of the index of the map (see saywa_ndvi_fondo). Sizes are for the A3
+# sheet: at A4 (0.71) the smallest text stays at 5 points
+saywa_legend <- function(font_family, style, col_site, info, sources,
+                         roads = FALSE, rivers = FALSE, clave = NULL, ancho_cm = 24.6) {
 
-  txt <- 2.6             # ~7.5 pt
-  y_head <- 0.72
-  y <- c(0.55, 0.39, 0.23)
+  txt <- 3.05
+  y_head <- 0.755
+  y <- c(0.60, 0.44, 0.28)
+  corte <- if(is.null(clave)) 0.50 else 0.62
+  # room for a text of `size` in `w` (fraction of the panel): smaller if it does not fit
+  cabe <- function(label, size, w) min(size, w * ancho_cm / (max(nchar(label)) * 0.052))
+  ink <- function(x, y, label, size, ...) ggplot2::annotate("text", x = x, y = y, label = label, family = font_family, size = size, hjust = 0, ...)
+  header <- function(xmin, xmax, label) list(
+    ggplot2::annotate("segment", x = xmin, xend = xmax, y = 0.86, yend = 0.86, color = "black", linewidth = 0.6),
+    ggplot2::annotate("text", x = (xmin + xmax) / 2, y = 0.93, label = label, family = font_family, fontface = "bold", size = 3.7, color = style$accent))
+  cm <- 1 / ancho_cm
+  group <- function(x, w, title) list(ink(x, y_head, title, 3.2, fontface = "bold"),
+    ggplot2::annotate("segment", x = x, xend = x + w, y = y_head - 0.065, yend = y_head - 0.065, color = "grey60", linewidth = 0.3))
+  item <- function(x, row, label, ...) ink(x + 0.95 * cm, y[row], label, txt, ...)
+  line <- function(x, row, ...) ggplot2::annotate("segment", x = x, xend = x + 0.7 * cm, y = y[row], yend = y[row], ...)
 
-  header <- function(xmin, xmax, label) {
-    list(
-      ggplot2::annotate("segment", x = xmin, xend = xmax, y = 0.86,
-                        yend = 0.86, color = "black", linewidth = 0.6),
-      ggplot2::annotate("text", x = (xmin + xmax) / 2, y = 0.93, label = label,
-                        family = font_family, fontface = "bold", size = 3.4,
-                        color = style$accent)
-    )
-  }
-
-  group <- function(x, title) {
-    list(
-      ggplot2::annotate("text", x = x, y = y_head, label = title,
-                        family = font_family, fontface = "bold", size = 2.8,
-                        hjust = 0),
-      ggplot2::annotate("segment", x = x, xend = x + 0.14, y = y_head - 0.07,
-                        yend = y_head - 0.07, color = "grey60", linewidth = 0.3)
-    )
-  }
-
-  item <- function(x, row, label, ...) {
-    ggplot2::annotate("text", x = x + 0.032, y = y[row], label = label,
-                      family = font_family, size = txt, hjust = 0, ...)
-  }
-
-  line <- function(x, row, ...) {
-    ggplot2::annotate("segment", x = x, xend = x + 0.024, y = y[row],
-                      yend = y[row], ...)
-  }
-
-  x1 <- 0.015; x2 <- 0.175; x3 <- 0.335
-  split1 <- 0.50; split2 <- if(is.null(qr)) 1 else 0.80
+  x1 <- 0.4 * cm; x2 <- x1 + 4.3 * cm; x3 <- x2 + 4.0 * cm
 
   p <- ggplot2::ggplot() +
-    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1,
-                      fill = "white", color = "black", linewidth = 0.6) +
-    header(0, split1, "LEYENDA") +
-    group(x1, "L\u00edmites") +
-    ggplot2::annotate("point", x = x1 + 0.012, y = y[1], shape = 21,
-                      fill = col_site, color = "white", size = 3.3, stroke = 0.8) +
+    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1, fill = "white", color = "black", linewidth = 0.6) +
+    header(0, corte, "LEYENDA") +
+    group(x1, 3.8 * cm, if(rivers) "L\u00edmites y r\u00edos" else "L\u00edmites") +
+    ggplot2::annotate("point", x = x1 + 0.35 * cm, y = y[1], shape = 21, fill = col_site, color = "white", size = 3.6, stroke = 0.8) +
     item(x1, 1, "\u00c1rea de estudio") +
     line(x1, 2, color = "grey10", linewidth = 0.7, linetype = "4212") +
     item(x1, 2, "L\u00edmite distrital")
+  if(rivers) p <- p + line(x1, 3, color = style$river, linewidth = 0.7) +
+    item(x1, 3, "R\u00edo / quebrada", fontface = "italic", color = style$river)
+  if(roads) p <- p +
+    group(x2, 3.4 * cm, "Red vial") +
+    line(x2, 1, color = "grey20", linewidth = 1.7) + line(x2, 1, color = style$roads[["nacional"]], linewidth = 1.1) + item(x2, 1, "Nacional") +
+    line(x2, 2, color = "grey25", linewidth = 1.3) + line(x2, 2, color = style$roads[["departamental"]], linewidth = 0.8) + item(x2, 2, "Departamental") +
+    line(x2, 3, color = style$roads[["vecinal"]], linewidth = 0.4, linetype = "22") + item(x2, 3, "Vecinal")
 
-  if(roads) {
-    p <- p +
-      group(x2, "Red vial") +
-      line(x2, 1, color = "grey20", linewidth = 1.7) +
-      line(x2, 1, color = style$roads[["nacional"]], linewidth = 1.1) +
-      item(x2, 1, "Nacional") +
-      line(x2, 2, color = "grey25", linewidth = 1.3) +
-      line(x2, 2, color = style$roads[["departamental"]], linewidth = 0.8) +
-      item(x2, 2, "Departamental") +
-      line(x2, 3, color = style$roads[["vecinal"]], linewidth = 0.35, linetype = "22") +
-      item(x2, 3, "Vecinal")
+  # key of the index: its ramp with the real values, or its classes
+  if(!is.null(clave)) {
+    x3 <- if(roads) x3 else x2; w3 <- corte - x3 - 0.3 * cm
+    p <- p + group(x3, w3, clave$titulo)
+    if(!is.null(clave$rampa)) {
+      yy <- 0.40; h <- 0.13
+      p <- p + ink(x3, 0.625, clave$detalle[1], cabe(clave$detalle[1], 2.8, w3)) +
+        ggplot2::annotation_raster(matrix(clave$rampa, nrow = 1), xmin = x3, xmax = x3 + w3, ymin = yy, ymax = yy + h, interpolate = TRUE) +
+        ggplot2::annotate("rect", xmin = x3, xmax = x3 + w3, ymin = yy, ymax = yy + h, fill = NA, color = "grey30", linewidth = 0.25) +
+        ggplot2::annotate("text", x = c(x3, x3 + w3), y = yy - 0.085, label = sprintf(c("Bajo %.2f", "Alto %.2f"), clave$limites), family = font_family,
+                          size = txt, hjust = c(0, 1), fontface = "bold") +
+        ink(x3, 0.13, clave$detalle[2], cabe(clave$detalle[2], 2.7, w3), color = "grey30")
+    } else {
+      n <- length(clave$textos); ys <- seq(0.625, 0.16, length.out = max(n, 5))[seq_len(n)]
+      p <- p + ggplot2::annotate("rect", xmin = x3, xmax = x3 + 0.6 * cm, ymin = ys - 0.045, ymax = ys + 0.045, fill = clave$colores, color = "grey30", linewidth = 0.2) +
+        ink(x3 + 0.8 * cm, ys, clave$textos, cabe(clave$textos, 2.8, w3 - 0.8 * cm)) +
+        ink(x3, 0.055, clave$detalle[2], 2.4, color = "grey30")
+    }
   }
 
-  if(rivers) {
-    p <- p +
-      group(x3, "Hidrograf\u00eda") +
-      line(x3, 1, color = style$river, linewidth = 0.6) +
-      item(x3, 1, "R\u00edo / quebrada", fontface = "italic", color = style$river)
-  }
-
-  # spatial reference -------------------------------------------------------
-
-  half <- ceiling(length(info) / 2)
-  col_x <- c(split1 + 0.012, split1 + (split2 - split1) / 2 + 0.006)
-  rows <- seq(0.76, 0.16, length.out = half)
-
-  ref_x <- rep(col_x, each = half)[seq_along(info)]
-  ref_y <- rep(rows, 2)[seq_along(info)]
-  label_w <- (split2 - split1) / 2 * 0.46
-
-  p <- p +
-    ggplot2::annotate("segment", x = split1, xend = split1, y = 0, yend = 1,
-                      color = "black", linewidth = 0.6) +
-    header(split1, split2, "REFERENCIA ESPACIAL") +
-    ggplot2::annotate("text", x = ref_x, y = ref_y, label = names(info),
-                      family = font_family, fontface = "bold", size = 2.3,
-                      hjust = 0, color = "grey25") +
-    ggplot2::annotate("text", x = ref_x + label_w, y = ref_y,
-                      label = unname(info), family = font_family, size = 2.3,
-                      hjust = 0) +
-    ggplot2::annotate("text", x = split1 + 0.012, y = 0.055,
-                      label = paste("Fuentes:", sources, "\u00b7 Elaborado con saywa (R)"),
-                      family = font_family, size = 2.1, hjust = 0,
-                      color = "grey30")
-
-  # qr code -----------------------------------------------------------------
-
-  if(!is.null(qr)) {
-
-    image <- ifelse(qr, "black", "white")
-
-    p <- p +
-      ggplot2::annotate("segment", x = split2, xend = split2, y = 0, yend = 1,
-                        color = "black", linewidth = 0.6) +
-      header(split2, 1, "UBICACI\u00d3N") +
-      ggplot2::annotation_raster(image, xmin = 0.843, xmax = 0.957,
-                                 ymin = 0.25, ymax = 0.79,
-                                 interpolate = FALSE) +
-      ggplot2::annotate("text", x = 0.90, y = 0.13,
-                        label = "Escanea para abrir en Google Maps",
-                        family = font_family, size = 2.1, color = "grey25")
-  }
-
-  p +
+  # spatial reference, one datum per row, and the sources complete
+  xr <- corte + 0.35 * cm; wr <- 1 - xr - 0.3 * cm
+  fu <- strwrap(paste0("Fuentes: ", sources, ". Elaborado con saywa (R)."), width = floor(wr * ancho_cm / (2.55 * 0.050)))
+  ys <- seq(0.775, 0.36, length.out = length(info))
+  tam <- min(txt, wr * ancho_cm / (max(nchar(names(info))) * 0.058 + max(nchar(info)) * 0.053))
+  p + ggplot2::annotate("segment", x = corte, xend = corte, y = 0, yend = 1, color = "black", linewidth = 0.6) +
+    header(corte, 1, "REFERENCIA ESPACIAL") +
+    ink(xr, ys, names(info), tam, fontface = "bold", color = "grey25") +
+    ink(xr + max(nchar(names(info))) * tam * 0.058 * cm, ys, unname(info), tam) +
+    ggplot2::annotate("segment", x = xr, xend = 1 - 0.3 * cm, y = 0.29, yend = 0.29, color = "grey70", linewidth = 0.25) +
+    ggplot2::annotate("text", x = xr, y = 0.25, label = paste(fu, collapse = "\n"), family = font_family, size = if(length(fu) > 3) 2.2 else 2.55,
+                      hjust = 0, vjust = 1, lineheight = 0.95, color = "grey30") +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void()
 }
@@ -1069,7 +1022,12 @@ saywa_qr_matrix <- function(text) {
 
 saywa_cajetin <- function(font_family, accent, aspect, institution, title,
                           project, author, advisor, place, scale, date, sheet,
-                          zone, qr = NULL, roles = c("Tesista:", "Asesor:")) {
+                          zone, qr = NULL, roles = c("Tesista:", "Asesor:"),
+                          ancho_cm = 13, alto_cm = 7.1) {
+
+  # the text grows with the block, and a long one shrinks to fit
+  k <- max(0.8, min(1.2, ancho_cm / 13, alto_cm / 7.1))
+  cabe <- function(x, size, w) min(size * k, w * ancho_cm / (max(1, nchar(x)) * 0.060))
 
   value <- function(x) if(is.null(x) || !nzchar(x)) "\u2014" else x
   # a longer role goes over the name, not beside it
@@ -1084,13 +1042,13 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     ggplot2::annotate("segment", x = x, xend = x, y = y0, yend = y1,
                       color = "black", linewidth = 0.5)
   }
-  cell <- function(x, y, label, value, size = 2.9) {
+  cell <- function(x, y, label, value, size = 3.0) {
     list(
       ggplot2::annotate("text", x = x, y = y + 0.045, label = label,
-                        family = font_family, size = 2.2, hjust = 0,
+                        family = font_family, size = 2.5 * k, hjust = 0,
                         color = "grey30"),
       ggplot2::annotate("text", x = x + 0.01, y = y - 0.03, label = value,
-                        family = font_family, fontface = "bold", size = size,
+                        family = font_family, fontface = "bold", size = size * k,
                         hjust = 0, color = ink)
     )
   }
@@ -1124,34 +1082,34 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
                       hjust = 0, color = red) +
     ggplot2::annotate("text", x = 0.107, y = 0.825,
                       label = "DEL DISE\u00d1O EXPERIMENTAL AL TERRENO",
-                      family = font_family, size = 2.1, hjust = 0,
+                      family = font_family, size = 2.2 * k, hjust = 0,
                       color = "grey35") +
     hl(0.78, 0, text_w) +
 
     # institution and title ----------------------------------------------------
     ggplot2::annotate("text", x = text_w / 2, y = 0.725,
                       label = toupper(value(institution)),
-                      family = font_family, size = 2.6, color = "grey25") +
+                      family = font_family, size = cabe(value(institution), 2.8, text_w - 0.04), color = "grey25") +
     ggplot2::annotate("text", x = text_w / 2, y = 0.645, label = toupper(title),
-                      family = font_family, fontface = "bold", size = 3.6,
+                      family = font_family, fontface = "bold", size = cabe(title, 3.7, (text_w - 0.03) * 0.88),
                       color = ink) +
     ggplot2::annotate("text", x = text_w / 2, y = 0.575, label = place,
-                      family = font_family, size = 2.6, color = "grey25") +
+                      family = font_family, size = cabe(place, 2.8, text_w - 0.04), color = "grey25") +
     hl(0.53, 0, text_w) +
 
     # project --------------------------------------------------------------------
     ggplot2::annotate("text", x = 0.02, y = 0.485, label = "PROYECTO",
-                      family = font_family, fontface = "bold", size = 2.4,
+                      family = font_family, fontface = "bold", size = 2.6 * k,
                       hjust = 0, color = red) +
     ggplot2::annotate("text", x = 0.02, y = 0.425, label = value(project),
-                      family = font_family, size = 2.8, hjust = 0) +
+                      family = font_family, size = cabe(value(project), 3.0, 0.94), hjust = 0) +
     hl(0.37) +
 
     # reference | scale | date | sheet --------------------------------------------
     ggplot2::annotate("text", x = 0.02, y = c(0.32, 0.265, 0.21),
                       label = c("S.C. UTM", "Datum WGS 84",
                                 paste("Zona", zone)),
-                      family = font_family, size = 2.4, hjust = 0) +
+                      family = font_family, size = 2.6 * k, hjust = 0) +
     vl(0.27, 0.17, 0.37) +
     cell(0.29, 0.27, "Escala:", scale) +
     vl(0.52, 0.17, 0.37) +
@@ -1165,12 +1123,12 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     # people -------------------------------------------------------------------
     ggplot2::annotate("text", x = c(0.02, 0.52), y = if(arriba) 0.125 else 0.085,
                       label = roles,
-                      family = font_family, size = 2.3, hjust = 0,
+                      family = font_family, size = 2.6 * k, hjust = 0,
                       color = "grey30") +
     ggplot2::annotate("text", x = if(arriba) c(0.02, 0.52) else c(0.11, 0.605),
                       y = if(arriba) 0.055 else 0.085,
                       label = c(value(author), value(advisor)),
-                      family = font_family, fontface = "bold", size = 2.6,
+                      family = font_family, fontface = "bold", size = c(cabe(value(author), 2.9, if(arriba) 0.46 else 0.375), cabe(value(advisor), 2.9, if(arriba) 0.46 else 0.375)),
                       hjust = 0) +
     vl(0.50, 0, 0.17)
 
@@ -1180,19 +1138,20 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
     image <- ifelse(qr, "black", "white")
 
     # keep the qr square on paper: aspect = width / height of the cajetin
-    qr_h <- 0.46
-    qr_w <- qr_h / aspect
+    qr_w <- min(0.46 / aspect, 1 - text_w - 0.03)
+    qr_h <- qr_w * aspect
+    qr_y <- 0.72 - qr_h / 2
     qr_x <- (text_w + 1) / 2
 
     p <- p +
       vl(text_w, 0.37, 1) +
       ggplot2::annotation_raster(image, xmin = qr_x - qr_w / 2,
                                  xmax = qr_x + qr_w / 2,
-                                 ymin = 0.49, ymax = 0.49 + qr_h,
+                                 ymin = qr_y, ymax = qr_y + qr_h,
                                  interpolate = FALSE) +
       ggplot2::annotate("text", x = 0.87, y = 0.42,
                         label = "Ubicaci\u00f3n en Google Maps",
-                        family = font_family, size = 2.1, color = "grey30")
+                        family = font_family, size = 2.3 * k, color = "grey30")
   }
 
   p +
@@ -1615,7 +1574,7 @@ saywa_accents <- c(
 # five-class red-to-green legend, shown only inside the district over the
 # satellite image, with the share of each class
 saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi",
-                             estilo = "continuo") {
+                             estilo = "continuo", clave_dentro = TRUE) {
 
   info <- saywa_index_info(indice)
   for(p in c("curl", "jsonlite", "terra")) {
@@ -1670,7 +1629,7 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   # smooth; the legend gives the real high and low values. VHI keeps its
   # classes: its 4 km cells are what NOAA gives.
   if(identical(estilo, "continuo") && info$id != "vhi" && any(!is.na(v))) {
-    return(saywa_index_stretch(v, info, bb, area, extent, font_family, fecha))
+    return(saywa_index_stretch(v, info, bb, area, extent, font_family, fecha, clave_dentro))
   }
 
   # five classes with sharp edges, as in ArcGIS NDVI maps
@@ -1682,6 +1641,14 @@ saywa_ndvi_fondo <- function(extent, area, font_family = "sans", indice = "ndvi"
   n <- tabulate(k[!is.na(v)], nbins = nrow(cl))
   pct <- if(sum(n) > 0) round(100 * n / sum(n)) else rep(0, nrow(cl))
   lab <- paste0(format(cl$desde), " a ", format(cl$hasta), "  ", cl$clase, " (", pct, " %)")
+
+  # the key goes to the legend of the sheet; inside the map it hid part of it
+  if(!clave_dentro) return(structure(list(
+    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                               ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = FALSE)),
+    clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0(if(info$id == "vhi") "NOAA" else "Sentinel-2", ", ", info$res,
+                                                                      if(!is.null(fecha)) paste0(", ", format(fecha, "%d/%m/%Y")))),
+                 colores = cl$color, textos = paste0(cl$desde, " a ", cl$hasta, "  ", cl$clase, " (", pct, " %)"))))
 
   # legend "NDVI" with the classes, in the corner that hides the least of the
   # district (the north arrow is top right, the scale bar bottom left)
@@ -1729,7 +1696,8 @@ saywa_titulo <- function(nivel, nombre) {
   if(startsWith(tolower(nombre), tolower(nivel))) nombre else paste(nivel, "de", nombre)
 }
 
-saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL) {
+saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans", fecha = NULL,
+                                clave_dentro = TRUE) {
   dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
   q <- stats::quantile(v, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
   if(!all(is.finite(q)) || q[2] <= q[1]) q <- range(v, na.rm = TRUE) + c(-1e-6, 1e-6)
@@ -1739,6 +1707,13 @@ saywa_index_stretch <- function(v, info, bb, area, extent, font_family = "sans",
   ok <- !is.na(t)
   col[ok] <- grDevices::rgb(ramp(t[ok]), maxColorValue = 255)
   image <- matrix(col, nrow = nrow(v), ncol = ncol(v))
+
+  # the two ends of the ramp are the 2 % and the 98 % of the values: what is written
+  if(!clave_dentro) return(structure(list(
+    ggplot2::annotation_raster(image, xmin = bb[["xmin"]], xmax = bb[["xmax"]],
+                               ymin = bb[["ymin"]], ymax = bb[["ymax"]], interpolate = TRUE)),
+    clave = list(titulo = info$sigla, detalle = c(info$nombre, paste0("Sentinel-2 L1C, ", info$res, ". Sin correcci\u00f3n atmosf\u00e9rica")),
+                 rampa = grDevices::rgb(ramp(seq(0, 1, length.out = 100)), maxColorValue = 255), limites = q)))
 
   # legend: gradient from high (top) to low, real values of the district
   lw <- dx * 0.27; lh <- dy * 0.30

@@ -16,13 +16,33 @@ test_that("the NDVI by date is that of the field, oldest first, with its change"
   x <- saywa_ndvi_fechas(p, separa = 5)
   # the cloudy one is left out
   expect_equal(vapply(x, `[[`, "", "fecha"), as.character(Sys.Date() - c(13, 3)))
-  expect_equal(vapply(x, `[[`, 1, "media"), c(0.5, 0.8)); expect_equal(x[[2]]$cambio, 0.3); expect_null(x[[1]]$dif)
+  expect_equal(vapply(x, `[[`, 1, "media"), c(0.5, 0.8)); expect_equal(x[[2]]$cambio, 0.3)
   # dates closer than asked are one: the latest
   expect_length(saywa_ndvi_fechas(p), 1)
-  e <- do.call(rbind, x[[1]]$ndvi$esquinas); b <- sf::st_bbox(sf::st_transform(p, 4326))
+  e <- do.call(rbind, x[[1]]$val$esquinas); b <- sf::st_bbox(sf::st_transform(p, 4326))
   # the picture covers the field and little more (40 m around)
   expect_true(min(e[, 1]) <= b[["xmin"]] && max(e[, 2]) >= b[["ymax"]] && max(e[, 1]) - b[["xmax"]] < 0.0006)
-  px <- png::readPNG(jsonlite::base64_dec(sub("^data:image/png;base64,", "", x[[2]]$ndvi$url)))
+  px <- png::readPNG(jsonlite::base64_dec(sub("^data:image/png;base64,", "", x[[2]]$val$url)))
   expect_equal(mean(px[, , 4]), 200 * 150 / (prod(dim(px)[1:2]) * (200 * 150 / sum(px[, , 4]))), tolerance = 0.01)
+  # the values come back from the picture as they were, within 16 bits
+  w <- (round(px[, , 1] * 255) * 256 + round(px[, , 2] * 255)) / 65535 * 2 - 1
+  expect_equal(range(w[px[, , 4] == 1]), c(0.8, 0.8), tolerance = 1e-3)
+  # another index, on the same dates and without a new search
+  y <- saywa_fechas_indice(attr(x, "pol"), attr(x, "fechas"), attr(x, "items"), "ndvi")
+  expect_equal(vapply(y, `[[`, 1, "media"), c(0.5, 0.8))
   expect_error(saywa_ndvi_fechas(sf::st_buffer(sf::st_centroid(sf::st_geometry(p)), 5)), "p.xeles")
+})
+
+test_that("zones are against the median of the field, and an even field has one", {
+  skip_if_not_installed("terra")
+  r <- terra::rast(xmin = 393000, xmax = 393200, ymin = 8966000, ymax = 8966100, resolution = 1, crs = "EPSG:32718")
+  v <- terra::init(r, "x"); r <- terra::ifel(v < 393040, 0.5, terra::ifel(v > 393180, 0.9, 0.7))
+  z <- saywa_zonas(r)
+  expect_equal(z$mediana, 0.7, tolerance = 1e-6)
+  expect_setequal(z$zonas$zona, c("Zona baja", "Zona media", "Zona alta"))
+  expect_equal(z$zonas$ha[z$zonas$zona == "Zona baja"], 0.4, tolerance = 0.02)
+  expect_length(z$puntos, 3)
+  f <- tempfile(fileext = ".kml"); saywa_zonas_kml(z, f, "10/11/2026")
+  k <- sf::st_read(f, quiet = TRUE); expect_equal(nrow(k), 6)
+  expect_equal(nrow(saywa_zonas(terra::ifel(v > 0, 0.9, 0.9))$zonas), 1)
 })

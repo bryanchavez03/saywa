@@ -9,11 +9,11 @@ saywa_flecha_tipos <- c("curva", "recta", "angulo", "fina", "ninguna")
 # wider than the map. `img` is the map (sheet fractions), `mar` the margins in cm
 saywa_ocupa <- function(img, mar, titulo = NULL, sub = NULL, width = 42, height = 29.7) {
   x0 <- img[["x0"]] * width; x1 <- img[["x1"]] * width; y0 <- img[["y0"]] * height; y1 <- img[["y1"]] * height
-  eje <- 0.5
+  eje <- 0.6
   l <- min(mar[["left"]], eje); r <- min(mar[["right"]], eje); b <- min(mar[["bottom"]], eje); a <- min(mar[["top"]], eje)
   z <- rbind(c(x0 - l, x1 + r, y0 - b, y1 + a))
-  n <- function(k, cm) if(is.character(k) && length(k) == 1 && !is.na(k)) nchar(k) * cm else 0
-  w <- max(n(titulo, 0.19), n(sub, 0.15))
+  n <- function(k, cm) if(is.character(k) && length(k) == 1 && !is.na(k)) max(nchar(strsplit(k, "\n")[[1]])) * cm else 0
+  w <- max(n(titulo, 0.21), n(sub, 0.17))
   if(w > 0) z <- rbind(z, c(x0 - 0.1, x0 + w, y1 + a, y1 + mar[["top"]]))
   colnames(z) <- c("x0", "x1", "y0", "y1")
   z

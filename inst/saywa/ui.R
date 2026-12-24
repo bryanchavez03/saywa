@@ -362,6 +362,7 @@ saywa_ui <- navbarPage(
             div(id = "map3d", class = "saywa-map3d"),
             # NDVI of the field, date by date (saywa_taller.js)
             div(id = "taller-fechas", class = "saywa-fechas", role = "region", `aria-label` = "NDVI"),
+            div(style = "position:absolute;left:-9999px;", `aria-hidden` = "true", downloadLink("dl_zonas", "KML", tabindex = "-1")),
             uiOutput("dibujo_info"),
             # 2D map (leaflet, comes with R): used when the 3D view cannot load
             div(id = "map2d", class = "saywa-map2d", style = "display:none;",
