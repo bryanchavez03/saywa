@@ -1375,7 +1375,7 @@ saywa_osm <- function(district, epsg_utm) {
   layers
 }
 
-saywa_tiles <- function(extent, fondo, px = NULL) {
+saywa_tiles <- function(extent, fondo) {
 
   if(!requireNamespace("maptiles", quietly = TRUE) ||
      !requireNamespace("terra", quietly = TRUE)) {
@@ -1385,7 +1385,6 @@ saywa_tiles <- function(extent, fondo, px = NULL) {
   }
 
   service <- switch(fondo,
-    sombra = "Elevation/World_Hillshade",
     topografico = "World_Topo_Map",
     relieve = "World_Shaded_Relief",
     satelital = "World_Imagery"
@@ -1397,13 +1396,13 @@ saywa_tiles <- function(extent, fondo, px = NULL) {
   bbx <- sf::st_bbox(sf::st_transform(extent, 4326))
   lat_c <- (bbx[["ymin"]] + bbx[["ymax"]]) / 2
   width_m <- max(diff(sf::st_bbox(extent)[c(1, 3)]), 50)
-  if(is.null(px)) px <- if(width_m < 3000) 3000 else 1500
+  px <- if(width_m < 3000) 3000 else 1500
   zoom_want <- floor(log2(156543.03 * cos(lat_c * pi / 180) / (width_m / px)))
   # World_Shaded_Relief only has tiles up to level 13: above it Esri answers
   # "Map data not yet available" over the whole map. Imagery exists at zoom 17
   # everywhere; zoom 18-19 only where Esri has it, so it is used only after
   # checking that every tile of the map exists there
-  zoom <- max(3, min(if(fondo %in% c("relieve", "sombra")) 13 else 17, zoom_want))
+  zoom <- max(3, min(if(identical(fondo, "relieve")) 13 else 17, zoom_want))
   sharp <- FALSE
   if(identical(fondo, "satelital") && zoom_want > 17 &&
      requireNamespace("curl", quietly = TRUE)) {

@@ -91,25 +91,60 @@ saywa_norte_diseno <- function(bb, font_family = "", tipo = "flecha") {
 # the land of a location map as it is seen from space: satellite image with the light
 # and shade of the relief, small (a location map is a few cm wide). NULL without internet
 saywa_inset_imagen <- function(vista) {
-  una <- function(fondo) tryCatch(suppressWarnings(saywa_tiles(vista, fondo, px = 900)), error = function(e) NULL)
-  l <- una("satelital"); if(is.null(l) || is.null(l$geom_params$raster)) return(NULL)
-  im <- as.matrix(l$geom_params$raster); u <- unique(as.vector(im)); p <- grDevices::col2rgb(u)[, match(as.vector(im), u), drop = FALSE] / 255
+  dos <- saywa_esri_imagen(vista, c(satelital = "World_Imagery", sombra = "Elevation/World_Hillshade"))
+  p <- dos$satelital; if(is.null(p)) return(NULL)
+  e <- attr(dos, "caja")
   # the rain forest is almost black from space: lighter, and its green a little stronger
-  lum <- function(p) 0.299 * p[1, ] + 0.587 * p[2, ] + 0.114 * p[3, ]
+  lum <- function(p) 0.299 * p[, , 1] + 0.587 * p[, , 2] + 0.114 * p[, , 3]
   m <- stats::quantile(lum(p), 0.4, names = FALSE)
-  p <- p^(if(m > 0 && m < 0.36) max(0.5, log(0.36) / log(m)) else 1)
-  g <- rep(lum(p), each = 3); p[] <- pmin(1, pmax(0, g + 1.35 * (p - g)))
-  s <- una("sombra"); k <- 1
-  if(!is.null(s) && !is.null(s$geom_params$raster)) {
-  so <- as.matrix(s$geom_params$raster)
-  so <- so[round(seq(1, nrow(so), length.out = nrow(im))), round(seq(1, ncol(so), length.out = ncol(im)))]
-  u <- unique(as.vector(so)); v <- colMeans(grDevices::col2rgb(u))[match(as.vector(so), u)]
-  # 1 in the plains; slopes in the shade darker, slopes in the light brighter
-  k <- pmin(1.35, pmax(0.55, 1 + 1.3 * (v / stats::median(v) - 1)))
+  if(m > 0 && m < 0.36) p <- p^max(0.5, log(0.36) / log(m))
+  g <- as.vector(lum(p)); p <- g + 1.35 * (p - g)
+  s <- dos$sombra
+  if(!is.null(s) && identical(dim(s), dim(p))) {
+    # 1 in the plains; slopes in the shade darker, slopes in the light brighter
+    v <- lum(s); p <- p * as.vector(pmin(1.35, pmax(0.55, 1 + 1.3 * (v / max(0.05, stats::median(v)) - 1))))
   }
-  p[] <- pmin(1, p * rep(k, each = 3))
-  l$geom_params$raster <- grDevices::as.raster(matrix(grDevices::rgb(p[1, ], p[2, ], p[3, ]), nrow(im)))
-  l
+  p[] <- pmin(1, pmax(0, p))
+  ggplot2::annotation_raster(grDevices::as.raster(p), xmin = e[1], xmax = e[3], ymin = e[2], ymax = e[4], interpolate = TRUE)
+}
+
+# whole images of Esri for a small map, one request for each one, already in the UTM zone
+# of the map. By tiles they were about 150 downloads one after the other: the server
+# of the web app stopped answering and closed the session
+saywa_esri_imagen <- function(vista, servicios, px = 800, espera = 15) {
+  # after a failure the next maps do not wait again
+  if(isTRUE(as.numeric(Sys.time()) - saywa_mem$esri_fallo < 60)) return(NULL)
+  bb <- sf::st_bbox(vista); epsg <- sf::st_crs(vista)$epsg
+  dx <- bb[["xmax"]] - bb[["xmin"]]; dy <- bb[["ymax"]] - bb[["ymin"]]
+  n <- pmax(1, round(px * c(dx, dy) / max(dx, dy)))
+  # the box that the server draws: that of the request, grown to whole pixels
+  r <- max(dx / n[1], dy / n[2]); cx <- (bb[["xmin"]] + bb[["xmax"]]) / 2; cy <- (bb[["ymin"]] + bb[["ymax"]]) / 2
+  e <- c(cx - r * n[1] / 2, cy - r * n[2] / 2, cx + r * n[1] / 2, cy + r * n[2] / 2)
+  f <- file.path(saywa_cache_dir(), sprintf("esri_%s_%s_%d_%s.jpg", names(servicios), epsg, px, paste(round(e / 100), collapse = "_")))
+  u <- sprintf("%s/%s/MapServer/export?bbox=%s&bboxSR=%s&imageSR=%s&size=%d,%d&format=jpg&f=image",
+               getOption("saywa.esri", "https://server.arcgisonline.com/ArcGIS/rest/services"), servicios, paste(sprintf("%.2f", e), collapse = ","), epsg, epsg, n[1], n[2])
+  leer <- function(p) tryCatch(jpeg::readJPEG(p), error = function(e) NULL)
+  if(!requireNamespace("jpeg", quietly = TRUE) || !requireNamespace("curl", quietly = TRUE)) return(NULL)
+  falta <- which(!file.exists(f))
+  if(length(falta)) {
+    pool <- curl::new_pool()
+    for(i in falta) local({
+      j <- i
+      curl::curl_fetch_multi(u[j], pool = pool, handle = curl::new_handle(connecttimeout = 8, timeout = espera, useragent = "saywa R package"),
+                             done = function(x) if(x$status_code == 200 && length(x$content) > 1000 && identical(x$content[1:2], as.raw(c(0xff, 0xd8)))) {
+                               p <- paste0(f[j], ".", Sys.getpid()); writeBin(x$content, p); file.rename(p, f[j])   # never half an image
+                             }, fail = function(m) NULL)
+    })
+    tryCatch(curl::multi_run(timeout = espera + 2, pool = pool), error = function(e) NULL)
+  }
+  out <- stats::setNames(lapply(f, function(p) {
+    im <- if(file.exists(p)) leer(p)
+    if(!is.null(im) && length(dim(im)) == 2) im <- array(rep(im, 3), c(dim(im), 3))
+    im
+  }), names(servicios))
+  attr(out, "caja") <- e
+  if(is.null(out[[1]])) saywa_mem$esri_fallo <- as.numeric(Sys.time())
+  out
 }
 
 # rivers and lakes of the world (Natural Earth, public domain), shipped with the package

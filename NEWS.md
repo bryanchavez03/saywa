@@ -1,3 +1,7 @@
+# saywa 0.8.1 (en desarrollo)
+
+* La lámina de ubicación con los mapas en «Real» podía cerrar la sesión en la app web: bajaba unas 150 imágenes más, una por una. Ahora baja una imagen y un relieve por mapa (6 en total), con un límite de espera de unos 15 segundos; si Esri no responde, usa los colores del atlas.
+
 # saywa 0.8.0 (en desarrollo)
 
 Diseños que elige cada persona:
