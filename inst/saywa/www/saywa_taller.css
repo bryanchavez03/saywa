@@ -354,4 +354,4 @@ body.con-franja .saywa-franja { display: block; margin: 0 0 14px; }
 .saywa-fechas-clave.zonas .dice { flex-basis: 100%; margin: 0; font-weight: 400; } .saywa-nota { display: flex; gap: 10px; padding: 11px 13px; margin-bottom: 12px; border-left: 3px solid #325d88; background: #eef3f7; border-radius: 0 8px 8px 0; font-size: 14.5px; line-height: 1.5; } .saywa-nota i { margin-top: 3px; color: #325d88; }
 @media (max-width: 767px) { .saywa-fechas-modo button { padding: 5px 9px; } .saywa-fechas-modo { margin-left: 0; } }
 @media (max-width: 767px) { #taller .saywa-fechas.ver { z-index: 7; } }
-.saywa-fechas-clave.lote i { background: linear-gradient(90deg, #fdf6c9, #d5e59a, #8fc77d, #3f9a6b, #17695f, #0b3c49); }
+.saywa-fechas-clave.lote i { background: linear-gradient(90deg, #a50026, #d73027, #f46d43, #fdae61, #fee08b, #d9ef8b, #a6d96a, #66bd63, #1a9850, #006837); }

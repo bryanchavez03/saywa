@@ -1,3 +1,10 @@
+# saywa 0.6.6 (en desarrollo)
+
+* Plano del terreno: el índice se dibuja como en los mapas agronómicos, de rojo a verde entre lo más bajo y lo más alto de tu terreno, con histograma, mediana y zonas baja, media y alta con sus hectáreas. Si el terreno es parejo, lo dice. Las clases fijas siguen disponibles. En R: `saywa_plano(clases = "continuo")`, ahora el valor por defecto.
+* El plano usa la fecha de NDVI que elegiste en Mapa terreno, no siempre la última. En R: `saywa_plano(fecha_indice = )` y `saywa_ndvi(fecha = )`.
+* NDVI, "Mi lote": los mismos colores que el plano. Si hasta lo más bajo tiene buena vegetación, lo avisa.
+* Cajetín: sin institución ya no queda una raya suelta.
+
 # saywa 0.6.5 (en desarrollo)
 
 * NDVI, "Mi lote": colores de claro a oscuro. Antes la parte más baja salía marrón, como suelo sin plantas, aunque tuviera un NDVI alto.

@@ -1088,7 +1088,7 @@ saywa_cajetin <- function(font_family, accent, aspect, institution, title,
 
     # institution and title ----------------------------------------------------
     ggplot2::annotate("text", x = text_w / 2, y = 0.725,
-                      label = toupper(value(institution)),
+                      label = if(is.null(institution)) "" else toupper(institution),
                       family = font_family, size = cabe(value(institution), 2.8, text_w - 0.04), color = "grey25") +
     ggplot2::annotate("text", x = text_w / 2, y = 0.645, label = toupper(title),
                       family = font_family, fontface = "bold", size = cabe(title, 3.7, (text_w - 0.03) * 0.88),

@@ -12,8 +12,8 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                         date = format(Sys.Date(), "%d/%m/%Y"), sheet = "P-01",
                         fondo = c("satelital", "sentinel", "topografico", "ninguno"),
                         ortomosaico = NULL, indice = NULL, nubes = 0.1,
-                        clases = c("fijas", "terreno"), suave = TRUE,
-                        despejado = FALSE, indice_dron = NULL,
+                        clases = c("continuo", "fijas", "terreno"), suave = TRUE,
+                        despejado = FALSE, fecha_indice = NULL, indice_dron = NULL,
                         propietario = NULL, lugar = NULL, medicion = NULL,
                         roles = c("Elaborado por:", "Revisado por:"),
                         style = saywa_style()) {
@@ -53,7 +53,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                     })
   } else if (!is.null(indice)) {
     saywa_progress(0.3, "Calculando el \u00edndice en el terreno")
-    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases, despejado),
+    ind <- tryCatch(saywa_plano_indice(pol, indice, nubes, m, suave, p$area_ha, clases, despejado, fecha_indice),
                     error = function(e) {
                       warning("No se pudo calcular el \u00edndice: ", conditionMessage(e),
                               call. = FALSE)
@@ -120,22 +120,31 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
   lados <- data.frame(x = (v$este + v$este[sig]) / 2, y = (v$norte + v$norte[sig]) / 2,
                       txt = sprintf("%.2f m", v$distancia_m))[v$distancia_m / cm >= 2, ]
 
+  # sobre rojos y verdes, el borde del terreno va en negro
+  borde <- if (identical(ind$tipo, "continuo")) "#111111" else style$accent
   mapa <- ggplot2::ggplot() +
     capa_fondo +
-    {if (!is.null(ind)) list(
+    # con un indice, lo de afuera se aclara: el terreno es lo que se lee
+    {if (!is.null(ind) && !is.null(capa_fondo))
+      ggplot2::geom_sf(data = suppressWarnings(sf::st_difference(ext, sf::st_geometry(pol))), fill = "white", alpha = 0.38, color = NA)} +
+    {if (identical(ind$tipo, "continuo")) list(
+      ggplot2::geom_raster(data = ind$df, ggplot2::aes(.data$x, .data$y, fill = .data$v), interpolate = FALSE),
+      ggplot2::scale_fill_gradientn(colours = ind$rampa, limits = ind$limites, oob = function(x, range, ...) pmin(pmax(x, range[1]), range[2]), guide = "none"),
+      if (length(ind$cortes)) ggplot2::geom_contour(data = ind$df, ggplot2::aes(.data$x, .data$y, z = .data$v), breaks = ind$cortes, colour = "grey10", linewidth = 0.35))
+    else if (!is.null(ind)) list(
       ggplot2::geom_raster(data = ind$df, ggplot2::aes(.data$x, .data$y, fill = .data$clase),
-                           alpha = if (is.null(capa_fondo)) 1 else 0.55, interpolate = FALSE),
+                           alpha = if (is.null(capa_fondo)) 1 else 0.85, interpolate = FALSE),
       ggplot2::scale_fill_manual(values = stats::setNames(ind$tabla$color,
                                                           ind$tabla$clase),
                                  drop = FALSE, guide = "none"))} +
     ggplot2::geom_sf(data = pol, fill = NA, color = "white", linewidth = 2.2) +
-    ggplot2::geom_sf(data = pol, fill = NA, color = style$accent, linewidth = 1) +
+    ggplot2::geom_sf(data = pol, fill = NA, color = borde, linewidth = 1) +
     do.call(ggplot2::geom_label, c(list(data = lados, mapping = ggplot2::aes(x = .data$x, y = .data$y,
                                                                              label = .data$txt),
                                         size = 2.4, family = font_family, fill = "white", alpha = 0.85),
                                    saywa_borde_etiqueta(0))) +
     ggplot2::geom_point(data = v, ggplot2::aes(x = .data$este, y = .data$norte),
-                        shape = 21, size = 2.6, fill = style$accent, color = "white",
+                        shape = 21, size = 2.6, fill = borde, color = "white",
                         stroke = 0.8) +
     do.call(ggplot2::geom_label, c(list(data = rot, mapping = ggplot2::aes(x = .data$lx, y = .data$ly,
                                                                            label = .data$vertice),
@@ -170,7 +179,7 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
     if (hay(medicion)) c("Medici\u00f3n" = trimws(medicion)))
   if (!is.null(ind$dron)) filas <- c(filas,
     "\u00cdndice" = paste0(ind$info$sigla, " \u00b7 dron, c\u00e1mara ", ind$dron$camara),
-    "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else "fijas",
+    "Colores" = if (identical(ind$tipo, "continuo")) "del m\u00e1s bajo al m\u00e1s alto del terreno" else if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else "clases fijas",
     "Suelo cubierto por plantas" = sprintf("%.0f %%", ind$dron$cobertura),
     "Promedio en el terreno" = sprintf("%.2f", ind$media))
   else if (!is.null(ind)) filas <- c(filas,
@@ -180,16 +189,16 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
                        {n_d <- max(0L, as.integer(hoja - as.Date(ind$fecha)))
                        if (n_d == 0) "hoy" else if (n_d == 1) "hace 1 d\u00eda" else paste("hace", n_d, "d\u00edas")},
                        round(100 * if (isTRUE(is.finite(ind$nubes_terreno))) ind$nubes_terreno else ind$nubes),
-                       if (isTRUE(is.finite(ind$nubes_terreno))) " en el terreno" else ""),
-    "Clases" = if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
-      if (identical(ind$nivel, "L1C")) "fijas (sin correcci\u00f3n atmosf\u00e9rica)" else "fijas (comparables entre fechas)",
+                       if (isTRUE(is.finite(ind$nubes_terreno))) " en el terreno" else " en toda la escena"),
+    "Colores" = if (identical(ind$tipo, "continuo")) "del m\u00e1s bajo al m\u00e1s alto del terreno" else if (identical(ind$tipo, "terreno")) "del terreno (5 grupos iguales)" else
+      if (identical(ind$nivel, "L1C")) "clases fijas (sin correcci\u00f3n atmosf\u00e9rica)" else "clases fijas (comparables entre fechas)",
     "Promedio en el terreno" = sprintf("%.2f", ind$media),
     # pocos pixeles: el promedio vale, el borde de las zonas no
     if (ind$pixeles < 100) c("Detalle del \u00edndice" = sprintf("%s: zonas orientativas",
       if (ind$pixeles < 1.5) "1 p\u00edxel" else paste(round(ind$pixeles), "p\u00edxeles"))))
   info_p <- saywa_panel_tabla("Informaci\u00f3n del terreno", names(filas), unname(filas),
                               font_family)
-  ley_p <- saywa_plano_leyenda(ind, style$accent, font_family, p$area_ha)
+  ley_p <- saywa_plano_leyenda(ind, borde, font_family, p$area_ha)
   cuadro <- saywa_cuadro_vertices(p, font_family, style$accent)
   ubic <- saywa_plano_ubicacion(pol, font_family, style$accent)
 
@@ -226,9 +235,9 @@ saywa_plano <- function(terreno, title = NULL, project = NULL, author = NULL,
 
 # indice de Sentinel-2 recortado al terreno: clases, area y % de cada clase
 saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha = NA,
-                               clases = "fijas", despejado = FALSE) {
+                               clases = "fijas", despejado = FALSE, fecha = NULL) {
   x <- saywa_ndvi(sf::st_sf(geometry = pol), radio = margen, nubes = nubes,
-                  indice = indice, despejado = despejado)
+                  indice = indice, despejado = despejado, fecha = fecha)
   info <- saywa_index_info(indice)
   cl <- info$clases
   r <- x$ndvi
@@ -236,13 +245,17 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
   # bilineal primero y clases despues: bordes de clase suaves, como en ArcGIS;
   # celdas de ~1 m para que el recorte siga el borde del terreno
   f <- max(1, round(terra::res(r)[1]))
-  if (f > 1) r <- terra::disagg(r, fact = f, method = if (isTRUE(suave)) "bilinear" else "near")
+  # en terrenos chicos, celdas de medio metro: en la hoja no se notan los escalones
+  if (f > 1 && isTRUE(is.finite(area_ha)) && area_ha < 8) f <- 2 * f
+  if (f > 1) r <- if (isTRUE(suave)) saywa_afina(r, f) else terra::disagg(r, fact = f, method = "near")
   r <- terra::mask(r, terra::vect(sf::st_sf(geometry = pol)))
   df <- terra::as.data.frame(r, xy = TRUE, na.rm = TRUE)
   if (!nrow(df)) stop("el terreno es m\u00e1s chico que un p\u00edxel de Sentinel-2")
   k <- saywa_plano_clases(df, cl, clases, prod(terra::res(r)), area_ha)
+  ko <- if (identical(clases, "continuo")) saywa_plano_continuo(df, info$id, cl, area_ha, prod(terra::res(r)))
   list(df = k$df, tabla = k$tabla, info = info, fecha = x$fecha, nubes = x$nubes, nubes_terreno = x$nubes_terreno,
        escena = x$escena, color_s2 = x$color, nivel = x$nivel, media = mean(df$v), tipo = clases,
+       rampa = ko$rampa, limites = ko$limites, mediana = ko$mediana, cortes = ko$cortes, zonas = ko$zonas,
        pixeles = as.numeric(sf::st_area(pol)) / as.numeric(sub(" m$", "", info$res))^2)
 }
 
@@ -250,7 +263,7 @@ saywa_plano_indice <- function(pol, indice, nubes, margen, suave = TRUE, area_ha
 saywa_panel_tabla <- function(titulo, etiquetas, valores, font_family = "sans") {
   n <- length(etiquetas)
   y <- 0.80 - (seq_len(n) - 0.5) * (0.76 / n)
-  tam <- max(2.2, min(3, 18 / n))
+  tam <- max(2.4, min(3, 27 / n))
   ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0.84, ymax = 1,
                       fill = "grey88", color = NA) +
@@ -295,6 +308,7 @@ saywa_plano_leyenda <- function(ind, accent, font_family = "sans", area_ha = NA)
       ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black",
                                                           linewidth = 0.5)))
   }
+  if (identical(ind$tipo, "continuo")) return(saywa_plano_leyenda_continua(g, ind, font_family))
   t <- ind$tabla
   n <- nrow(t)
   y <- 0.62 - (seq_len(n) - 1) * (0.52 / n)
@@ -508,6 +522,52 @@ saywa_s2_color <- function(ext, escena, archivos = NULL) {
   saywa_raster_layer(r)
 }
 
+# leyenda de la rampa: cuanto terreno hay de cada valor (histograma), la rampa con sus
+# numeros y las tres zonas con sus hectareas
+saywa_plano_leyenda_continua <- function(g, ind, font_family = "sans") {
+  tx <- function(x, y, l, s = 2.7, h = 0, ...) ggplot2::annotate("text", x = x, y = y, label = l, hjust = h, size = s, family = font_family, ...)
+  L <- ind$limites; x0 <- 0.05; x1 <- 0.95
+  px <- function(v) x0 + (pmin(pmax(v, L[1]), L[2]) - L[1]) / diff(L) * (x1 - x0)
+  nb <- 36; b <- seq(L[1], L[2], length.out = nb + 1)
+  # lo que queda fuera de la rampa (2 % por lado) no se amontona en las puntas
+  k <- findInterval(ind$df$v, b, rightmost.closed = TRUE); n <- tabulate(k[k >= 1 & k <= nb], nb)
+  col <- grDevices::colorRampPalette(ind$rampa)(nb)
+  y0 <- 0.455; al <- 0.165 * n / max(n)
+  marcas <- pretty(L, 5); marcas <- marcas[marcas >= L[1] & marcas <= L[2]]
+  # las de los extremos quedan escritas; una marca pegada a ellas las taparia
+  marcas <- marcas[marcas - L[1] > 0.19 * diff(L) & L[2] - marcas > 0.19 * diff(L)]
+  z <- ind$zonas; yz <- c(0.215, 0.140, 0.065)
+  g +
+    tx(x0, 0.69, paste0(ind$info$sigla, " dentro del terreno"), 3.1, fontface = "bold") +
+    tx(x1, 0.69, sprintf("mediana %.2f", ind$mediana), 2.7, 1) +
+    ggplot2::annotate("rect", xmin = px(b[-(nb + 1)]), xmax = px(b[-1]), ymin = y0, ymax = y0 + al, fill = col, color = "white", linewidth = 0.15) +
+    ggplot2::annotation_raster(matrix(grDevices::colorRampPalette(ind$rampa)(200), nrow = 1), xmin = x0, xmax = x1, ymin = 0.375, ymax = 0.44, interpolate = TRUE) +
+    ggplot2::annotate("rect", xmin = x0, xmax = x1, ymin = 0.375, ymax = 0.44, fill = NA, color = "grey25", linewidth = 0.3) +
+    (if (length(marcas)) ggplot2::annotate("segment", x = px(marcas), xend = px(marcas), y = 0.375, yend = 0.360, linewidth = 0.3)) +
+    (if (length(marcas)) tx(px(marcas), 0.330, sprintf("%.2f", marcas), 2.5, 0.5, color = "grey25")) +
+    tx(x0, 0.330, sprintf("Bajo %.2f", L[1]), 2.7, 0, fontface = "bold") + tx(x1, 0.330, sprintf("Alto %.2f", L[2]), 2.7, 1, fontface = "bold") +
+    ggplot2::annotate("segment", x = 0.03, xend = 0.97, y = 0.275, yend = 0.275, color = "grey70", linewidth = 0.3) +
+    (if (length(ind$cortes)) list(
+      ggplot2::annotate("rect", xmin = x0, xmax = x0 + 0.05, ymin = yz - 0.022, ymax = yz + 0.022, fill = grDevices::colorRampPalette(ind$rampa)(100)[c(12, 50, 88)], color = "grey10", linewidth = 0.3),
+      tx(x0 + 0.075, yz, sprintf(c("Zona baja (menos de %.2f)", "Zona media (entre las l\u00edneas finas)", "Zona alta (m\u00e1s de %.2f)"), c(ind$cortes[1], 0, ind$cortes[2])), 2.7),
+      tx(0.76, yz, sprintf("%.2f ha", z$ha), 2.7, 1), tx(x1, yz, sprintf("%.0f %%", z$pct), 2.7, 1, fontface = "bold"))
+     else tx(x0, 0.14, paste0("Terreno parejo: casi todo est\u00e1 a menos de 0.05\nde la mediana. No hace falta manejarlo por zonas."), 2.7, lineheight = 1)) +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+    ggplot2::theme_void() +
+    ggplot2::theme(panel.border = ggplot2::element_rect(fill = NA, color = "black", linewidth = 0.5))
+}
+
+# rampa del terreno: del 2 al 98 % de sus valores y nunca menos de 0.10, para que el
+# ruido de un terreno parejo no parezca una diferencia. Las zonas son las de la app
+saywa_plano_continuo <- function(df, id, cl, area_ha, celda, paso = 0.05) {
+  q <- stats::quantile(df$v, c(0.02, 0.98), names = FALSE); me <- stats::median(df$v)
+  if (diff(q) < 0.1) q <- mean(q) + c(-0.05, 0.05)
+  k <- c(sum(df$v < me - paso), 0, sum(df$v > me + paso)); k[2] <- nrow(df) - k[1] - k[3]
+  pct <- 100 * k / nrow(df); hay <- (pct[1] + pct[3]) >= 1
+  list(rampa = saywa_rampa_lote(id, cl), limites = q, mediana = me, cortes = if (hay) me + c(-paso, paso),
+       zonas = data.frame(pct = pct, ha = if (is.finite(area_ha)) pct / 100 * area_ha else k * celda / 1e4))
+}
+
 # clase de cada celda, con las hectareas y el % de cada clase
 saywa_plano_clases <- function(df, cl, clases, celda, area_ha) {
   if (identical(clases, "terreno")) {
@@ -547,8 +607,10 @@ saywa_plano_indice_dron <- function(pol, d, area_ha = NA, clases = "fijas") {
   if (!nrow(df)) stop("la foto no cubre el terreno")
   # los indices de camara RGB no tienen clases fijas publicadas: van las del terreno
   cl <- saywa_indices()[[x$info$id]]$clases
-  if (is.null(cl)) clases <- "terreno"
-  k <- saywa_plano_clases(df, cl, clases, prod(terra::res(r)), area_ha)
+  if (is.null(cl) && identical(clases, "fijas")) clases <- "terreno"
+  ko <- if (identical(clases, "continuo")) saywa_plano_continuo(df, x$info$id, cl, area_ha, prod(terra::res(r)))
+  k <- saywa_plano_clases(df, cl, if (is.null(cl)) "terreno" else clases, prod(terra::res(r)), area_ha)
   list(df = k$df, tabla = k$tabla, info = list(sigla = x$info$sigla, res = ""), media = mean(df$v), tipo = clases,
+       rampa = ko$rampa, limites = ko$limites, mediana = ko$mediana, cortes = ko$cortes, zonas = ko$zonas,
        dron = list(camara = if (x$camara == "rgb") "RGB" else x$camara, cobertura = 100 * mean(df$pl == 1), fuente = x$info$fuente))
 }

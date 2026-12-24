@@ -1651,7 +1651,13 @@ function(input, output, session) {
         indice = if(isTRUE(input$fondo %in% c("ndvi", "ndre", "ndmi", "ndwi", "evi", "savi", "gndvi")))
           input$fondo else NULL,
         nubes = max(0.01, if(is.null(input$plano_nubes)) 0.2 else input$plano_nubes / 100),
-        clases = if(is.null(input$plano_clases)) "fijas" else input$plano_clases,
+        clases = if(is.null(input$plano_clases)) "continuo" else input$plano_clases,
+        # the date on screen in the field map, when it is of this same field
+        fecha_indice = {
+          x <- fechas_hechas(); g <- fechas_geo(); s <- input$fechas_sel$fecha
+          if(!is.null(x) && !is.null(g) && length(s) == 1 && identical(fechas_de(), fechas_clave(g)) &&
+             s %in% vapply(x, function(z) as.character(z$fecha), "")) s
+        },
         despejado = isTRUE(input$plano_despejado), indice_dron = dron_de(input$plano_dron_idx),
         ortomosaico = if(!is.null(input$ortomosaico)) input$ortomosaico$datapath else
           if(!is.null(input$dron_rgb)) input$dron_rgb$datapath else NULL)))

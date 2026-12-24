@@ -27,6 +27,9 @@
 #' @param despejado Logical. Look for the latest scene in which the field itself is
 #'   free of clouds (see [saywa_s2_fechas()]), whatever the clouds of the rest of
 #'   the scene. If that map cannot be read, `nubes` decides, with a warning.
+#' @param fecha `Date` or `"YYYY-MM-DD"`. Use the image of this day instead of the
+#'   latest one. If it cannot be read there is an error: another day is never used
+#'   in its place.
 #'
 #' @return A list of class `saywa_ndvi` with `ndvi` (`SpatRaster`, UTM),
 #'   `fecha` (`Date`), `nubes` (cloud cover, 0 to 1), `escena` (id), `nivel`
@@ -34,7 +37,7 @@
 #'
 #' @export
 
-saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despejado = FALSE) {
+saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despejado = FALSE, fecha = NULL) {
 
   info <- saywa_index_info(indice)
   if(is.null(info$regla)) {
@@ -76,7 +79,7 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despej
 
   # corrected image (Level-2A), from the catalogue of the cloud map
   dia <- NULL; aviso <- NULL
-  if(isTRUE(despejado)) {
+  if(!is.null(fecha)) dia <- list(fecha = as.Date(fecha), nubes_terreno = NA_real_) else if(isTRUE(despejado)) {
     f <- tryCatch(saywa_s2_fechas(plots), error = function(e) NULL)
     k <- f[f$despejada, ]
     if(NROW(k)) dia <- k[1, ] else
@@ -97,6 +100,9 @@ saywa_ndvi <- function(georef, radio = 300, nubes = 0.1, indice = "ndvi", despej
                           nubes_terreno = if(is.null(dia)) NA_real_ else dia$nubes_terreno, georef = plots),
                      class = "saywa_ndvi"))
   }
+  # a date that was asked for is never changed for another one
+  if(!is.null(fecha)) stop("No se pudo leer la imagen de Sentinel-2 del ", format(as.Date(fecha), "%d/%m/%Y"),
+                           ". Prueba de nuevo en unos minutos o elige otra fecha.", call. = FALSE)
   # no image with so few clouds is an answer; a failed reading is not
   if(is.null(l2a)) stop("No hay escenas de Sentinel-2 con menos de ", round(nubes * 100),
                         "% de nubes en el \u00e1rea. Prueba con 'nubes' m\u00e1s alto.", call. = FALSE)

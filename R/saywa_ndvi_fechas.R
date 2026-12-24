@@ -39,7 +39,7 @@ saywa_fechas_indice <- function(pol, fechas, items, indice = "ndvi") {
   for(j in seq_along(dd)) {
     d <- dd[j]; if(!inherits(bandas[[j]], "PackedSpatRaster")) next
     r <- terra::unwrap(bandas[[j]])
-    if(k > 1) r <- terra::disagg(r, k, method = "bilinear")
+    r <- saywa_afina(r, k)
     r <- terra::mask(r, v)
     m <- terra::global(r, "mean", na.rm = TRUE)[1, 1]
     if(!is.finite(m)) next
@@ -74,6 +74,23 @@ saywa_valor_png <- function(r, max_px = 1200) {
     sf::st_point(c(e[1], e[4])), sf::st_point(c(e[2], e[4])), sf::st_point(c(e[2], e[3])), sf::st_point(c(e[1], e[3])), crs = 3857), 4326))
   list(url = paste0("data:image/png;base64,", jsonlite::base64_enc(png::writePNG(m))),
        esquinas = unname(lapply(1:4, function(i) as.numeric(esq[i, 1:2]))))
+}
+
+# the cells of 10 m made finer, `k` times: cubic, that passes through the value of each
+# cell and draws no diamonds between them, as bilinear does
+saywa_afina <- function(r, k) {
+  if(k < 2) return(r)
+  b <- terra::disagg(r, k, method = "bilinear")
+  x <- terra::resample(r, b, method = "cubic")
+  lim <- terra::minmax(r)
+  x <- terra::cover(terra::clamp(x, lim[1], lim[2]), b)
+  names(x) <- names(r); x
+}
+
+# red, yellow, green: how farm maps show an index inside one field
+saywa_rampa_lote <- function(id, clases = NULL) {
+  if(id %in% c("ndmi", "ndwi") && !is.null(clases)) return(clases$color)
+  c("#a50026", "#d73027", "#f46d43", "#fdae61", "#fee08b", "#d9ef8b", "#a6d96a", "#66bd63", "#1a9850", "#006837")
 }
 
 # zones of the field on one date: low and high are the cells more than `paso` below or

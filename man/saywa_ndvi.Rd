@@ -9,7 +9,8 @@ saywa_ndvi(
   radio = 300,
   nubes = 0.1,
   indice = "ndvi",
-  despejado = FALSE
+  despejado = FALSE,
+  fecha = NULL
 )
 }
 \arguments{
@@ -28,6 +29,10 @@ saywa_ndvi(
 \item{despejado}{Logical. Look for the latest scene in which the field itself is
 free of clouds (see \code{\link[=saywa_s2_fechas]{saywa_s2_fechas()}}), whatever the clouds of the rest of
 the scene. If that map cannot be read, \code{nubes} decides, with a warning.}
+
+\item{fecha}{\code{Date} or \code{"YYYY-MM-DD"}. Use the image of this day instead of the
+latest one. If it cannot be read there is an error: another day is never used
+in its place.}
 }
 \value{
 A list of class \code{saywa_ndvi} with \code{ndvi} (\code{SpatRaster}, UTM),
