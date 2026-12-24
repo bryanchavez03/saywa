@@ -17,8 +17,23 @@ test_that("las imagenes compactas tienen los colores y la posicion de antes", {
 })
 
 test_that("una lamina no arrastra lo que hubo donde se hizo", {
-  hace <- function() { grande <- runif(2e6); d <- data.frame(x = 1, y = 1)
-    saywa:::saywa_suelta(ggplot2::ggplot(d, ggplot2::aes(.data$x, .data$y)) + ggplot2::geom_point() + ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1)) }
-  p <- hace(); expect_lt(length(serialize(p$layers, NULL)), 5e6)
+  # memory is looked at, not the size of the layers: with ggplot2 installed from its source,
+  # that size also counts the code of ggplot2
+  libre <- new.env()
+  hace <- function(nombre, soltar = saywa:::saywa_suelta) {
+    grande <- new.env(); reg.finalizer(grande, function(e) assign(nombre, TRUE, envir = libre)); d <- data.frame(x = 1:2, y = 1:2)
+    soltar(ggplot2::ggplot(d, ggplot2::aes(.data$x, .data$y)) + ggplot2::geom_point(ggplot2::aes(colour = factor(.data$x))) + ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1))
+  }
+  p <- hace("suelta"); q <- hace("sujeta", identity)
+  hace("otra"); hace("otra"); for(i in 1:3) gc()   # ggplot2 itself keeps the last one
+  expect_true(isTRUE(libre$suelta)); expect_null(libre$sujeta)
   f <- tempfile(fileext = ".png"); expect_no_error(suppressMessages(ggplot2::ggsave(f, p, width = 3, height = 3))); expect_gt(file.size(f), 1000)
+  expect_equal(ggplot2::layer_data(p, 1), ggplot2::layer_data(q, 1))
+})
+
+test_that("soltar no cambia un aes que usa algo de su funcion", {
+  hace <- function() { k <- 10; doble <- function(v) v * k; d <- data.frame(x = 1:2, y = 1:2)
+    saywa:::saywa_suelta(ggplot2::ggplot(d, ggplot2::aes(.data$x * k, doble(.data$y))) + ggplot2::geom_point(ggplot2::aes(size = y))) }
+  l <- ggplot2::layer_data(hace(), 1)
+  expect_equal(l$x, c(10, 20)); expect_equal(l$y, c(10, 20))
 })

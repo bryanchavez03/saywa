@@ -42,6 +42,8 @@ saywa_suelta <- function(p) {
   if(is.null(p)) return(p)
   tryCatch({
     saywa_suelta_capas(p$layers)
+    for(n in c("layout", "coordinates", "facet", "guides", "scales")) saywa_suelta_super(tryCatch(p[[n]], error = function(e) NULL))
+    p$mapping <- saywa_suelta_aes(p$mapping)
     p$plot_env <- globalenv()
   }, error = function(e) NULL)
   p
@@ -50,13 +52,38 @@ saywa_suelta <- function(p) {
 # the same for layers that are not in a plot yet
 saywa_suelta_capas <- function(x) {
   limpia <- function(l) tryCatch({
-    if(is.function(l$super)) {
-      e <- new.env(parent = baseenv()); e$padre <- l$super()
-      l$super <- eval(quote(function() padre), e)
-    }
+    saywa_suelta_super(l)
+    if(length(l$mapping)) l$mapping <- saywa_suelta_aes(l$mapping)
   }, error = function(e) NULL)
   if(inherits(x, "LayerInstance") || inherits(x, "Layer")) limpia(x) else if(is.list(x)) for(l in x) if(inherits(l, "Layer")) limpia(l)
   x
+}
+
+# each piece of a plot knows its parent through a function that keeps where it was created:
+# another function takes its place, with the parent and nothing else
+saywa_suelta_super <- function(l) tryCatch({
+  if(inherits(l, "ggproto") && is.function(l$super)) {
+    e <- new.env(parent = baseenv()); e$padre <- l$super()
+    l$super <- eval(quote(function() padre), e)
+  }
+  invisible(l)
+}, error = function(e) NULL)
+
+# aes() remembers the function where it was written, with every object in it. When it uses
+# nothing of that function (only columns), it is enough to remember the package
+saywa_suelta_aes <- function(m) {
+  for(i in seq_along(m)) tryCatch({
+    q <- m[[i]]
+    if(rlang::is_quosure(q)) {
+      e <- rlang::quo_get_env(q); fin <- topenv(e); usa <- all.names(rlang::quo_get_expr(q)); libre <- TRUE
+      while(!identical(e, fin) && !identical(e, emptyenv())) {
+        if(any(vapply(usa, exists, logical(1), envir = e, inherits = FALSE))) { libre <- FALSE; break }
+        e <- parent.env(e)
+      }
+      if(libre) m[[i]] <- rlang::quo_set_env(q, fin)
+    }
+  }, error = function(e) NULL)
+  m
 }
 
 # one image as a layer of the map, without what it was made from
