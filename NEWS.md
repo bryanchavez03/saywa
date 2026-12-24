@@ -1,3 +1,7 @@
+# saywa 0.6.7 (en desarrollo)
+
+* NDVI y NDRE por fechas: en Brave salían puntos sueltos de otro color, porque ese navegador altera un poco lo que una página lee de una imagen. Ya no afecta a los valores.
+
 # saywa 0.6.6 (en desarrollo)
 
 * Plano del terreno: el índice se dibuja como en los mapas agronómicos, de rojo a verde entre lo más bajo y lo más alto de tu terreno, con histograma, mediana y zonas baja, media y alta con sus hectáreas. Si el terreno es parejo, lo dice. Las clases fijas siguen disponibles. En R: `saywa_plano(clases = "continuo")`, ahora el valor por defecto.

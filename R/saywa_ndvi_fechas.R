@@ -67,8 +67,11 @@ saywa_valor_png <- function(r, max_px = 1200) {
   if(f > 1) r <- terra::aggregate(r, f, "mean", na.rm = TRUE)
   r <- terra::project(r, "EPSG:3857", method = "near")
   v <- terra::as.matrix(r, wide = TRUE); ok <- is.finite(v)
-  n <- round((pmin(pmax(v, -1), 1) + 1) / 2 * 65535); n[!ok] <- 0
-  m <- array(c((n %/% 256) / 255, (n %% 256) / 255, rep(0, length(n)), ok * 1), c(dim(v), 4))
+  # 18 bits, 6 in each colour, in the middle of its step of 4: Brave changes by one some
+  # of the pixels a page reads (against tracking), and that drew loose dots
+  n <- round((pmin(pmax(v, -1), 1) + 1) / 2 * 262143); n[!ok] <- 0
+  k <- function(x) (4 * x + 2) / 255
+  m <- array(c(k(n %/% 4096), k(n %/% 64 %% 64), k(n %% 64), ok * 1), c(dim(v), 4))
   e <- terra::ext(r)
   esq <- sf::st_coordinates(sf::st_transform(sf::st_sfc(
     sf::st_point(c(e[1], e[4])), sf::st_point(c(e[2], e[4])), sf::st_point(c(e[2], e[3])), sf::st_point(c(e[1], e[3])), crs = 3857), 4326))

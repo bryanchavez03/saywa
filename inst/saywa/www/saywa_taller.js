@@ -166,7 +166,7 @@
       var im = new Image(); im.onerror = mal; im.onload = function () {
         var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
         var d = g.getImageData(0, 0, c.width, c.height).data, v = new Float32Array(d.length / 4), l = [];
-        for (var i = 0; i < v.length; i++) if (d[4 * i + 3] > 127) { v[i] = (d[4 * i] * 256 + d[4 * i + 1]) / 65535 * 2 - 1; l.push(v[i]); } else v[i] = NaN;
+        for (var i = 0; i < v.length; i++) if (d[4 * i + 3] > 127) { v[i] = ((d[4 * i] >> 2) * 4096 + (d[4 * i + 1] >> 2) * 64 + (d[4 * i + 2] >> 2)) / 262143 * 2 - 1; l.push(v[i]); } else v[i] = NaN;
         l.sort(function (a, b) { return a - b; }); var q = function (p) { return l[Math.round(p * (l.length - 1))]; };
         ok({ w: c.width, h: c.height, v: v, n: l.length, p2: q(0.02), med: q(0.5), p98: q(0.98) });
       }; im.src = x.val.url;

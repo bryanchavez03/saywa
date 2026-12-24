@@ -25,7 +25,9 @@ test_that("the NDVI by date is that of the field, oldest first, with its change"
   px <- png::readPNG(jsonlite::base64_dec(sub("^data:image/png;base64,", "", x[[2]]$val$url)))
   expect_equal(mean(px[, , 4]), 200 * 150 / (prod(dim(px)[1:2]) * (200 * 150 / sum(px[, , 4]))), tolerance = 0.01)
   # the values come back from the picture as they were, within 16 bits
-  w <- (round(px[, , 1] * 255) * 256 + round(px[, , 2] * 255)) / 65535 * 2 - 1
+  # with one step of error in each colour, as Brave does, the value is the same
+  k <- function(b, e) (round(px[, , b] * 255) + e) %/% 4
+  w <- (k(1, 1) * 4096 + k(2, -1) * 64 + k(3, 1)) / 262143 * 2 - 1
   expect_equal(range(w[px[, , 4] == 1]), c(0.8, 0.8), tolerance = 1e-3)
   # another index, on the same dates and without a new search
   y <- saywa_fechas_indice(attr(x, "pol"), attr(x, "fechas"), attr(x, "items"), "ndvi")
