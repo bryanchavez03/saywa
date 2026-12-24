@@ -292,7 +292,10 @@ saywa_s2_leer <- function(href, g, metodo = "near") {
     e <- terra::ext(terra::project(terra::as.polygons(terra::ext(g), crs = terra::crs(g)), terra::crs(r))) + 60
     e <- terra::intersect(e, terra::ext(r))
     if(is.null(e) || !isTRUE(terra::xmax(e) > terra::xmin(e) && terra::ymax(e) > terra::ymin(e))) return(NULL)
-    terra::project(terra::crop(r, e), g, method = metodo)
+    r <- terra::crop(r, e)
+    # a band of 20 m on a grid of 10 m: smooth, not in steps (0 is no data, not a value)
+    if(metodo == "near" && terra::res(r)[1] > 1.5 * terra::res(g)[1]) return(terra::project(terra::subst(r[[1]], 0, NA), g, method = "bilinear"))
+    terra::project(r, g, method = metodo)
   }
   # a cut in the connection is common: once more before giving up
   tryCatch(leer(), error = function(e) { Sys.sleep(1); leer() })

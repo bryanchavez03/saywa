@@ -155,6 +155,9 @@
   // the values of a date come as a picture (16 bits in red and green): here they get
   // their colours, so each way of looking at them needs no new download
   var RAMPA = ['#8c5a3c', '#b8860b', '#e6c800', '#f2e600', '#a8d000', '#4ca600', '#1e6e00'], RDIF = ['#b2182b', '#f4a582', '#f7f7f7', '#92c5de', '#2166ac'];
+  // inside a field the brown of bare soil would lie: its lowest part can be full of leaves.
+  // Only light (less) to dark (more)
+  var RLOTE = ['#fdf6c9', '#d5e59a', '#8fc77d', '#3f9a6b', '#17695f', '#0b3c49'];
   var ZONA = ['#c0392b', '#f3ead2', '#325d88'], PASO = 0.05;
   function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
   function rampa(cs, t) { t = Math.max(0, Math.min(1, t)) * (cs.length - 1); var i = Math.min(cs.length - 2, Math.floor(t)), f = t - i; return cs[i].map(function (a, k) { return a + (cs[i + 1][k] - a) * f; }); }
@@ -240,10 +243,10 @@
     var barra = function (a, b) { k.appendChild(el('span', null, a)); k.appendChild(el('i')); k.appendChild(el('span', null, b)); };
     Promise.all([valores(s), hayDif ? valores(l[fSel - 1]) : null].concat(fModo === 'zonas' ? l.map(valores) : [])).then(function (z) {
       if (turno !== fTurno || !F) return;
-      var a = z[0], R = (fModo === 'dif' ? RDIF : RAMPA).map(rgb), url;
+      var a = z[0], R = (fModo === 'dif' ? RDIF : fModo === 'lote' ? RLOTE : RAMPA).map(rgb), url;
       if (fModo === 'lote') {
         var L = limites(a); url = pinta(a, function (v) { return rampa(R, (v - L[0]) / (L[1] - L[0])); }); barra(L[0].toFixed(2), L[1].toFixed(2));
-        k.appendChild(el('span', 'dice', s.media > 0.85 && fInd === 'ndvi' ? tx('Vegetaci\u00f3n muy densa: aqu\u00ed el NDVI distingue poco, prueba NDRE.', 'Very dense vegetation: NDVI tells little here, try NDRE.') : a.p98 - a.p2 < 0.1 ? tx('Tu lote es parejo: las diferencias son peque\u00f1as.', 'Your field is even: the differences are small.') : tx('De lo m\u00e1s bajo a lo m\u00e1s alto de tu lote.', 'From the lowest to the highest of your field.')));
+        k.appendChild(el('span', 'dice', s.media > 0.85 && fInd === 'ndvi' ? tx('Vegetaci\u00f3n muy densa: aqu\u00ed el NDVI distingue poco, prueba NDRE.', 'Very dense vegetation: NDVI tells little here, try NDRE.') : a.p98 - a.p2 < 0.1 ? tx('Tu lote es parejo: las diferencias son peque\u00f1as.', 'Your field is even: the differences are small.') : tx('Claro: menos vegetaci\u00f3n que el resto de tu lote. Oscuro: m\u00e1s.', 'Light: less vegetation than the rest of your field. Dark: more.')));
       } else if (fModo === 'fija') { url = pinta(a, function (v) { return rampa(R, v); }); barra('0', '1'); }
       else if (fModo === 'dif') { var b = z[1]; url = pinta(a, function (v, i) { return isNaN(b.v[i]) ? null : rampa(R, (v - b.v[i] + 0.3) / 0.6); }); barra(tx('baj\u00f3 0.3', 'down 0.3'), tx('subi\u00f3 0.3', 'up 0.3')); }
       else {

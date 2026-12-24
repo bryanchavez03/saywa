@@ -1,3 +1,8 @@
+# saywa 0.6.5 (en desarrollo)
+
+* NDVI, "Mi lote": colores de claro a oscuro. Antes la parte más baja salía marrón, como suelo sin plantas, aunque tuviera un NDVI alto.
+* NDRE y NDMI: sus bandas son de 20 m y se dibujaban en escalones; ahora salen suaves.
+
 # saywa 0.6.4 (en desarrollo)
 
 * NDVI por fechas, para decidir: "Mi lote" reparte los colores entre lo más bajo y lo más alto de tu terreno; "Zonas" lo parte en baja, media y alta con sus hectáreas, dice qué parte sale baja en varias fechas y la descarga en KML con puntos de muestreo. Si el lote es parejo, lo dice.
